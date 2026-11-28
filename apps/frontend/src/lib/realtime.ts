@@ -59,6 +59,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // Compras a fornecedor (Fase 6c): as receções dão entrada no stock e servem as encomendas à espera.
   // Transportadoras (Fase 6d): o seletor das expedições e a página de Configurações.
   carriers: ["carriers", "orders"],
+  // Faturação (Fase 7a): os pedidos de fatura mudam de estado (também pela tarefa agendada) e escrevem na timeline.
+  billing: ["billing", "timeline"],
   "purchase-orders": ["purchase-orders", "purchase-suggestions", "timeline", "products", "stock", "orders", "tasks", "agenda"],
 };
 

@@ -89,6 +89,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: true,
   },
+  "billing.deliver": {
+    id: "billing.deliver",
+    label: "Envio dos pedidos de fatura",
+    description: "Envia ao programa de faturação os pedidos de fatura por enviar e confirma os de resultado incerto ou à espera do número.",
+    extension: "faturacao",
+    cron: CronExpression.EVERY_MINUTE,
+    scheduleText: "De minuto a minuto",
+    timeoutMs: 5 * MIN,
+    pauseAfterFailures: 10,
+    recordIdleRuns: false,
+  },
   "jobs.purge-runs": {
     id: "jobs.purge-runs",
     label: "Limpeza do registo das tarefas",

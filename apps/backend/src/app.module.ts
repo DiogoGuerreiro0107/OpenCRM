@@ -39,6 +39,7 @@ import { RealtimeModule } from "./realtime/realtime.module";
 import { ModulesModule } from "./modules/modules.module";
 import { ExtensionsModule } from "./extensions/extensions.module";
 import { JobsModule } from "./jobs/jobs.module";
+import { BillingModule } from "./billing/billing.module";
 import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
 
 @Module({
@@ -84,6 +85,7 @@ import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
     ModulesModule,
     ExtensionsModule,
     JobsModule,
+    BillingModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

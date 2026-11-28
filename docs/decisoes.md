@@ -768,3 +768,11 @@ Terceiro pacote da [Fase E1](plano-fase-e1-extensoes.md).
 - **Sem pacote npm do SDK por agora** (tipos no backend e guia): um pacote novo obriga a mexer no *lockfile* e no Docker e ainda ninguém escreve extensões fora deste repositório.
 - **Fora:** tarefas agendadas e tabelas próprias para instaladas, carregar pela interface com assinatura (E1b do desenho) e o *runner* isolado (E1c).
 - **Validação:** 589 e2e e 361 unitários, 31 mutações (29 apanhadas, 2 equivalentes), migração ensaiada e revertida. Detalhes no plano, em «Execução do E1.4».
+
+## Fase 7a: pedidos de fatura e fila de saída (2026-11-28)
+Primeiro pacote da [Fase 7](plano-fase-7-faturacao.md) (faturação).
+- **O CRM pede, o programa de faturação emite** (E7): contrato `BillingProvider` (enviar, confirmar, testar) e pedido canónico igual para qualquer programa (cliente com NIF e morada, linhas, totais), com a fotografia da encomenda no momento do pedido.
+- **Fila de saída sem duplicados:** um pedido por encomenda, chave de idempotência, uma só passagem envia cada pedido; recusas repetem com recuo (1, 5, 30 min, 2 h) até à **quarentena** à 5.ª; **um resultado incerto é sempre confirmado antes de repetir**; um envio parado a meio também.
+- **Programa simulado** como primeira implementação (testes, demonstração e referência dos casos difíceis); o por ficheiros vem no 7b.
+- **Pedido à mão** («Pedir fatura» na encomenda confirmada, enviada ou entregue), não automático; módulo `faturacao` desligado por omissão; área de escrita nova «Faturação» (Administrador, Backoffice, Financeiro).
+- **Validação:** 597 e2e e 368 unitários, 26 mutações (24 apanhadas, 2 equivalentes), migração ensaiada e revertida. Detalhes no plano, em «Execução do 7a».

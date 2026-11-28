@@ -27,6 +27,7 @@ import { decimalInput, formatMoney, parseDecimal } from "@/lib/products-api";
 import { errorMessage } from "@/lib/errors";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { useModuleEnabled } from "@/lib/useModules";
+import { OrderBillingCard } from "./OrderBillingCard";
 import { CarrierPicker, CompanyPicker, ContactPicker, ProductPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
@@ -803,6 +804,7 @@ export function OrderDetailPage() {
   const stockOn = useModuleEnabled("stock");
   const ordersOn = useModuleEnabled("encomendas");
   const purchasesOn = useModuleEnabled("compras");
+  const billingOn = useModuleEnabled("faturacao");
 
   const changed = (o: SalesOrder) => {
     queryClient.setQueryData(["orders", "one", id], o);
@@ -932,6 +934,7 @@ export function OrderDetailPage() {
 
       <LinesCard order={order} canEdit={canEdit} onChanged={changed} />
       <ShipmentsCard order={order} canEdit={canEdit} onChanged={changed} />
+      {billingOn && <OrderBillingCard order={order} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <HeaderCard order={order} canEdit={canEdit} onSaved={changed} />
         <div className="space-y-4">

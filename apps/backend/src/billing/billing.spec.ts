@@ -1,0 +1,96 @@
+import { buildBillingDocument, MAX_REJECTIONS, OrderForBilling, retryDelayMs } from "./billing-document";
+import { BillingRejectedError } from "./billing-provider";
+import { SimulatedBillingProvider, SimulatedState, SimulationMode } from "./providers/simulated";
+
+const order = (over: Partial<OrderForBilling> = {}): OrderForBilling => ({
+  code: "EN-0007",
+  customerReference: " PO-77 ",
+  deliveryAddress: "Rua das Flores, 1",
+  notes: "interna",
+  subtotal: 100,
+  vatTotal: 23,
+  total: 123,
+  company: { name: "Gráfica", legalName: "Gráfica São João, Lda.", taxId: "509999990", email: "geral@grafica.pt", address: "Rua A", postalCode: "1000-001", city: "Lisboa", country: "Portugal" },
+  contact: { name: "Rita", email: "rita@grafica.pt" },
+  lines: [{ sku: " TN-1 ", description: "Toner", quantity: 2, unitPrice: 50, discountPct: 0, vatRate: 23, lineTotal: 100 }],
+  ...over,
+});
+
+describe("pedido canónico a partir de uma encomenda", () => {
+  it("empresa: nome fiscal, NIF, morada; linhas e totais; a morada de entrega nas notas", () => {
+    const doc = buildBillingDocument(order(), "crm-1");
+    expect(doc).toEqual({
+      kind: "INVOICE",
+      idempotencyKey: "crm-1",
+      reference: "EN-0007",
+      customerReference: "PO-77",
+      customer: { name: "Gráfica São João, Lda.", taxId: "509999990", email: "geral@grafica.pt", address: "Rua A", postalCode: "1000-001", city: "Lisboa", country: "Portugal" },
+      lines: [{ sku: "TN-1", description: "Toner", quantity: 2, unitPrice: 50, discountPct: 0, vatRate: 23, lineTotal: 100 }],
+      totals: { subtotal: 100, vatTotal: 23, total: 123 },
+      notes: "Morada de entrega: Rua das Flores, 1",
+    });
+    // As notas internas da encomenda não vão para o programa de faturação.
+    expect(JSON.stringify(doc)).not.toContain("interna");
+  });
+
+  it("empresa sem nome fiscal nem email: o nome comercial e o email do contacto", () => {
+    const doc = buildBillingDocument(order({ company: { ...order().company!, legalName: null, email: " ", taxId: "" } }), "k");
+    expect(doc.customer).toMatchObject({ name: "Gráfica", email: "rita@grafica.pt", taxId: null });
+  });
+
+  it("só contacto: sem NIF nem morada; sem morada de entrega, sem notas", () => {
+    const doc = buildBillingDocument(order({ company: null, deliveryAddress: null, customerReference: null }), "k");
+    expect(doc.customer).toEqual({ name: "Rita", taxId: null, email: "rita@grafica.pt", address: null, postalCode: null, city: null, country: null });
+    expect(doc.notes).toBeNull();
+    expect(doc.customerReference).toBeNull();
+  });
+});
+
+describe("recuo das recusas", () => {
+  it("1, 5, 30 min, 2 h; à 5.ª, quarentena", () => {
+    expect([1, 2, 3, 4].map(retryDelayMs)).toEqual([60_000, 300_000, 1_800_000, 7_200_000]);
+    expect(MAX_REJECTIONS).toBe(5);
+    expect(retryDelayMs(5)).toBeNull();
+    expect(retryDelayMs(9)).toBeNull();
+  });
+});
+
+describe("programa simulado", () => {
+  const setup = (mode: SimulationMode) => {
+    let state: SimulatedState = { counter: 0, issued: {}, accepted: [] };
+    let current = mode;
+    const provider = new SimulatedBillingProvider({ read: async () => state, write: async (s) => void (state = s) }, () => current);
+    return { provider, state: () => state, setMode: (m: SimulationMode) => (current = m) };
+  };
+  const doc = (key: string) => buildBillingDocument(order(), key);
+
+  it("emite de forma idempotente (a mesma chave, o mesmo documento)", async () => {
+    const { provider } = setup("issue");
+    const a = await provider.sendDocument(doc("k1"));
+    expect(a).toMatchObject({ status: "ISSUED", number: "FT SIM/1", externalId: "sim-1" });
+    expect(await provider.sendDocument(doc("k1"))).toMatchObject({ number: "FT SIM/1" });
+    expect(await provider.sendDocument(doc("k2"))).toMatchObject({ number: "FT SIM/2" });
+    expect(await provider.checkDocument("k1")).toMatchObject({ status: "ISSUED", number: "FT SIM/1" });
+    expect(await provider.checkDocument("nao")).toEqual({ status: "NOT_FOUND" });
+  });
+
+  it("recusa com erro definitivo; sem resposta emite mas lança um erro qualquer", async () => {
+    const { provider, setMode } = setup("reject");
+    await expect(provider.sendDocument(doc("k1"))).rejects.toBeInstanceOf(BillingRejectedError);
+    expect(await provider.checkDocument("k1")).toEqual({ status: "NOT_FOUND" });
+    setMode("no-response");
+    const err = await provider.sendDocument(doc("k2")).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(BillingRejectedError);
+    expect(await provider.checkDocument("k2")).toMatchObject({ status: "ISSUED", number: "FT SIM/1" });
+  });
+
+  it("aceita e confirma depois", async () => {
+    const { provider, state } = setup("async");
+    expect(await provider.sendDocument(doc("k1"))).toEqual({ status: "ACCEPTED" });
+    expect(state().accepted).toEqual(["k1"]);
+    expect(await provider.checkDocument("k1")).toMatchObject({ status: "ISSUED", number: "FT SIM/1" });
+    expect(state().accepted).toEqual([]);
+    expect(await provider.testConnection()).toMatchObject({ ok: true });
+  });
+});

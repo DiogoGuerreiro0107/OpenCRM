@@ -1,0 +1,62 @@
+/**
+ * Contrato entre o CRM e um programa de faturação (Fase 7a, docs/plano-fase-7-faturacao.md; desenho em
+ * docs/plano-extensoes-e-api.md §7). O CRM nunca emite documentos (E7): PEDE ao programa (certificado) e guarda a
+ * referência do que foi emitido. O adaptador só traduz e transporta; filas, repetições e confirmações são do núcleo.
+ */
+
+export interface BillingCustomer {
+  name: string;
+  /** NIF (pode faltar: o adaptador decide, p. ex. «consumidor final»). */
+  taxId: string | null;
+  email: string | null;
+  address: string | null;
+  postalCode: string | null;
+  city: string | null;
+  country: string | null;
+}
+
+export interface BillingLine {
+  sku: string | null;
+  description: string;
+  quantity: number;
+  /** Sem IVA. */
+  unitPrice: number;
+  discountPct: number;
+  vatRate: number;
+  /** Sem IVA, com o desconto (como no CRM). */
+  lineTotal: number;
+}
+
+/** O pedido canónico: igual para qualquer programa. Fotografia da encomenda no momento do pedido. */
+export interface BillingDocumentRequest {
+  kind: "INVOICE";
+  /** Repetir com a mesma chave nunca cria dois documentos. */
+  idempotencyKey: string;
+  /** O código da encomenda no CRM («EN-0001»). */
+  reference: string;
+  customerReference: string | null;
+  customer: BillingCustomer;
+  lines: BillingLine[];
+  totals: { subtotal: number; vatTotal: number; total: number };
+  notes: string | null;
+}
+
+export type BillingResult = { status: "ISSUED"; externalId: string; number: string; issuedAt?: string } | { status: "ACCEPTED" };
+
+export type BillingCheck = BillingResult | { status: "NOT_FOUND" };
+
+/** O programa RECUSOU o pedido (dados inválidos, cliente bloqueado...): não chegou a ser emitido; pode repetir-se. */
+export class BillingRejectedError extends Error {}
+
+export interface BillingProvider {
+  id: string;
+  label: string;
+  testConnection(): Promise<{ ok: boolean; message: string }>;
+  /**
+   * Envia o pedido. Idempotente pela chave. Qualquer erro que não seja `BillingRejectedError` conta como RESULTADO
+   * INCERTO (o pedido pode ter chegado): o núcleo confirma com `checkDocument` antes de repetir.
+   */
+  sendDocument(doc: BillingDocumentRequest): Promise<BillingResult>;
+  /** O que aconteceu a um pedido: emitido, aceite e à espera do número, ou desconhecido do programa. */
+  checkDocument(idempotencyKey: string): Promise<BillingCheck>;
+}

@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, Receipt, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -166,3 +166,15 @@ export const purchasesModule: FrontendModule = {
   ],
 };
 
+/** Faturação (Fase 7a): pedidos de fatura ao programa de faturação. A página serve a quem tem a área «Faturação». */
+export const billingModule: FrontendModule = {
+  id: "faturacao",
+  nav: [{ id: "faturacao:settings", label: "Faturação", icon: Receipt, to: "/configuracoes/faturacao", section: "settings", order: 47, writeArea: "billing" }],
+  routes: [
+    {
+      path: "/configuracoes/faturacao",
+      writeArea: "billing",
+      page: lazy(() => import("@/pages/settings/BillingSettingsPage").then((m) => ({ default: m.BillingSettingsPage }))),
+    },
+  ],
+};

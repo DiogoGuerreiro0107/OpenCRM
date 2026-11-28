@@ -121,3 +121,39 @@ Uma tabela nova (`BillingRequest`) com os estados; nada existente muda.
   confirmado sem reenviar, aceite e confirmado depois, concorrência (duas passagens da tarefa ao mesmo tempo enviam
   uma vez), a fotografia não muda com a encomenda.
 - Prova por mutação; ensaio da migração; browser na base de testes.
+
+### Execução do 7a (2026-11-28)
+**Implementado como planeado**, com estes pormenores:
+- **Código** em `apps/backend/src/billing/`: `billing-provider.ts` (contrato e erros), `billing-document.ts` (pedido
+  canónico, recuo, prazos), `providers/simulated.ts`, `billing.service.ts` (pedir, repetir, fila, confirmações) e
+  `billing.controller.ts` (`GET /billing/requests`, `GET /billing/requests/:id`, `GET /billing/orders/:orderId`,
+  `POST /billing/requests`, `POST /billing/requests/:id/retry`, `POST /billing/test`; ver para todos, escrever com a
+  área «Faturação»; pedir e repetir na auditoria).
+- **Fila:** a reserva é uma transação com `FOR UPDATE SKIP LOCKED` (entre processos) e, dentro do processo, as
+  passagens pedidas ao mesmo tempo juntam-se numa só (com mais uma no fim, se chegou trabalho entretanto) — um teste
+  com seis passagens simultâneas esgotou a espera do Prisma por uma ligação. Cada pedido novo dispara logo uma
+  passagem em segundo plano; a tarefa de minuto a minuto apanha o resto.
+- **O pedido canónico** usa o nome fiscal da empresa (ou o comercial), a morada e o NIF; sem empresa, o contacto. As
+  notas internas da encomenda **não** vão para o programa; a morada de entrega vai nas notas do pedido.
+- **Emitido:** além do número e do id externo, uma `ExternalLink` (`billing:<programa>`), a nota na timeline (de quem
+  pediu) e o webhook `order.invoiced` (documentado em [api-publica.md](api-publica.md)).
+- **Interface:** cartão «Faturação» na ficha da encomenda (só com o módulo ligado) e Configurações → Faturação (o
+  formulário das definições só para o Administrador; «Testar ligação» e a fila para quem tem a área). O menu mostra
+  «Faturação» a quem tem a área.
+- **Testes que já existiam** e passaram a contar com a faturação: módulos ativos por omissão (todos menos a
+  faturação), dependências, áreas de escrita e as permissões por omissão de cada papel.
+
+**Validação:**
+- Unitários novos (`billing.spec.ts`: pedido canónico, recuo, programa simulado) e 8 e2e novos
+  (`billing.e2e-spec.ts`). Bateria completa: 597 e2e e 368 unitários.
+- **Prova por mutação:** 26 mutações, 24 apanhadas e 2 equivalentes (sem o `SKIP LOCKED` o `FOR UPDATE` também
+  impede o envio duplo, só mais devagar; a idempotência do simulado repete-se dentro da emissão). Escapou na primeira
+  corrida a data de emissão, que passou a ser verificada.
+- **Migração** (uma tabela e um enum) ensaiada numa cópia da base de desenvolvimento, com uma encomenda criada na
+  cópia: os CHECK (tentativas, emitido com número, id e data), o único por encomenda, a chave estrangeira e o enum
+  recusam o que devem; sem desvio; reversão com impressões digitais iguais (a04a1723… e f2948693…). Base de
+  desenvolvimento migrada depois de uma cópia de segurança.
+- **Browser** (base de testes, Administrador): EN-0001 (Gráfica, com NIF) → «Pedir fatura» → «Emitida — Fatura FT
+  SIM/1» e a nota na atividade, sem recarregar; com a simulação em «Recusa», EN-0003 (Acme, sem NIF) mostrou o aviso
+  de cliente sem NIF, «Recusado 1 vez; volta a tentar às …» e o motivo; a fila em Configurações → Faturação mostrou
+  os dois; nenhum pedido falhado.

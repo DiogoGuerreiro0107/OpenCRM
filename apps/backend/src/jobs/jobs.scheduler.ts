@@ -36,6 +36,11 @@ export class JobsScheduler {
     return this.jobs.trigger("api.idempotency-purge");
   }
 
+  @Cron(JOBS["billing.deliver"].cron)
+  billingDeliver() {
+    return this.jobs.trigger("billing.deliver");
+  }
+
   @Cron(JOBS["jobs.purge-runs"].cron)
   jobsPurgeRuns() {
     return this.jobs.trigger("jobs.purge-runs");
