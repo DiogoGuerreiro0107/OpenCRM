@@ -61,6 +61,8 @@ const ACTION_LABELS: Record<string, string> = {
   "permission.reset": "Permissões repostas na predefinição",
   "secrets.encrypted": "Segredos cifrados (comando do sistema)",
   "extension.settings_updated": "Definições de uma extensão alteradas",
+  "billing.requested": "Fatura pedida ao programa de faturação",
+  "billing.retried": "Pedido de fatura posto de novo na fila",
   "extension.rescanned": "Pasta das extensões procurada",
   "extension.approved": "Extensão aprovada (impressão digital)",
   "extension.enabled": "Extensão ligada",
@@ -90,4 +92,5 @@ export const ACTION_GROUPS: Array<{ prefix: string; label: string }> = [
   { prefix: "secrets.", label: "Segredos (sistema)" },
   { prefix: "job.", label: "Tarefas agendadas" },
   { prefix: "extension.", label: "Extensões" },
+  { prefix: "billing.", label: "Faturação" },
 ];

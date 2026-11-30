@@ -30,10 +30,11 @@ function withTestDependency() {
 }
 
 describe("ModulesService", () => {
-  it("sem nenhuma definição guardada, todos os módulos estão ativos", async () => {
+  it("sem nenhuma definição guardada, os módulos ficam como o manifesto diz (todos ativos menos a faturação)", async () => {
     const { service } = build();
     await service.reload();
-    expect(service.enabledIds().sort()).toEqual(MODULE_MANIFESTS.map((m) => m.id).sort());
+    expect(service.enabledIds().sort()).toEqual(MODULE_MANIFESTS.filter((m) => m.defaultEnabled).map((m) => m.id).sort());
+    expect(service.isEnabled("faturacao")).toBe(false);
   });
 
   it("respeita as definições guardadas e mantém os restantes por omissão", async () => {

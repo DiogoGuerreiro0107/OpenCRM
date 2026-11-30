@@ -182,6 +182,7 @@ Cabeçalhos: `X-OpenCRM-Event` (o tipo), `X-OpenCRM-Delivery` (id desta entrega)
 | `order.status_changed` | encomenda confirmada, enviada (por inteiro ou dada por enviada sem o resto), entregue ou cancelada | os de `order.created` + `from`, `to` e, quando há, `reason` |
 | `order.shipped` | expedição registada (também os envios parciais) | os de `order.created` + `partial` e `shipment` (`id`, `shipped_at`, `carrier`, `tracking_code`, `tracking_url`, `packages`, `weight_kg`, `lines` com `order_line_id`, `product_id`, `sku`, `description`, `quantity`); sem o custo |
 | `order.shipment_updated` | expedição corrigida (ex.: o código de seguimento chegou depois) | os de `order.created` + `shipment` (como em `order.shipped`) |
+| `order.invoiced` | fatura da encomenda emitida no programa de faturação (o CRM pede-a; não a emite) | `order_id`, `code`, `company_id`, `contact_id`, `total`, `provider`, `document_number`, `external_id` |
 | `automation.deal_moved` | uma automação moveu um negócio | `deal_id`, `rule_id`, `rule_name`, `to_stage_id`, `to_pipeline_id` |
 | `automation.triggered` (ou o nome que deres na regra) | uma automação disparou um webhook | `deal_id`, `rule_id`, `rule_name` |
 | `webhook.test` | botão «Enviar teste» | `message`, `subscription_name` |

@@ -1,0 +1,358 @@
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BillingRequest, BillingRequestStatus, Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { PrismaService } from "../prisma/prisma.service";
+import { ModulesService } from "../modules/modules.service";
+import { ExtensionSettingsService } from "../extensions/extension-settings.service";
+import { WebhooksService } from "../webhooks/webhooks.service";
+import { RealtimeService } from "../realtime/realtime.service";
+import { JobsService, shortError } from "../jobs/jobs.service";
+import { JobOutcome } from "../jobs/job-catalog";
+import { lockedTransaction } from "../common/locked-transaction";
+import { monotonicNow } from "../common/monotonic-clock";
+import { KeyField, orderByKey, readPage } from "../common/pagination";
+import { orderCode } from "../orders/order-code";
+import { BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult } from "./billing-provider";
+import { buildBillingDocument, CHECK_DELAY_MS, PROVIDER_TIMEOUT_MS, retryDelayMs, STUCK_SENDING_MS } from "./billing-document";
+import { SimulatedBillingProvider, SimulatedState, SimulationMode } from "./providers/simulated";
+import { QueryBillingRequestsDto } from "./dto/billing.dto";
+
+type Tx = Prisma.TransactionClient;
+
+const STATUS_LABEL: Record<BillingRequestStatus, string> = {
+  PENDING: "por enviar",
+  SENDING: "a enviar",
+  WAITING: "à espera do número",
+  UNKNOWN: "resultado incerto",
+  ISSUED: "emitida",
+  FAILED: "em quarentena",
+};
+
+/** Estados da encomenda em que se pode pedir a fatura. */
+const BILLABLE = new Set(["CONFIRMED", "SHIPPED", "DELIVERED"]);
+
+const RECENT_FIRST: KeyField[] = [
+  { field: "createdAt", dir: "desc", kind: "date" },
+  { field: "id", dir: "desc", kind: "string" },
+];
+
+const ORDER_SUMMARY = { order: { select: { id: true, number: true, status: true, company: { select: { id: true, name: true } }, contact: { select: { id: true, name: true } } } } } as const;
+
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`Sem resposta em ${ms / 1000} s`)), ms)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Pedidos de fatura ao programa de faturação (Fase 7a, docs/plano-fase-7-faturacao.md). Fila de saída: o pedido fica
+ * gravado e a tarefa «billing.deliver» envia-o; um resultado incerto é sempre CONFIRMADO antes de repetir (nunca duas
+ * faturas), e as recusas repetem com recuo até à quarentena.
+ */
+@Injectable()
+export class BillingService {
+  private readonly logger = new Logger("Faturação");
+  /** A passagem em curso (uma de cada vez neste processo; entre processos decide o `SKIP LOCKED`). */
+  private running: Promise<JobOutcome> | null = null;
+  private again = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly modules: ModulesService,
+    private readonly settings: ExtensionSettingsService,
+    private readonly webhooks: WebhooksService,
+    private readonly realtime: RealtimeService,
+    jobs: JobsService,
+  ) {
+    jobs.handle("billing.deliver", () => this.deliver());
+  }
+
+  // ------------------------------------------------------------------------------------------------- adaptadores
+
+  /** Limite de cada chamada ao programa (método à parte para os testes o poderem encurtar). */
+  protected providerTimeoutMs() {
+    return PROVIDER_TIMEOUT_MS;
+  }
+
+  /** Os adaptadores conhecidos. Hoje só o simulado; o por ficheiros chega no 7b. */
+  private provider(id: string): BillingProvider | null {
+    if (id === "simulado") {
+      return new SimulatedBillingProvider(
+        {
+          read: async () => ((await this.modules.getState("faturacao")).simulated ?? {}) as SimulatedState,
+          write: (state) => this.modules.setState("faturacao", { simulated: state }),
+        },
+        () => (this.settings.get("faturacao").simulation as SimulationMode | null) ?? "issue",
+      );
+    }
+    return null;
+  }
+
+  private configuredProvider() {
+    const id = String(this.settings.get("faturacao").provider ?? "simulado");
+    const provider = this.provider(id);
+    if (!provider) throw new BadRequestException(`Programa de faturação desconhecido: ${id}`);
+    return provider;
+  }
+
+  async testConnection() {
+    const provider = this.configuredProvider();
+    try {
+      return { provider: provider.label, ...(await withTimeout(provider.testConnection(), this.providerTimeoutMs())) };
+    } catch (err) {
+      return { provider: provider.label, ok: false, message: shortError(err) };
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------------ pedir
+
+  private note(tx: Tx | PrismaService, orderId: string, description: string, userId: string) {
+    return tx.timelineEvent.create({ data: { entityType: "ORDER", entityId: orderId, type: "SYSTEM", description, userId, createdAt: monotonicNow() } });
+  }
+
+  /** Pede a fatura de uma encomenda: grava o pedido (fotografia da encomenda) e põe-o na fila. Um por encomenda. */
+  async request(orderId: string, userId: string) {
+    const provider = this.configuredProvider();
+    const created = await lockedTransaction(this.prisma, async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "SalesOrder" WHERE "id" = ${orderId} FOR UPDATE`;
+      if (!locked) throw new NotFoundException("Encomenda não encontrada");
+      const order = await tx.salesOrder.findUniqueOrThrow({
+        where: { id: orderId },
+        include: {
+          company: { select: { name: true, legalName: true, taxId: true, email: true, address: true, postalCode: true, city: true, country: true } },
+          contact: { select: { name: true, email: true } },
+          lines: { orderBy: [{ position: "asc" }, { id: "asc" }] },
+          billingRequest: { select: { id: true } },
+        },
+      });
+      if (order.billingRequest) throw new ConflictException("Já foi pedida a fatura desta encomenda");
+      if (!BILLABLE.has(order.status)) throw new ConflictException("Só se pede a fatura de uma encomenda confirmada, enviada ou entregue");
+      if (order.lines.length === 0) throw new BadRequestException("A encomenda não tem linhas");
+      const id = randomUUID();
+      const idempotencyKey = `crm-${id}`;
+      const payload = buildBillingDocument(
+        {
+          code: orderCode(order.number),
+          customerReference: order.customerReference,
+          deliveryAddress: order.deliveryAddress,
+          notes: order.notes,
+          subtotal: Number(order.subtotal),
+          vatTotal: Number(order.vatTotal),
+          total: Number(order.total),
+          company: order.company,
+          contact: order.contact,
+          lines: order.lines.map((l) => ({
+            sku: l.sku,
+            description: l.description,
+            quantity: Number(l.quantity),
+            unitPrice: Number(l.unitPrice),
+            discountPct: Number(l.discountPct),
+            vatRate: Number(l.vatRate),
+            lineTotal: Number(l.lineTotal),
+          })),
+        },
+        idempotencyKey,
+      );
+      const row = await tx.billingRequest.create({
+        data: { id, orderId, provider: provider.id, idempotencyKey, payload: payload as unknown as Prisma.InputJsonValue, requestedById: userId },
+      });
+      await this.note(tx, orderId, `Fatura pedida ao programa de faturação (${provider.label})${payload.customer.taxId ? "" : " — cliente sem NIF"}`, userId);
+      return row;
+    });
+    // Primeira tentativa logo, fora do pedido (a tarefa de minuto a minuto apanha-o se esta falhar).
+    setImmediate(() => void this.deliver().catch((err: Error) => this.logger.error(`Envio imediato: ${err.message}`)));
+    return this.view(created.id);
+  }
+
+  /** «Tentar de novo» um pedido em quarentena: volta à fila, com a contagem das recusas a zero. */
+  async retry(id: string, userId: string) {
+    const req = await this.prisma.billingRequest.findUnique({ where: { id } });
+    if (!req) throw new NotFoundException("Pedido de fatura não encontrado");
+    const updated = await this.prisma.billingRequest.updateMany({ where: { id, status: "FAILED" }, data: { status: "PENDING", attempts: 0, nextAttemptAt: new Date() } });
+    if (updated.count !== 1) throw new ConflictException(`O pedido está ${STATUS_LABEL[req.status]}: só se repete um em quarentena`);
+    await this.note(this.prisma, req.orderId, "Pedido de fatura posto de novo na fila", userId);
+    setImmediate(() => void this.deliver().catch((err: Error) => this.logger.error(`Envio imediato: ${err.message}`)));
+    return this.view(id);
+  }
+
+  // ----------------------------------------------------------------------------------------------------- enviar
+
+  /**
+   * Uma passagem da fila (tarefa «billing.deliver»): reserva os pedidos cuja hora chegou (uma só passagem pega em cada
+   * um) e envia os por enviar ou confirma os incertos e os à espera do número. Um «a enviar» parado há muito (o backend
+   * parou a meio) é confirmado, nunca reenviado às cegas.
+   */
+  deliver(): Promise<JobOutcome> {
+    // Pedidos de passagem enquanto uma corre juntam-se: no fim, mais uma passagem apanha o que chegou entretanto.
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    this.running = (async () => {
+      try {
+        let outcome: JobOutcome;
+        do {
+          this.again = false;
+          outcome = await this.deliverOnce();
+        } while (this.again);
+        return outcome;
+      } finally {
+        this.running = null;
+      }
+    })();
+    return this.running;
+  }
+
+  private async deliverOnce(): Promise<JobOutcome> {
+    if (!this.modules.isEnabled("faturacao")) return { summary: "Módulo desligado", idle: true };
+    const now = new Date();
+    const stuck = new Date(now.getTime() - STUCK_SENDING_MS);
+    const claimed = await lockedTransaction(this.prisma, async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: string; status: BillingRequestStatus }>>`
+        SELECT "id", "status" FROM "BillingRequest"
+        WHERE ("status" IN ('PENDING', 'UNKNOWN', 'WAITING') AND "nextAttemptAt" <= ${now})
+           OR ("status" = 'SENDING' AND "updatedAt" < ${stuck})
+        ORDER BY "nextAttemptAt" ASC, "id" ASC
+        LIMIT 20
+        FOR UPDATE SKIP LOCKED`;
+      if (rows.length) await tx.billingRequest.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { status: "SENDING" } });
+      return rows;
+    });
+    const counts = { issued: 0, waiting: 0, retry: 0, unknown: 0, failed: 0 };
+    for (const { id, status } of claimed) {
+      const outcome = await this.process(id, status === "SENDING" ? "UNKNOWN" : status);
+      counts[outcome]++;
+    }
+    if (claimed.length) this.realtime.emit("billing", "delivered");
+    const parts = [
+      counts.issued && `${counts.issued} emitida(s)`,
+      counts.waiting && `${counts.waiting} à espera do número`,
+      counts.retry && `${counts.retry} a repetir`,
+      counts.unknown && `${counts.unknown} incerto(s)`,
+      counts.failed && `${counts.failed} em quarentena`,
+    ].filter(Boolean);
+    return { summary: parts.length ? parts.join(", ") : "Nada a enviar", idle: claimed.length === 0 };
+  }
+
+  private async process(id: string, previous: BillingRequestStatus): Promise<"issued" | "waiting" | "retry" | "unknown" | "failed"> {
+    const req = await this.prisma.billingRequest.findUniqueOrThrow({ where: { id } });
+    const provider = this.provider(req.provider);
+    if (!provider) {
+      await this.update(id, { status: "FAILED", lastError: `Programa de faturação desconhecido: ${req.provider}` });
+      return "failed";
+    }
+    const timeout = this.providerTimeoutMs();
+    if (previous === "PENDING") {
+      try {
+        return await this.apply(req, await withTimeout(provider.sendDocument(req.payload as unknown as BillingDocumentRequest), timeout));
+      } catch (err) {
+        if (err instanceof BillingRejectedError) {
+          const attempts = req.attempts + 1;
+          const delay = retryDelayMs(attempts);
+          if (delay === null) {
+            await this.update(id, { status: "FAILED", attempts, lastError: shortError(err) });
+            return "failed";
+          }
+          await this.update(id, { status: "PENDING", attempts, lastError: shortError(err), nextAttemptAt: new Date(Date.now() + delay) });
+          return "retry";
+        }
+        // Pode ter chegado ao programa: confirma-se antes de repetir.
+        await this.update(id, { status: "UNKNOWN", lastError: `Resultado incerto: ${shortError(err)}`, nextAttemptAt: new Date(Date.now() + CHECK_DELAY_MS) });
+        return "unknown";
+      }
+    }
+    try {
+      const check = await withTimeout(provider.checkDocument(req.idempotencyKey), timeout);
+      if (check.status === "NOT_FOUND") {
+        // O programa não o tem: é seguro enviar (com a mesma chave).
+        await this.update(id, { status: "PENDING", nextAttemptAt: new Date() });
+        return "retry";
+      }
+      return await this.apply(req, check);
+    } catch (err) {
+      await this.update(id, { status: previous, lastError: `Não foi possível confirmar: ${shortError(err)}`, nextAttemptAt: new Date(Date.now() + 5 * CHECK_DELAY_MS) });
+      return previous === "WAITING" ? "waiting" : "unknown";
+    }
+  }
+
+  private update(id: string, data: Prisma.BillingRequestUpdateInput) {
+    return this.prisma.billingRequest.update({ where: { id }, data });
+  }
+
+  private async apply(req: BillingRequest, result: BillingResult): Promise<"issued" | "waiting"> {
+    if (result.status === "ACCEPTED") {
+      await this.update(req.id, { status: "WAITING", lastError: null, nextAttemptAt: new Date(Date.now() + CHECK_DELAY_MS) });
+      return "waiting";
+    }
+    const issuedAt = result.issuedAt ? new Date(result.issuedAt) : new Date();
+    const order = await this.prisma.$transaction(async (tx) => {
+      await tx.billingRequest.update({ where: { id: req.id }, data: { status: "ISSUED", externalId: result.externalId, documentNumber: result.number, issuedAt, lastError: null } });
+      await tx.externalLink.createMany({
+        data: [{ provider: `billing:${req.provider}`, entityType: "order", entityId: req.orderId, externalId: result.number }],
+        skipDuplicates: true,
+      });
+      const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: req.orderId }, select: { id: true, number: true, createdById: true, companyId: true, contactId: true, total: true } });
+      const userId = req.requestedById ?? order.createdById;
+      if (userId) await this.note(tx, req.orderId, `Fatura ${result.number} emitida no programa de faturação`, userId);
+      return order;
+    });
+    this.webhooks.trigger("order.invoiced", {
+      orderId: order.id,
+      code: orderCode(order.number),
+      companyId: order.companyId,
+      contactId: order.contactId,
+      total: Number(order.total),
+      provider: req.provider,
+      documentNumber: result.number,
+      externalId: result.externalId,
+    });
+    return "issued";
+  }
+
+  // ------------------------------------------------------------------------------------------------------ ler
+
+  private toView(r: BillingRequest & { order: { id: string; number: number; status: string; company: { id: string; name: string } | null; contact: { id: string; name: string } | null }; requestedBy: { id: string; name: string } | null }) {
+    const payload = r.payload as unknown as BillingDocumentRequest;
+    return {
+      id: r.id,
+      order: { id: r.order.id, code: orderCode(r.order.number), status: r.order.status, customer: r.order.company?.name ?? r.order.contact?.name ?? null },
+      provider: r.provider,
+      status: r.status,
+      attempts: r.attempts,
+      nextAttemptAt: r.nextAttemptAt,
+      lastError: r.lastError,
+      externalId: r.externalId,
+      documentNumber: r.documentNumber,
+      issuedAt: r.issuedAt,
+      total: payload.totals.total,
+      customerTaxId: payload.customer.taxId,
+      requestedBy: r.requestedBy,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    };
+  }
+
+  private include = { ...ORDER_SUMMARY, requestedBy: { select: { id: true, name: true } } } as const;
+
+  async view(id: string) {
+    const r = await this.prisma.billingRequest.findUnique({ where: { id }, include: this.include });
+    if (!r) throw new NotFoundException("Pedido de fatura não encontrado");
+    return this.toView(r);
+  }
+
+  async forOrder(orderId: string) {
+    const r = await this.prisma.billingRequest.findUnique({ where: { orderId }, include: this.include });
+    return r ? this.toView(r) : null;
+  }
+
+  async list(query: QueryBillingRequestsDto) {
+    const where: Prisma.BillingRequestWhereInput = query.status ? { status: query.status } : {};
+    const page = await readPage(RECENT_FIRST, query, (after, take) =>
+      this.prisma.billingRequest.findMany({ where: after ? { AND: [where, after] } : where, orderBy: orderByKey(RECENT_FIRST), take, include: this.include }),
+    );
+    return { ...page, items: page.items.map((r) => this.toView(r)) };
+  }
+}

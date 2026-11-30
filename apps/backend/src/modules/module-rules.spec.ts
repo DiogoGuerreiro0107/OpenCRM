@@ -9,8 +9,9 @@ describe("manifestos reais", () => {
     expect(manifestProblems()).toEqual([]);
   });
 
-  it("todos estão ativos por omissão (instalar a funcionalidade não muda o comportamento de ninguém)", () => {
-    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual([]);
+  it("todos estão ativos por omissão (instalar a funcionalidade não muda o comportamento de ninguém), menos a faturação", () => {
+    // A faturação (Fase 7a) é nova e não faz nada até alguém escolher o programa e pedir faturas: desligada.
+    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao"]);
   });
 
   it("cada módulo tem etiqueta e descrição", () => {
@@ -83,6 +84,7 @@ describe("dependências", () => {
       ["stock", ["produtos"]],
       ["encomendas", ["produtos"]],
       ["compras", ["produtos", "stock"]],
+      ["faturacao", ["encomendas"]],
     ]);
   });
 });

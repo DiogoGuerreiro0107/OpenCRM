@@ -51,6 +51,7 @@ model User {
   shipmentsCreated      Shipment[]            @relation("ShipmentCreatedBy")
   scheduledJobRuns      ScheduledJobRun[]
   approvedExtensions    InstalledExtension[]  @relation("InstalledExtensionApprovedBy")
+  billingRequests       BillingRequest[]      @relation("BillingRequestedBy")
 }
 
 enum TimelineEventType {
@@ -1061,6 +1062,7 @@ model SalesOrder {
   workItems         WorkItem[]
   /// Expedições (Fase 6d): cada envio, total ou parcial.
   shipments         Shipment[]
+  billingRequest    BillingRequest?
 
   @@index([status, createdAt])
   @@index([createdAt, id])
@@ -1292,4 +1294,42 @@ model InstalledExtension {
   disabledReason      String?
   discoveredAt        DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
+}
+
+enum BillingRequestStatus {
+  PENDING
+  SENDING
+  WAITING
+  UNKNOWN
+  ISSUED
+  FAILED
+}
+
+/// Pedido de fatura de uma encomenda ao programa de faturação (Fase 7a, docs/plano-fase-7-faturacao.md): a fila de
+/// saída. Um por encomenda; o CRM nunca emite documentos, só pede e guarda a referência do que foi emitido.
+model BillingRequest {
+  id             String               @id @default(uuid())
+  orderId        String               @unique
+  order          SalesOrder           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  /// O adaptador a que foi pedido (ex.: "simulado"); fica mesmo que o programa configurado mude.
+  provider       String
+  status         BillingRequestStatus @default(PENDING)
+  /// Chave de idempotência enviada ao programa: repetir nunca cria dois documentos.
+  idempotencyKey String               @unique
+  /// O pedido canónico tal como foi feito (fotografia da encomenda nesse momento).
+  payload        Json
+  /// Recusas definitivas seguidas (à 5.ª, quarentena).
+  attempts       Int                  @default(0)
+  nextAttemptAt  DateTime             @default(now())
+  lastError      String?
+  externalId     String?
+  documentNumber String?
+  issuedAt       DateTime?
+  requestedById  String?
+  requestedBy    User?                @relation("BillingRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt, id])
 }

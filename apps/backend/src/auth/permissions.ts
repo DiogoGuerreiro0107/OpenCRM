@@ -87,6 +87,11 @@ export const WRITE_AREAS = {
     description: "Criar e alterar compras a fornecedores e as suas linhas, marcar como enviadas, registar receções (dão entrada no stock), fechar e cancelar. Ver as compras é para todos; os custos só com a área «Catálogo de produtos».",
     defaultRoles: [ADMIN, BACKOFFICE],
   },
+  billing: {
+    label: "Faturação",
+    description: "Pedir a fatura de uma encomenda ao programa de faturação e repetir os pedidos em quarentena (Fase 7). Ver o estado dos pedidos é para todos.",
+    defaultRoles: [ADMIN, BACKOFFICE, FINANCEIRO],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;

@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -136,6 +136,40 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     dependsOn: ["produtos", "stock"],
     defaultEnabled: true,
     permissions: ["data:purchases:write"],
+  },
+  {
+    id: "faturacao",
+    label: "Faturação",
+    description:
+      "Pedir a fatura das encomendas ao programa de faturação (o CRM nunca emite documentos): fila de saída que não perde pedidos nem cria duas faturas, quarentena dos recusados e o número do documento emitido.",
+    dependsOn: ["encomendas"],
+    // Nada acontece até alguém escolher o programa e pedir faturas: desligado por omissão.
+    defaultEnabled: false,
+    permissions: ["data:billing:write", "data:orders:write", "webhooks:emit", "jobs:schedule"],
+    settings: [
+      {
+        key: "provider",
+        label: "Programa de faturação",
+        description: "Para onde vão os pedidos. O simulado não fala com nenhum programa: serve para experimentar.",
+        type: "select",
+        required: true,
+        options: [{ value: "simulado", label: "Simulado (para experimentar)" }],
+        default: "simulado",
+      },
+      {
+        key: "simulation",
+        label: "Comportamento da simulação",
+        description: "Só no programa simulado: o que acontece aos pedidos.",
+        type: "select",
+        options: [
+          { value: "issue", label: "Emite a fatura" },
+          { value: "reject", label: "Recusa (erro definitivo)" },
+          { value: "no-response", label: "Não responde (mas emite)" },
+          { value: "async", label: "Aceita e confirma depois" },
+        ],
+        default: "issue",
+      },
+    ],
   },
 ];
 
