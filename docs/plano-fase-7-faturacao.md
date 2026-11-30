@@ -157,3 +157,88 @@ Uma tabela nova (`BillingRequest`) com os estados; nada existente muda.
   SIM/1» e a nota na atividade, sem recarregar; com a simulação em «Recusa», EN-0003 (Acme, sem NIF) mostrou o aviso
   de cliente sem NIF, «Recusado 1 vez; volta a tentar às …» e o motivo; a fila em Configurações → Faturação mostrou
   os dois; nenhum pedido falhado.
+
+## Pacote 7b — Adaptador por ficheiros
+
+Para programas de faturação sem API (ou com uma que não se quer abrir ao CRM): o CRM **deixa o pedido num ficheiro**
+numa pasta partilhada e o programa (ou alguém, à mão) **deixa a confirmação noutro ficheiro**. Formato genérico (JSON
+ou CSV) até se saber qual é o programa: um formato próprio de um programa (p. ex. o de importação do Wintouch) é só
+mais uma variante da escrita, com as mesmas regras.
+
+### Pastas (só dentro da permitida)
+- **A pasta da faturação** é a variável de ambiente `BILLING_FILES_DIR` (definida por quem instala, não pela
+  interface); sem ela, o adaptador por ficheiros diz que não está configurado. No Docker: `./faturacao` montada em
+  `/app/faturacao` (pode ser uma partilha de rede onde o programa também chega).
+- **Nas definições** (Administrador): a subpasta de **saída** (por omissão `saida`) e a de **entrada** (por omissão
+  `entrada`), sempre **relativas** à pasta da faturação: sem caminhos absolutos, sem `..`, sem começar por `.`,
+  diferentes e sem uma dentro da outra. Depois de criadas, o caminho real (`realpath`, que resolve atalhos) tem de
+  continuar dentro da pasta da faturação.
+- Organização:
+
+| Pasta | Quem escreve | Para quê |
+|---|---|---|
+| `<saida>/` | CRM | os pedidos, um ficheiro por pedido (`EN-0001_crm-<id>.json` ou `.csv`) |
+| `<entrada>/` | programa | as confirmações (`.json` ou `.csv`, qualquer nome) |
+| `<entrada>/processados/` | CRM | as confirmações já lidas |
+| `<entrada>/com-erro/` | CRM | as que não se perceberam (com um `.motivo.txt` ao lado) |
+| `.opencrm/enviados/` | CRM | cópia de cada pedido exportado (o registo de que foi enviado) |
+| `.opencrm/resultados/` | CRM | o resultado de cada pedido, tirado das confirmações (`crm-<id>.json`) |
+
+O registo do adaptador vive **em ficheiros, um por pedido** (e não no estado do módulo na base de dados): nada cresce
+sem fim num só valor, duas escritas ao mesmo tempo nunca se pisam, e quem olha para a pasta vê o que se passou.
+
+### Saída
+- **JSON:** o pedido canónico tal como está na fila (`formatVersion: 1`, `createdAt`, e os campos do
+  `BillingDocumentRequest`).
+- **CSV:** uma linha por linha da encomenda, com os dados do documento repetidos; separador `;`, ponto decimal, UTF-8
+  com BOM, fim de linha CRLF (abre bem no Excel e nos programas Windows). Colunas: `key;reference;customerReference;
+  customerName;customerTaxId;customerEmail;customerAddress;customerPostalCode;customerCity;customerCountry;lineNumber;
+  sku;description;quantity;unitPrice;discountPct;vatRate;lineTotal;subtotal;vatTotal;total;notes`.
+- **Escrita atómica:** o ficheiro escreve-se com um nome escondido (`.<nome>.tmp`), regista-se a cópia em
+  `.opencrm/enviados/` e só então se renomeia para o nome final — o programa nunca vê meio ficheiro, e em qualquer
+  ponto em que o backend pare se sabe o que aconteceu (sem cópia: não foi; com cópia e o temporário: falta renomear;
+  com cópia sem temporário: foi).
+- **Idempotente:** se já há resultado, devolve-o; se já foi enviado, «aceite» (não volta a escrever — o programa pode
+  já o ter levado da pasta).
+
+### Entrada (confirmações)
+- **JSON:** um objeto ou uma lista: `{ "key": "crm-…", "number": "FT A/123", "externalId": "…", "issuedAt": "…" }`
+  para emitido (`externalId` e `issuedAt` opcionais), ou `{ "key": "crm-…", "error": "motivo" }` para recusado.
+- **CSV:** cabeçalho `key;number;externalId;issuedAt;error` (aceita `,` em vez de `;`), uma linha por pedido.
+- **Quando se lê:** ao confirmar um pedido (`checkDocument`), o adaptador lê todas as confirmações novas: guarda o
+  resultado de cada chave em `.opencrm/resultados/` e move o ficheiro para `processados/`. Ignora ficheiros
+  escondidos, `.tmp` e os alterados há menos de 5 segundos (ainda a ser escritos). Um ficheiro que não se percebe vai
+  para `com-erro/` com o motivo; um registo mau não estraga os outros do mesmo ficheiro.
+- **Emitido ganha sempre:** uma recusa nunca apaga um «emitido» já registado.
+- **Recusado:** novo resultado `REJECTED` no contrato (`checkDocument`); o núcleo trata-o como uma recusa no envio
+  (conta a tentativa, recua, quarentena à 5.ª). Ao repetir, o adaptador apaga o resultado e a cópia antigos e exporta
+  de novo com **a mesma chave** — o programa nunca deve emitir duas vezes a mesma chave (fica escrito no contrato do
+  formato).
+
+### Ligação e erros
+- **Testar ligação:** a variável definida, as pastas válidas e dentro da permitida, criadas se faltarem, e com
+  escrita (o teste escreve e apaga um ficheiro em `.opencrm/`, nunca na saída, que o programa lê); diz quantas
+  confirmações estão por ler e quantas em `com-erro/`.
+- **Pasta mal configurada ao enviar:** como nada foi escrito, conta como recusa (repete com recuo e acaba em
+  quarentena, com o motivo à vista), nunca como resultado incerto.
+- Os detalhes do formato ficam em `docs/faturacao-ficheiros.md`, para quem configurar o programa.
+
+### Definições do módulo `faturacao`
+O programa passa a ter a opção «Ficheiros (pasta partilhada)»; novos campos `filesFormat` (JSON / CSV),
+`filesExportFolder` e `filesImportFolder` (só no programa por ficheiros).
+
+### Fora do 7b
+- Registar à mão o número de um pedido à espera (se a confirmação nunca chegar, cria-se o ficheiro de confirmação à
+  mão, como documentado).
+- Formatos de programas concretos (entram quando se souber o programa).
+
+### Validação prevista
+- Unitários: validação das pastas (absolutas, `..`, escondidas, iguais, uma dentro da outra, atalho para fora),
+  escrita JSON e CSV (escape de `;`, aspas e quebras de linha; BOM; CRLF), leitura das confirmações (JSON objeto e
+  lista, CSV com `;` e `,`, registos maus, ficheiros recentes/escondidos ignorados, emitido ganha à recusa),
+  idempotência e retoma depois de paragem em cada ponto da escrita.
+- e2e com uma pasta temporária: pedir → ficheiro na saída → «à espera do número» → confirmação na entrada → emitida
+  (número, ligação externa, timeline, webhook) e o ficheiro em `processados/`; recusa por ficheiro → repete e volta a
+  exportar com a mesma chave; ficheiro estragado → `com-erro/`; pasta mal configurada → recusa com o motivo; testar
+  ligação.
+- Prova por mutação; sem migração; browser na base de testes com uma pasta temporária.
