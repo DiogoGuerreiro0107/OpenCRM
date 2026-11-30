@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { BillingRequest, BillingRequestStatus, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
+import * as path from "node:path";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { ExtensionSettingsService } from "../extensions/extension-settings.service";
@@ -15,6 +16,7 @@ import { orderCode } from "../orders/order-code";
 import { BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult } from "./billing-provider";
 import { buildBillingDocument, CHECK_DELAY_MS, PROVIDER_TIMEOUT_MS, retryDelayMs, STUCK_SENDING_MS } from "./billing-document";
 import { SimulatedBillingProvider, SimulatedState, SimulationMode } from "./providers/simulated";
+import { FilesBillingProvider, FilesFormat } from "./providers/files";
 import { QueryBillingRequestsDto } from "./dto/billing.dto";
 
 type Tx = Prisma.TransactionClient;
@@ -77,8 +79,17 @@ export class BillingService {
     return PROVIDER_TIMEOUT_MS;
   }
 
-  /** Os adaptadores conhecidos. Hoje só o simulado; o por ficheiros chega no 7b. */
+  /** Os adaptadores conhecidos: o simulado e o por ficheiros (7b). */
   private provider(id: string): BillingProvider | null {
+    if (id === "ficheiros") {
+      const s = this.settings.get("faturacao");
+      return new FilesBillingProvider({
+        root: process.env.BILLING_FILES_DIR ? path.resolve(process.env.BILLING_FILES_DIR) : null,
+        exportFolder: String(s.filesExportFolder ?? "saida"),
+        importFolder: String(s.filesImportFolder ?? "entrada"),
+        format: (s.filesFormat as FilesFormat | null) === "csv" ? "csv" : "json",
+      });
+    }
     if (id === "simulado") {
       return new SimulatedBillingProvider(
         {
@@ -249,16 +260,7 @@ export class BillingService {
       try {
         return await this.apply(req, await withTimeout(provider.sendDocument(req.payload as unknown as BillingDocumentRequest), timeout));
       } catch (err) {
-        if (err instanceof BillingRejectedError) {
-          const attempts = req.attempts + 1;
-          const delay = retryDelayMs(attempts);
-          if (delay === null) {
-            await this.update(id, { status: "FAILED", attempts, lastError: shortError(err) });
-            return "failed";
-          }
-          await this.update(id, { status: "PENDING", attempts, lastError: shortError(err), nextAttemptAt: new Date(Date.now() + delay) });
-          return "retry";
-        }
+        if (err instanceof BillingRejectedError) return this.rejected(req, shortError(err));
         // Pode ter chegado ao programa: confirma-se antes de repetir.
         await this.update(id, { status: "UNKNOWN", lastError: `Resultado incerto: ${shortError(err)}`, nextAttemptAt: new Date(Date.now() + CHECK_DELAY_MS) });
         return "unknown";
@@ -271,11 +273,24 @@ export class BillingService {
         await this.update(id, { status: "PENDING", nextAttemptAt: new Date() });
         return "retry";
       }
+      if (check.status === "REJECTED") return this.rejected(req, check.reason);
       return await this.apply(req, check);
     } catch (err) {
       await this.update(id, { status: previous, lastError: `Não foi possível confirmar: ${shortError(err)}`, nextAttemptAt: new Date(Date.now() + 5 * CHECK_DELAY_MS) });
       return previous === "WAITING" ? "waiting" : "unknown";
     }
+  }
+
+  /** Uma recusa definitiva (no envio ou confirmada depois): conta, recua e, à última, quarentena. */
+  private async rejected(req: BillingRequest, reason: string): Promise<"retry" | "failed"> {
+    const attempts = req.attempts + 1;
+    const delay = retryDelayMs(attempts);
+    if (delay === null) {
+      await this.update(req.id, { status: "FAILED", attempts, lastError: reason });
+      return "failed";
+    }
+    await this.update(req.id, { status: "PENDING", attempts, lastError: reason, nextAttemptAt: new Date(Date.now() + delay) });
+    return "retry";
   }
 
   private update(id: string, data: Prisma.BillingRequestUpdateInput) {

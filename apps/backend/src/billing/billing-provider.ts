@@ -43,7 +43,11 @@ export interface BillingDocumentRequest {
 
 export type BillingResult = { status: "ISSUED"; externalId: string; number: string; issuedAt?: string } | { status: "ACCEPTED" };
 
-export type BillingCheck = BillingResult | { status: "NOT_FOUND" };
+/**
+ * O que o programa sabe de um pedido. `REJECTED` (Fase 7b): recusado depois de aceite (p. ex. uma confirmação por
+ * ficheiro com o motivo) — o núcleo trata-o como uma recusa no envio e volta a enviar com a mesma chave.
+ */
+export type BillingCheck = BillingResult | { status: "NOT_FOUND" } | { status: "REJECTED"; reason: string };
 
 /** O programa RECUSOU o pedido (dados inválidos, cliente bloqueado...): não chegou a ser emitido; pode repetir-se. */
 export class BillingRejectedError extends Error {}
@@ -57,6 +61,6 @@ export interface BillingProvider {
    * INCERTO (o pedido pode ter chegado): o núcleo confirma com `checkDocument` antes de repetir.
    */
   sendDocument(doc: BillingDocumentRequest): Promise<BillingResult>;
-  /** O que aconteceu a um pedido: emitido, aceite e à espera do número, ou desconhecido do programa. */
+  /** O que aconteceu a um pedido: emitido, aceite e à espera do número, recusado, ou desconhecido do programa. */
   checkDocument(idempotencyKey: string): Promise<BillingCheck>;
 }

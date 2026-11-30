@@ -242,3 +242,31 @@ O programa passa a ter a opção «Ficheiros (pasta partilhada)»; novos campos 
   exportar com a mesma chave; ficheiro estragado → `com-erro/`; pasta mal configurada → recusa com o motivo; testar
   ligação.
 - Prova por mutação; sem migração; browser na base de testes com uma pasta temporária.
+
+### Execução do 7b (2026-11-30)
+**Implementado como planeado**, com estes pormenores:
+- **Código:** `apps/backend/src/billing/providers/files.ts` (pastas, escrita JSON/CSV, leitura das confirmações, o
+  adaptador); o núcleo (`billing.service.ts`) regista o programa «ficheiros» (lê `BILLING_FILES_DIR` a cada chamada)
+  e trata o `REJECTED` de `checkDocument` como uma recusa no envio (a mesma função para os dois casos).
+- **O registo do envio** guarda o nome do ficheiro e a hora (não uma cópia do conteúdo), num ficheiro por chave e
+  independente do formato: mudar de JSON para CSV a meio nunca faz sair o mesmo pedido duas vezes.
+- **As pastas validam-se também ao gravar as definições:** as regras que o formato genérico das definições não
+  exprime ficam em `modules/module-settings-rules.ts` (hoje só a da faturação), verificadas sobre os valores como
+  ficam depois da alteração.
+- **Reforço:** o nome guardado no registo do envio é reduzido ao nome do ficheiro, para um registo mexido à mão nunca
+  levar a escrita para fora da pasta de saída.
+- **Docker:** `BILLING_FILES_DIR=/app/faturacao`, montada de `BILLING_FILES_HOST_DIR` (por omissão `./faturacao`,
+  fora do Git). Guia do formato em [faturacao-ficheiros.md](faturacao-ficheiros.md).
+- **Interface:** sem alterações — o formulário das definições é gerado (aparecem o formato e as duas pastas), e
+  «Testar ligação» mostra o estado das pastas.
+
+**Validação:**
+- 19 unitários novos (`files.spec.ts`) e 5 e2e novos (`billing-files.e2e-spec.ts`, com uma pasta temporária).
+  Bateria completa: 602 e2e e 387 unitários.
+- **Prova por mutação:** 28 mutações, todas apanhadas (uma refeita porque a primeira versão só falhava por não compilar).
+- **Sem migração** (nada muda na base de dados).
+- **Browser:** base de testes, Administrador, programa por ficheiros em CSV numa pasta temporária: «Testar ligação» mostrou as
+  pastas prontas; gravar a pasta de saída `../fora` foi recusado com o motivo; EN-0001 → «Pedir fatura» → «À espera
+  do número» e o CSV na saída (BOM, `;`, duas linhas); com o ficheiro levado e uma confirmação CSV na entrada, a
+  tarefa de minuto a minuto pôs a encomenda em «Emitida — FT A/2026/101» sem recarregar, com a nota na atividade e
+  a confirmação em `processados/`.
