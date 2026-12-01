@@ -128,8 +128,11 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       # Extensões instaladas (Fase E1.4, docs/extensoes.md): a pasta, só de leitura dentro do contentor.
       EXTENSIONS_DIR: /app/extensions
+      # Faturação por ficheiros (Fase 7b, docs/faturacao-ficheiros.md): a pasta partilhada com o programa de faturação.
+      BILLING_FILES_DIR: /app/faturacao
     volumes:
       - ./extensions:/app/extensions:ro
+      - ${BILLING_FILES_HOST_DIR:-./faturacao}:/app/faturacao
     ports:
       - "${BACKEND_PORT}:3000"
 

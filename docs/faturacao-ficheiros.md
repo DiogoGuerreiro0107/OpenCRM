@@ -1,0 +1,135 @@
+# Faturação por ficheiros (guia para quem configura o programa)
+
+O CRM **não emite faturas**: pede-as ao programa de faturação. Com o programa **por ficheiros** (Fase 7b), o pedido
+sai como um ficheiro numa pasta partilhada e o programa — ou alguém, à mão — deixa a **confirmação** (o número do
+documento, ou o motivo da recusa) noutro ficheiro. Plano e decisões em
+[plano-fase-7-faturacao.md](plano-fase-7-faturacao.md) (pacote 7b).
+
+## Instalar
+
+1. **A pasta da faturação** é a variável `BILLING_FILES_DIR` do backend. No Docker é a pasta `./faturacao` do
+   servidor, montada em `/app/faturacao`; pode ser uma partilha de rede a que o programa de faturação também chegue.
+   Sem a variável, o programa por ficheiros diz que não está configurado (e nada sai).
+2. Em **Configurações → Faturação** (Administrador): programa «Ficheiros (pasta partilhada)», o formato (JSON ou CSV)
+   e as subpastas de **saída** (por omissão `saida`) e de **entrada** (por omissão `entrada`). As subpastas são
+   sempre **dentro** da pasta da faturação: nada de caminhos completos, `..` ou pastas a começar por `.`; diferentes e
+   nenhuma dentro da outra.
+3. **Testar ligação** cria as pastas que faltem, confirma que se consegue escrever e diz quantos pedidos estão por
+   levar, quantas confirmações por ler e quantas com erro.
+
+## As pastas
+
+| Pasta | Quem escreve | O quê |
+|---|---|---|
+| `<saida>/` | CRM | um ficheiro por pedido: `EN-0001_crm-<id>.json` (ou `.csv`) |
+| `<entrada>/` | programa | as confirmações: `.json` ou `.csv`, com qualquer nome |
+| `<entrada>/processados/` | CRM | as confirmações já lidas |
+| `<entrada>/com-erro/` | CRM | as que não se perceberam, com um `<nome>.motivo.txt` ao lado |
+| `.opencrm/` | CRM | o registo do CRM (o que foi enviado e o que foi confirmado, um ficheiro por pedido): **não mexer** |
+
+O programa pode **apagar ou mover** os ficheiros da saída depois de os importar: o CRM nunca os volta a escrever
+(exceto depois de uma recusa, ver abaixo).
+
+## A regra mais importante: a chave
+
+Cada pedido tem uma **chave** (`key`, `crm-<id>`). **O programa nunca deve emitir dois documentos para a mesma
+chave.** Um pedido recusado volta a sair **com a mesma chave**; se por engano o mesmo pedido for importado duas vezes,
+é a chave que o denuncia.
+
+## Pedidos (saída)
+
+### JSON
+
+Um documento por ficheiro, em UTF-8:
+
+```json
+{
+  "formatVersion": 1,
+  "createdAt": "2026-11-30T10:00:00.000Z",
+  "kind": "INVOICE",
+  "idempotencyKey": "crm-6f1c…",
+  "reference": "EN-0001",
+  "customerReference": "PO-1001",
+  "customer": {
+    "name": "Gráfica São João, Lda.",
+    "taxId": "509999990",
+    "email": "geral@grafica.pt",
+    "address": "Rua do Almada, 120",
+    "postalCode": "4050-031",
+    "city": "Porto",
+    "country": null
+  },
+  "lines": [
+    { "sku": "TN-1", "description": "Toner preto", "quantity": 4, "unitPrice": 45.9, "discountPct": 0, "vatRate": 23, "lineTotal": 183.6 }
+  ],
+  "totals": { "subtotal": 183.6, "vatTotal": 42.23, "total": 225.83 },
+  "notes": "Morada de entrega: …"
+}
+```
+
+- `idempotencyKey` é a **chave**; `reference` é o código da encomenda no CRM.
+- Preços **sem IVA**; `lineTotal` é sem IVA e já com o desconto (`discountPct`, em %).
+- `customer.taxId` pode vir vazio (`null`): cliente sem NIF — o programa decide (p. ex. consumidor final).
+- `notes` leva a morada de entrega, se houver; as notas internas da encomenda não saem.
+
+### CSV
+
+Uma linha por artigo, com os dados do documento repetidos em cada linha. Separador `;`, ponto como separador decimal,
+UTF-8 com BOM, fim de linha CRLF; campos com `;`, aspas ou quebras de linha vão entre aspas (`""` para uma aspa).
+
+```
+key;reference;customerReference;customerName;customerTaxId;customerEmail;customerAddress;customerPostalCode;customerCity;customerCountry;lineNumber;sku;description;quantity;unitPrice;discountPct;vatRate;lineTotal;subtotal;vatTotal;total;notes
+```
+
+`key` é a chave; os restantes têm o mesmo significado que no JSON.
+
+## Confirmações (entrada)
+
+O programa (ou alguém, à mão) deixa um ficheiro na pasta de entrada. Para não ser lido a meio, **escreve-o com outro
+nome e muda-o no fim** (o CRM ignora ficheiros a começar por `.`, terminados em `.tmp`, e os alterados há menos de 5
+segundos). Um ficheiro pode confirmar vários pedidos.
+
+### JSON
+
+Um objeto ou uma lista:
+
+```json
+[
+  { "key": "crm-6f1c…", "number": "FT A/2026/15", "externalId": "15", "issuedAt": "2026-11-30T12:00:00Z" },
+  { "key": "crm-9a2b…", "error": "Artigo sem código no programa" }
+]
+```
+
+### CSV
+
+Com cabeçalho; separador `;` (ou `,`); as colunas por nome, por qualquer ordem:
+
+```
+key;number;externalId;issuedAt;error
+crm-6f1c…;FT A/2026/15;15;2026-11-30T12:00:00Z;
+crm-9a2b…;;;;Artigo sem código no programa
+```
+
+### Campos
+
+| Campo | Obrigatório | O quê |
+|---|---|---|
+| `key` | sim | a chave do pedido |
+| `number` | para emitido | o número do documento (até 100 caracteres) |
+| `externalId` | não | o id do documento no programa (por omissão, o número) |
+| `issuedAt` | não | a data de emissão (ISO 8601; por omissão, quando o CRM a lê) |
+| `error` | para recusado | o motivo da recusa (aparece no CRM) |
+
+- **Emitido:** o pedido fica «Emitida» com o número, que aparece na encomenda.
+- **Recusado:** conta como recusa — o CRM volta a exportar o pedido (com a mesma chave) passado 1, 5, 30 minutos e 2
+  horas; à 5.ª recusa fica em quarentena, à espera de «Tentar de novo».
+- **Emitido ganha sempre:** depois de um número registado, nem uma recusa nem outro número o substituem.
+- Um registo mau não estraga os outros do mesmo ficheiro, mas o ficheiro vai para `com-erro/` com o motivo.
+
+## Quando alguma coisa corre mal
+
+- **A confirmação nunca chega:** o pedido fica «À espera do número». Se o documento foi emitido, cria-se à mão uma
+  confirmação com a chave e o número (a chave está no ficheiro do pedido ou no nome dele).
+- **Ficheiros em `com-erro/`:** lê o `.motivo.txt`, corrige o ficheiro e volta a pô-lo na pasta de entrada.
+- **Pasta mal configurada:** nada sai; o pedido conta como recusado, com o motivo à vista na fila, e sai assim que a
+  configuração estiver certa.

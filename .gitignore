@@ -15,3 +15,5 @@ apps/email-worker/.sync-state.json
 
 # Cópias de segurança: contêm dados pessoais e hashes de passwords — nunca vão para o Git.
 backups/
+# Pasta da faturação por ficheiros (pedidos e confirmações com dados de clientes).
+faturacao/

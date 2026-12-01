@@ -776,3 +776,13 @@ Primeiro pacote da [Fase 7](plano-fase-7-faturacao.md) (faturação).
 - **Programa simulado** como primeira implementação (testes, demonstração e referência dos casos difíceis); o por ficheiros vem no 7b.
 - **Pedido à mão** («Pedir fatura» na encomenda confirmada, enviada ou entregue), não automático; módulo `faturacao` desligado por omissão; área de escrita nova «Faturação» (Administrador, Backoffice, Financeiro).
 - **Validação:** 597 e2e e 368 unitários, 26 mutações (24 apanhadas, 2 equivalentes), migração ensaiada e revertida. Detalhes no plano, em «Execução do 7a».
+
+## Fase 7b: adaptador por ficheiros (2026-11-30)
+Segundo pacote da [Fase 7](plano-fase-7-faturacao.md); formato em [faturacao-ficheiros.md](faturacao-ficheiros.md).
+- **Formato genérico** (JSON com o pedido canónico, ou CSV com uma linha por artigo, `;`, UTF-8 com BOM) enquanto não se sabe qual é o programa; um formato próprio de um programa é só mais uma forma de escrever o mesmo pedido.
+- **Pastas presas:** a pasta da faturação vem do servidor (`BILLING_FILES_DIR`), nunca da interface; nas definições só subpastas relativas, verificadas ao gravar e, depois de criadas, pelo caminho real (atalhos para fora recusados).
+- **O registo do adaptador vive em ficheiros** (`.opencrm/`, um por pedido), não na base de dados: nada cresce sem fim num só valor, duas escritas nunca se pisam, e a pasta mostra o que se passou. Escrita temporário → registo → nome final: em qualquer paragem a meio sabe-se o que aconteceu, e **nunca se volta a escrever um pedido que já saiu** (o programa pode já o ter levado).
+- **Recusa vinda de uma confirmação:** o contrato ganhou `REJECTED` em `checkDocument`; o núcleo trata-a como uma recusa no envio (recuo, quarentena) e o pedido volta a sair **com a mesma chave**. Um «emitido» nunca é substituído.
+- **Pasta mal configurada ao enviar conta como recusa** (nada foi escrito: é seguro repetir), com o motivo à vista; ao confirmar é um erro comum (o pedido fica como estava).
+- **Fora:** registar à mão o número de um pedido à espera (cria-se o ficheiro de confirmação à mão, como documentado).
+- **Validação:** 602 e2e e 387 unitários, 28 mutações (todas apanhadas), sem migração. Detalhes no plano, em «Execução do 7b».

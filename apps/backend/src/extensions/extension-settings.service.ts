@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { isModuleId, ModuleId } from "../modules/module-manifest";
+import { MODULE_SETTINGS_RULES } from "../modules/module-settings-rules";
 import { SecretsService } from "../common/secrets.service";
 import { AuditService } from "../audit/audit.service";
 import { BUILTIN_EXTENSIONS } from "./builtin";
@@ -113,6 +114,15 @@ export class ExtensionSettingsService {
     const stored = await t.read();
     const { changes, errors } = validateSettingsPatch(t.fields, patch, stored);
     if (errors.length) throw new BadRequestException(errors);
+    const rule = isModuleId(t.id) ? MODULE_SETTINGS_RULES[t.id] : undefined;
+    if (rule) {
+      const after: Record<string, SettingValue> = {};
+      for (const field of t.fields) {
+        if (field.type !== "secret") after[field.key] = effectiveValue(field, field.key in changes ? changes[field.key] : stored[field.key]);
+      }
+      const error = rule(after);
+      if (error) throw new BadRequestException([error]);
+    }
     const toSave: Record<string, unknown> = {};
     const changed: string[] = [];
     for (const field of t.fields) {
