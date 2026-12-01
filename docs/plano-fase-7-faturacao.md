@@ -270,3 +270,108 @@ O programa passa a ter a opção «Ficheiros (pasta partilhada)»; novos campos 
   do número» e o CSV na saída (BOM, `;`, duas linhas); com o ficheiro levado e uma confirmação CSV na entrada, a
   tarefa de minuto a minuto pôs a encomenda em «Emitida — FT A/2026/101» sem recarregar, com a nota na atividade e
   a confirmação em `processados/`.
+
+## Pacote 7c — Reconciliação do stock
+
+A faturação manda no stock (D3): o CRM **lê** o stock do programa, **compara** com o seu e **guarda um relatório das
+diferenças**. Nunca corrige — quem acerta é uma pessoa, com um acerto de contagem no produto (Fase 5b), depois de
+perceber a diferença (uma encomenda enviada no CRM e ainda não faturada no programa, por exemplo, é uma diferença
+legítima e passageira).
+
+### Contrato (`billing/billing-provider.ts`)
+Um método **opcional** no `BillingProvider` (um programa que não dê o stock simplesmente não o tem):
+```ts
+interface BillingStockItem { sku: string; quantity: number; description?: string | null }
+interface BillingStockSnapshot {
+  items: BillingStockItem[];
+  asOf: string | null;   // a hora a que o stock se refere, se o programa a disser
+  source: string;        // de onde veio, para o relatório («ficheiro stock-0612.csv»)
+}
+readStock?(): Promise<BillingStockSnapshot>;
+```
+
+### A comparação (núcleo, `billing/stock-compare.ts` e `billing/stock-reconciliation.service.ts`)
+- **Pela referência:** a do programa, sem espaços nas pontas e em maiúsculas, contra a do produto (já em maiúsculas).
+  A mesma referência repetida no programa (p. ex. um armazém por linha) **soma-se**.
+- **Com o stock atual do CRM** (`stockOnHand`, físico; não o disponível), lido depois de o programa responder.
+- **Duas casas decimais**, como no CRM.
+- **O que fica no relatório** (só as diferenças; o que bate certo conta-se mas não se guarda linha a linha):
+
+| Tipo | Quando |
+|---|---|
+| Diferente | o produto controla stock e as quantidades não batem certo |
+| Só no CRM | o produto controla stock, tem stock ≠ 0 e o programa não o tem |
+| Só no programa | a referência não existe no catálogo e o programa tem stock ≠ 0 |
+| Não controla stock no CRM | o produto existe mas não controla stock (serviço, revenda direta) e o programa tem stock ≠ 0 |
+
+  A diferença é sempre **programa − CRM** (positiva: o programa tem mais).
+- **Nunca compara meio stock:** se o programa falhar, demorar mais de 60 s, devolver uma lista vazia ou um registo
+  inválido (referência vazia ou com mais de 100 caracteres, quantidade que não é número), o relatório fica
+  **falhado**, com o motivo, e sem linhas — um stock incompleto mostrava diferenças falsas em tudo o que faltasse.
+- **Uma comparação de cada vez**, garantida pela base de dados (um valor único só preenchido na que está a correr);
+  uma que ficou «a correr» há mais de 15 minutos (o backend parou a meio) passa a falhada antes de começar outra.
+- **Ficam os 60 relatórios mais recentes** (dois meses de comparações diárias); os mais antigos apagam-se ao gravar
+  um novo.
+
+### Tarefa agendada `billing.stock-compare`
+Todos os dias às 6:00 (dona `faturacao`). Sem o módulo Stock ligado, ou com um programa que não dá o stock, não faz
+nada (passagem sem trabalho). Uma comparação falhada conta como falha da tarefa (o registo e o disjuntor das tarefas
+mostram-na). Desliga-se na página das tarefas agendadas, como as outras.
+
+### Os dois adaptadores
+- **Simulado:** devolve o stock do próprio CRM, e com a nova definição «Stock na simulação» = «com diferenças» (por
+  omissão) muda-o de forma fixa — tira o 1.º produto (por referência), soma 1 a cada 4.º e junta uma referência que o
+  CRM não tem (`SIM-SO-NO-PROGRAMA`, 3 unidades) —, para se ver o relatório sem programa nenhum.
+- **Ficheiros:** o programa deixa o stock numa **terceira subpasta**, `filesStockFolder` (por omissão `stock`; as
+  mesmas regras das outras duas: relativa, dentro da pasta da faturação, diferente e fora das outras). O CRM lê o
+  ficheiro `.csv` ou `.json` **mais recente** (ignora os escondidos, `.tmp` e os alterados há menos de 5 s) e **não o
+  move nem apaga** — a pasta é do programa, que normalmente o substitui. A hora do stock é o `asOf` do ficheiro (JSON)
+  ou a hora a que o ficheiro foi alterado.
+  - **CSV:** cabeçalho com `sku` e `quantity` (e `description`, opcional; outras colunas ignoram-se); `;` ou `,`;
+    com `;`, a quantidade aceita vírgula decimal (`12,5`), como o Excel português a escreve.
+  - **JSON:** uma lista `[{ "sku": "…", "quantity": 12 }]` ou `{ "asOf": "…", "items": [ … ] }`.
+  - Até 20 MB e 100 000 linhas. Formato documentado em `docs/faturacao-ficheiros.md`.
+  - «Testar ligação» passa a dizer também qual é o último ficheiro do stock (ou que não há nenhum).
+
+### API (módulo `faturacao`)
+- `GET /billing/stock/reconciliations` — os relatórios, mais recentes primeiro (paginado).
+- `GET /billing/stock/reconciliations/:id` — o resumo (quando, quem pediu ou se foi a tarefa, de onde veio o stock e
+  a hora dele, quantos produtos comparados, quantas diferenças de cada tipo, o erro se falhou).
+- `GET /billing/stock/reconciliations/:id/lines` — as diferenças, paginadas, com pesquisa (referência ou nome) e filtro
+  pelo tipo.
+- `POST /billing/stock/reconciliations` — «Comparar agora» (área «Faturação», na auditoria); responde com o relatório
+  já feito (a leitura de um ficheiro ou do simulado é rápida; um programa por API tem o limite de 60 s).
+- Ver é para todos os que veem a faturação; comparar usa a área «Faturação».
+
+### Interface
+**Configurações → Comparação do stock** (área «Faturação», ao lado da Faturação, e uma ligação na página da
+Faturação):
+- explicação curta (o programa manda; o CRM nunca corrige; para acertar, um acerto de contagem no produto);
+- «Comparar agora»;
+- o relatório escolhido (por omissão o mais recente): quando e como foi feito, de onde veio o stock e a hora dele,
+  os totais por tipo e, se falhou, o motivo;
+- as diferenças: pesquisa, filtro pelo tipo, tabela (referência com ligação ao produto, nome, no CRM, no programa,
+  diferença, tipo), paginada;
+- o histórico dos relatórios (paginado), para abrir um anterior;
+- atualiza-se sozinha quando acaba uma comparação (tempo real).
+
+### Migração
+Duas tabelas novas (`StockReconciliation`, `StockReconciliationLine`) e dois enums; `CHECK` para a regra «a correr ⇔
+trinco preenchido». Nada existente muda.
+
+### Fora do 7c
+- Acertar o stock a partir do relatório (um botão por linha que faz o acerto de contagem): fica para depois de se ver
+  como a equipa usa o relatório. Hoje acerta-se no produto, como sempre.
+- Mostrar a última diferença na ficha do produto; avisar por webhook ou notificação quando há diferenças.
+- Stock por armazém (o CRM tem um só stock por produto; o do programa soma-se).
+
+### Validação prevista
+- Unitários: a comparação (cada tipo, somas de referências repetidas, maiúsculas e espaços, arredondamento, zeros que
+  não contam, produtos inativos), a leitura do ficheiro do stock (CSV com `;` e `,`, vírgula decimal, JSON lista e
+  objeto, registos maus, o mais recente, ignorados os escondidos e recentes) e as pastas com a terceira subpasta; o
+  simulado com e sem diferenças.
+- e2e: comparar agora com o simulado (tipos e totais, linhas paginadas, pesquisa e filtro), permissões e módulo
+  desligado, módulo Stock desligado, uma de cada vez (duas ao mesmo tempo: a segunda recusada), uma «a correr»
+  antiga passa a falhada, falha do programa e lista vazia (relatório falhado sem linhas, tarefa falhada), retenção,
+  o adaptador por ficheiros com uma pasta temporária, a tarefa agendada.
+- Prova por mutação; ensaio da migração numa cópia da base de desenvolvimento; browser na base de testes.
