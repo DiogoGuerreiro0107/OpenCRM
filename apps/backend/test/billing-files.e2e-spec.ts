@@ -87,9 +87,11 @@ describe("Faturação: programa por ficheiros (e2e)", () => {
     expect(tested).toEqual({
       provider: "Ficheiros (pasta partilhada)",
       ok: true,
-      message: "Pastas prontas: saída «para-faturar», entrada «faturado», formato CSV. Por levar pelo programa: 0; confirmações por ler: 0; com erro: 0.",
+      message:
+        "Pastas prontas: saída «para-faturar», entrada «faturado», formato CSV. Por levar pelo programa: 0; confirmações por ler: 0; com erro: 0. " +
+        "Stock: pasta «stock», ainda sem ficheiro.",
     });
-    expect(await ls()).toEqual([".opencrm", "faturado", "para-faturar"]);
+    expect(await ls()).toEqual([".opencrm", "faturado", "para-faturar", "stock"]);
     delete process.env.BILLING_FILES_DIR;
     expect((await api().post("/billing/test").set("Authorization", financeiro).expect(200)).body).toEqual({
       provider: "Ficheiros (pasta partilhada)",
@@ -165,7 +167,7 @@ describe("Faturação: programa por ficheiros (e2e)", () => {
     await pass(o.id);
     expect(await row(o.id)).toMatchObject({ status: "WAITING" });
     expect(await ls("entrada", "com-erro")).toEqual(["lixo.json", "lixo.json.motivo.txt"]);
-    expect((await api().post("/billing/test").set("Authorization", financeiro).expect(200)).body.message).toMatch(/com erro: 1\.$/);
+    expect((await api().post("/billing/test").set("Authorization", financeiro).expect(200)).body.message).toMatch(/com erro: 1\. Stock: /);
   });
 
   it("pasta da faturação por definir: o envio conta como recusa, com o motivo à vista, e nada sai", async () => {

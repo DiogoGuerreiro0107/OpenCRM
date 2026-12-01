@@ -375,3 +375,35 @@ trinco preenchido». Nada existente muda.
   antiga passa a falhada, falha do programa e lista vazia (relatório falhado sem linhas, tarefa falhada), retenção,
   o adaptador por ficheiros com uma pasta temporária, a tarefa agendada.
 - Prova por mutação; ensaio da migração numa cópia da base de desenvolvimento; browser na base de testes.
+
+### Execução do 7c (2026-12-01)
+**Implementado como planeado**, com estes pormenores:
+- **Código:** `billing/stock-compare.ts` (a comparação, pura), `billing/stock-reconciliation.service.ts` e
+  `.controller.ts` (relatórios, «comparar agora», a tarefa `billing.stock-compare`); o contrato ganhou `readStock?()`;
+  o simulado e o por ficheiros implementam-no (`parseStockFile` no por ficheiros).
+- **Arredondamento:** as quantidades passam a cêntimos de unidade como o Postgres arredonda (metade para longe do zero),
+  sem o erro de vírgula flutuante de `1.005 × 100`.
+- **O trinco** é a coluna `runningLock` (única, só `'running'` e só na que corre) com `CHECK`s na migração: a base de
+  dados recusa duas a correr, um trinco numa acabada e uma acabada sem hora de fim. Uma coluna única em vez de um índice
+  parcial, que o schema do Prisma não descreve (como o `preferredFor` dos fornecedores dos produtos).
+- **A gravação do relatório** só acontece se a comparação ainda estiver «a correr» (se entretanto tivesse sido dada
+  como interrompida, não se grava nada).
+- **Mensagem de «Testar ligação»** do programa por ficheiros: acrescenta a pasta do stock e o último ficheiro.
+- **Interface:** Configurações → Comparação do stock (área «Faturação»), com ligação na página da Faturação; tempo real
+  (`stock-reconciliation`); o rótulo da auditoria `billing.stock_compared`.
+
+**Validação:**
+- 12 unitários novos (`stock-compare.spec.ts` e mais em `files.spec.ts`) e 7 e2e novos
+  (`stock-reconciliation.e2e-spec.ts`). Bateria completa: 609 e2e e 399 unitários.
+- **Prova por mutação:** 35 mutações, todas apanhadas. Quatro (S1, S4, F3, M2) foram refeitas porque a primeira versão só falhava por não
+  compilar; refeitas, também são apanhadas por testes a falhar.
+- **Migração:** ensaio numa cópia da base de desenvolvimento — aplicada sem desvio do schema; dados existentes iguais
+  (só a linha nova em `_prisma_migrations`); reverter devolveu exatamente o schema e os dados de antes; voltar a aplicar
+  deu o mesmo schema. Aplicada na base de desenvolvimento depois de uma cópia de segurança.
+- **Browser:** base de testes, Administrador. Programa simulado: «Comparar agora» → 4 diferenças, como a simulação manda (o
+  1.º produto só no CRM, +1 no 2.º e no 6.º, a referência que só o programa tem); a pesquisa «toner» com o tipo
+  «Diferente» deixa só a TON-YL. Programa por ficheiros (CSV com vírgula decimal): 5 diferenças, uma de cada tipo,
+  e a TON-MG (zero, fora do ficheiro) não conta. Um ficheiro mais recente com uma quantidade inválida → «Falhou»,
+  com a linha no motivo e sem linhas guardadas. A tarefa agendada corrida pela API apareceu no histórico sem
+  recarregar («tarefa agendada»). «Testar ligação» mostra o último ficheiro do stock. Na consola, só os 401/403 da
+  página de entrada.

@@ -786,3 +786,15 @@ Segundo pacote da [Fase 7](plano-fase-7-faturacao.md); formato em [faturacao-fic
 - **Pasta mal configurada ao enviar conta como recusa** (nada foi escrito: é seguro repetir), com o motivo à vista; ao confirmar é um erro comum (o pedido fica como estava).
 - **Fora:** registar à mão o número de um pedido à espera (cria-se o ficheiro de confirmação à mão, como documentado).
 - **Validação:** 602 e2e e 387 unitários, 28 mutações (todas apanhadas), sem migração. Detalhes no plano, em «Execução do 7b».
+
+## Fase 7c: comparação do stock com a faturação (2026-12-01)
+Terceiro pacote da [Fase 7](plano-fase-7-faturacao.md); o formato do ficheiro do stock em [faturacao-ficheiros.md](faturacao-ficheiros.md).
+- **Compara e mostra, nunca corrige** (D3): o relatório guarda só as diferenças; acertar é um acerto de contagem no produto, feito por uma pessoa. Uma diferença pode ser legítima e passageira (encomenda enviada no CRM e ainda não faturada).
+- **Contrato:** `readStock()` **opcional** no `BillingProvider` — um programa que não dê o stock não tem o método (a tarefa não faz nada; «Comparar agora» diz porquê).
+- **Nunca sobre um stock incompleto:** falha, mais de 60 s, lista vazia ou um só registo inválido → relatório **falhado**, com o motivo, sem linhas; a tarefa conta como falhada (registo e disjuntor das tarefas).
+- **Pela referência**, sem maiúsculas nem espaços nas pontas; a mesma referência repetida no programa soma-se (o CRM tem um só stock por produto); contra o stock **físico** do CRM (não o disponível), com duas casas decimais (arredondadas como o Postgres).
+- **Uma comparação de cada vez**, garantida pela base de dados (um trinco único preenchido só na que corre, com `CHECK`); uma «a correr» há mais de 15 minutos passa a falhada. Ficam os **60** relatórios mais recentes.
+- **Simulado:** o stock do próprio CRM, por omissão com diferenças fixas, para se ver o relatório sem programa. **Ficheiros:** uma terceira subpasta (`stock`), o ficheiro mais recente, lido sem o mover (a pasta é do programa).
+- **Interface:** Configurações → Comparação do stock (área «Faturação»): «Comparar agora», o resumo, as diferenças paginadas com pesquisa e filtro, o histórico.
+- **Fora:** acertar a partir do relatório, a diferença na ficha do produto, aviso por webhook, stock por armazém.
+- **Validação:** 609 e2e e 399 unitários, 35 mutações (todas apanhadas), ensaio da migração com reversão. Detalhes no plano, em «Execução do 7c».

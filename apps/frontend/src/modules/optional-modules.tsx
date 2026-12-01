@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, Receipt, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -166,15 +166,26 @@ export const purchasesModule: FrontendModule = {
   ],
 };
 
-/** Faturação (Fase 7a): pedidos de fatura ao programa de faturação. A página serve a quem tem a área «Faturação». */
+/**
+ * Faturação (Fase 7a): pedidos de fatura ao programa de faturação, e a comparação do stock com o dele (Fase 7c). As
+ * páginas servem a quem tem a área «Faturação».
+ */
 export const billingModule: FrontendModule = {
   id: "faturacao",
-  nav: [{ id: "faturacao:settings", label: "Faturação", icon: Receipt, to: "/configuracoes/faturacao", section: "settings", order: 47, writeArea: "billing" }],
+  nav: [
+    { id: "faturacao:settings", label: "Faturação", icon: Receipt, to: "/configuracoes/faturacao", section: "settings", order: 47, writeArea: "billing" },
+    { id: "faturacao:stock", label: "Comparação do stock", icon: Scale, to: "/configuracoes/comparacao-stock", section: "settings", order: 47.5, writeArea: "billing" },
+  ],
   routes: [
     {
       path: "/configuracoes/faturacao",
       writeArea: "billing",
       page: lazy(() => import("@/pages/settings/BillingSettingsPage").then((m) => ({ default: m.BillingSettingsPage }))),
+    },
+    {
+      path: "/configuracoes/comparacao-stock",
+      writeArea: "billing",
+      page: lazy(() => import("@/pages/settings/StockReconciliationPage").then((m) => ({ default: m.StockReconciliationPage }))),
     },
   ],
 };

@@ -1,4 +1,4 @@
-import { BillingCheck, BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult } from "../billing-provider";
+import { BillingCheck, BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult, BillingStockSnapshot } from "../billing-provider";
 
 /** Onde o simulado guarda o que «emitiu» (no estado da extensão de faturação). */
 export interface SimulatedStore {
@@ -15,6 +15,18 @@ export interface SimulatedState {
 
 export type SimulationMode = "issue" | "reject" | "no-response" | "async";
 
+/** O stock da simulação (Fase 7c): igual ao do CRM, ou com diferenças fixas para se ver o relatório. */
+export type SimulationStockMode = "same" | "differences";
+
+/** A referência que só o programa simulado tem (com diferenças). */
+export const SIMULATED_ONLY_SKU = "SIM-SO-NO-PROGRAMA";
+
+export interface SimulatedStockSource {
+  /** O stock do CRM (produtos que controlam stock), de onde a simulação parte. */
+  crmStock(): Promise<Array<{ sku: string; quantity: number }>>;
+  mode(): SimulationStockMode;
+}
+
 const empty = (): SimulatedState => ({ counter: 0, issued: {}, accepted: [] });
 
 /**
@@ -29,6 +41,7 @@ export class SimulatedBillingProvider implements BillingProvider {
   constructor(
     private readonly store: SimulatedStore,
     private readonly mode: () => SimulationMode,
+    private readonly stock?: SimulatedStockSource,
   ) {}
 
   private async state() {
@@ -72,5 +85,18 @@ export class SimulatedBillingProvider implements BillingProvider {
     // Aceite: na confirmação seguinte já tem número.
     if (state.accepted.includes(idempotencyKey)) return { status: "ISSUED", ...(await this.issue(idempotencyKey)) };
     return { status: "NOT_FOUND" };
+  }
+
+  /**
+   * O stock «do programa» (Fase 7c): o do CRM e, com diferenças, mudado de forma fixa (por referência): sem o 1.º
+   * produto, mais 1 em cada 4.º (o 2.º, o 6.º...) e uma referência que o CRM não tem.
+   */
+  async readStock(): Promise<BillingStockSnapshot> {
+    if (!this.stock) throw new Error("O programa simulado não tem stock configurado");
+    const crm = [...(await this.stock.crmStock())].sort((a, b) => (a.sku < b.sku ? -1 : a.sku > b.sku ? 1 : 0));
+    if (this.stock.mode() !== "differences") return { items: crm.map((p) => ({ sku: p.sku, quantity: p.quantity })), asOf: new Date().toISOString(), source: "programa simulado (igual ao CRM)" };
+    const items = crm.flatMap((p, i) => (i === 0 ? [] : [{ sku: p.sku, quantity: i % 4 === 1 ? p.quantity + 1 : p.quantity }]));
+    items.push({ sku: SIMULATED_ONLY_SKU, quantity: 3 });
+    return { items: items.map((p) => ({ ...p, description: p.sku === SIMULATED_ONLY_SKU ? "Artigo só no programa (simulação)" : null })), asOf: new Date().toISOString(), source: "programa simulado (com diferenças)" };
   }
 }

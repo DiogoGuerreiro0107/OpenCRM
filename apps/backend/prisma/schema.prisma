@@ -52,6 +52,7 @@ model User {
   scheduledJobRuns      ScheduledJobRun[]
   approvedExtensions    InstalledExtension[]  @relation("InstalledExtensionApprovedBy")
   billingRequests       BillingRequest[]      @relation("BillingRequestedBy")
+  stockReconciliations  StockReconciliation[] @relation("StockReconciliationRequestedBy")
 }
 
 enum TimelineEventType {
@@ -948,8 +949,9 @@ model Product {
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
-  salesOrderLines    SalesOrderLine[]
-  purchaseOrderLines PurchaseOrderLine[]
+  salesOrderLines          SalesOrderLine[]
+  purchaseOrderLines       PurchaseOrderLine[]
+  stockReconciliationLines StockReconciliationLine[]
 
   @@index([categoryId])
   @@index([belowMin])
@@ -1332,4 +1334,64 @@ model BillingRequest {
 
   @@index([status, nextAttemptAt])
   @@index([createdAt, id])
+}
+
+enum StockReconciliationStatus {
+  RUNNING
+  OK
+  FAILED
+}
+
+enum StockDifferenceKind {
+  DIFFERENT
+  ONLY_IN_CRM
+  ONLY_IN_PROGRAM
+  NOT_TRACKED
+}
+
+/// Comparação do stock do CRM com o do programa de faturação (Fase 7c, docs/plano-fase-7-faturacao.md). A faturação
+/// manda no stock (D3): o CRM compara e guarda as diferenças, nunca corrige. Uma de cada vez: `runningLock` (único) só
+/// está preenchido na que está a correr (CHECK na migração). Ficam as 60 mais recentes.
+model StockReconciliation {
+  id               String                    @id @default(uuid())
+  /// O adaptador de onde veio o stock (ex.: "simulado").
+  provider         String
+  status           StockReconciliationStatus @default(RUNNING)
+  runningLock      String?                   @unique
+  /// "manual" («Comparar agora») ou "job" (a tarefa agendada).
+  trigger          String
+  requestedById    String?
+  requestedBy      User?                     @relation("StockReconciliationRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  startedAt        DateTime                  @default(now())
+  finishedAt       DateTime?
+  /// A hora a que o stock do programa se refere (se a disser) e de onde veio («ficheiro stock.csv»).
+  programAsOf      DateTime?
+  source           String?
+  error            String?
+  /// Referências diferentes que o programa devolveu (já somadas as repetidas).
+  programItems     Int                       @default(0)
+  /// Produtos do CRM que controlam stock.
+  comparedProducts Int                       @default(0)
+  differences      Int                       @default(0)
+  lines            StockReconciliationLine[]
+
+  @@index([startedAt, id])
+}
+
+/// Uma diferença de uma comparação do stock (só se guardam as diferenças). `difference` = programa − CRM.
+model StockReconciliationLine {
+  id               String              @id @default(uuid())
+  reconciliationId String
+  reconciliation   StockReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Cascade)
+  productId        String?
+  product          Product?            @relation(fields: [productId], references: [id], onDelete: SetNull)
+  sku              String
+  name             String?
+  kind             StockDifferenceKind
+  crmQuantity      Decimal?            @db.Decimal(12, 2)
+  programQuantity  Decimal?            @db.Decimal(12, 2)
+  difference       Decimal             @db.Decimal(12, 2)
+
+  @@index([reconciliationId, sku, id])
+  @@index([productId])
 }

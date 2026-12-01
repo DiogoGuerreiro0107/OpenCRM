@@ -172,6 +172,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Extensões instaladas da pasta `extensions/` (código da equipa): só carregam com a impressão digital aprovada por um Administrador; recebem os eventos do CRM, têm definições e estado; disjuntor e aviso. Guia em [docs/extensoes.md](docs/extensoes.md) (Fase E1.4)
   - [x] Pedidos de fatura ao programa de faturação (o CRM não emite documentos): fila de saída sem duplicados, recusas com recuo e quarentena, resultado incerto confirmado antes de repetir, número do documento na encomenda; programa simulado para experimentar (Fase 7a)
   - [x] Faturação por ficheiros: o pedido sai como ficheiro (JSON ou CSV) numa pasta partilhada e a confirmação (número ou recusa) entra por outro; pastas presas à pasta da faturação. Formato em [docs/faturacao-ficheiros.md](docs/faturacao-ficheiros.md) (Fase 7b)
+  - [x] Comparação do stock com o programa de faturação (que manda no stock): todos os dias e «Comparar agora», relatório das diferenças (diferente, só no CRM, só no programa, não controla stock) com pesquisa e histórico; nunca corrige (Fase 7c)
 
 ### Por fazer (backlog)
 

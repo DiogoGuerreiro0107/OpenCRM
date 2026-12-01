@@ -15,7 +15,7 @@ import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { orderCode } from "../orders/order-code";
 import { BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult } from "./billing-provider";
 import { buildBillingDocument, CHECK_DELAY_MS, PROVIDER_TIMEOUT_MS, retryDelayMs, STUCK_SENDING_MS } from "./billing-document";
-import { SimulatedBillingProvider, SimulatedState, SimulationMode } from "./providers/simulated";
+import { SimulatedBillingProvider, SimulatedState, SimulationMode, SimulationStockMode } from "./providers/simulated";
 import { FilesBillingProvider, FilesFormat } from "./providers/files";
 import { QueryBillingRequestsDto } from "./dto/billing.dto";
 
@@ -40,7 +40,7 @@ const RECENT_FIRST: KeyField[] = [
 
 const ORDER_SUMMARY = { order: { select: { id: true, number: true, status: true, company: { select: { id: true, name: true } }, contact: { select: { id: true, name: true } } } } } as const;
 
-async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+export async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`Sem resposta em ${ms / 1000} s`)), ms)))]);
@@ -87,6 +87,7 @@ export class BillingService {
         root: process.env.BILLING_FILES_DIR ? path.resolve(process.env.BILLING_FILES_DIR) : null,
         exportFolder: String(s.filesExportFolder ?? "saida"),
         importFolder: String(s.filesImportFolder ?? "entrada"),
+        stockFolder: String(s.filesStockFolder ?? "stock"),
         format: (s.filesFormat as FilesFormat | null) === "csv" ? "csv" : "json",
       });
     }
@@ -97,12 +98,19 @@ export class BillingService {
           write: (state) => this.modules.setState("faturacao", { simulated: state }),
         },
         () => (this.settings.get("faturacao").simulation as SimulationMode | null) ?? "issue",
+        {
+          // A simulação do stock parte do stock do CRM (Fase 7c).
+          crmStock: async () =>
+            (await this.prisma.product.findMany({ where: { tracksStock: true }, select: { sku: true, stockOnHand: true } })).map((p) => ({ sku: p.sku, quantity: Number(p.stockOnHand) })),
+          mode: () => ((this.settings.get("faturacao").simulationStock as SimulationStockMode | null) === "same" ? "same" : "differences"),
+        },
       );
     }
     return null;
   }
 
-  private configuredProvider() {
+  /** O programa configurado (também para a comparação do stock, Fase 7c). */
+  configuredProvider() {
     const id = String(this.settings.get("faturacao").provider ?? "simulado");
     const provider = this.provider(id);
     if (!provider) throw new BadRequestException(`Programa de faturação desconhecido: ${id}`);

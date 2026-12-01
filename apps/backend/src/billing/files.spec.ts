@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { BillingDocumentRequest, BillingRejectedError } from "./billing-provider";
-import { CSV_COLUMNS, exportFileName, FilesBillingProvider, FilesConfig, foldersError, parseConfirmations, parseCsv, resolveDirs, toCsvFile, toJsonFile } from "./providers/files";
+import { CSV_COLUMNS, exportFileName, FilesBillingProvider, FilesConfig, foldersError, parseConfirmations, parseCsv, parseStockFile, resolveDirs, toCsvFile, toJsonFile } from "./providers/files";
 
 const doc = (over: Partial<BillingDocumentRequest> = {}): BillingDocumentRequest => ({
   kind: "INVOICE",
@@ -39,6 +39,17 @@ describe("pastas do programa por ficheiros", () => {
     expect(foldersError("entrada/processados", "entrada")).toBe("Uma das pastas (saída ou entrada) não pode estar dentro da outra");
     expect(foldersError("saida", "saida/confirmacoes")).toBe("Uma das pastas (saída ou entrada) não pode estar dentro da outra");
     expect(foldersError("saida", "saidas")).toBeNull();
+  });
+
+  it("a pasta do stock (Fase 7c): as mesmas regras, e fora das outras duas", () => {
+    expect(foldersError("saida", "entrada", "stock")).toBeNull();
+    expect(foldersError("saida", "entrada", "")).toBe("Pasta do stock: indica a subpasta");
+    expect(foldersError("saida", "entrada", "../stock")).toBe("Pasta do stock: não pode ter «.» nem «..»");
+    expect(foldersError("saida", "entrada", "D:\\stock")).toMatch(/^Pasta do stock: .*não um caminho completo/);
+    expect(foldersError("saida", "entrada", "Saida")).toBe("As pastas de saída e do stock têm de ser diferentes");
+    expect(foldersError("saida", "entrada", "entrada")).toBe("As pastas de entrada e do stock têm de ser diferentes");
+    expect(foldersError("saida", "entrada", "entrada/stock")).toBe("Uma das pastas (entrada ou stock) não pode estar dentro da outra");
+    expect(foldersError("stock/saida", "entrada", "stock")).toBe("Uma das pastas (saída ou stock) não pode estar dentro da outra");
   });
 });
 
@@ -139,7 +150,7 @@ describe("leitura das confirmações", () => {
 describe("programa por ficheiros", () => {
   let root: string;
   let outside: string;
-  const cfg = (over: Partial<FilesConfig> = {}): FilesConfig => ({ root, exportFolder: "saida", importFolder: "entrada", format: "json", ...over });
+  const cfg = (over: Partial<FilesConfig> = {}): FilesConfig => ({ root, exportFolder: "saida", importFolder: "entrada", stockFolder: "stock", format: "json", ...over });
   const p = (...rel: string[]) => path.join(root, ...rel);
   const ls = async (...rel: string[]) => (await fs.readdir(p(...rel))).sort();
   const key = doc().idempotencyKey;
@@ -172,6 +183,8 @@ describe("programa por ficheiros", () => {
     expect(d.exportDir).toBe(await fs.realpath(p("saida")));
     expect(await ls("entrada")).toEqual(["com-erro", "processados"]);
     expect(await ls(".opencrm")).toEqual(["enviados", "resultados"]);
+    expect(d.stockDir).toBe(await fs.realpath(p("stock")));
+    await expect(resolveDirs(cfg({ stockFolder: "atalho/stock" }))).rejects.toThrow("A pasta «atalho/stock» aponta para fora da pasta da faturação");
   });
 
   it("envia uma vez: o ficheiro na saída e o registo; repetir não volta a escrever (o programa pode já o ter levado)", async () => {
@@ -311,14 +324,104 @@ describe("programa por ficheiros", () => {
     const files = new FilesBillingProvider(cfg());
     expect(await files.testConnection()).toEqual({
       ok: true,
-      message: "Pastas prontas: saída «saida», entrada «entrada», formato JSON. Por levar pelo programa: 0; confirmações por ler: 0; com erro: 0.",
+      message:
+        "Pastas prontas: saída «saida», entrada «entrada», formato JSON. Por levar pelo programa: 0; confirmações por ler: 0; com erro: 0. " +
+        "Stock: pasta «stock», ainda sem ficheiro.",
     });
     await files.sendDocument(doc());
     await confirm("a.json", { key: "crm-9", number: "1" });
     await fs.writeFile(p("entrada", "com-erro", "b.csv"), "x");
+    await stockFile("stock-1.csv", "sku;quantity\r\nA;1\r\n");
     expect((await files.testConnection()).message).toBe(
-      "Pastas prontas: saída «saida», entrada «entrada», formato JSON. Por levar pelo programa: 1; confirmações por ler: 1; com erro: 1.",
+      "Pastas prontas: saída «saida», entrada «entrada», formato JSON. Por levar pelo programa: 1; confirmações por ler: 1; com erro: 1. " +
+        "Stock: pasta «stock», último ficheiro «stock-1.csv».",
     );
     expect(await ls(".opencrm")).toEqual(["enviados", "resultados"]); // o ficheiro de teste foi apagado
+  });
+
+  /** Um ficheiro do stock deixado pelo programa, com a data dada (por omissão, de há um minuto). */
+  async function stockFile(name: string, content: string, ageMs = 60_000) {
+    await fs.mkdir(p("stock"), { recursive: true });
+    const f = p("stock", name);
+    await fs.writeFile(f, content, "utf8");
+    const when = new Date(Date.now() - ageMs);
+    await fs.utimes(f, when, when);
+  }
+
+  it("stock (7c): lê o ficheiro mais recente, sem o mover; ignora escondidos, .tmp e os acabados de escrever", async () => {
+    const files = new FilesBillingProvider(cfg());
+    await expect(files.readStock()).rejects.toThrow("Não há nenhum ficheiro do stock na pasta «stock»");
+    await stockFile("antigo.csv", "sku;quantity\r\nA;1\r\n", 3_600_000);
+    await stockFile("novo.json", JSON.stringify([{ sku: "B", quantity: 2.5, description: "Bê" }]), 120_000);
+    await stockFile(".escondido.csv", "sku;quantity\r\nX;9\r\n", 1_000);
+    await stockFile("meio.csv.tmp", "sku;quantity\r\nX;9\r\n", 1_000);
+    await stockFile("a-ser-escrito.csv", "sku;quantity\r\nX;9\r\n", 0);
+    const snap = await files.readStock();
+    expect(snap.items).toEqual([{ sku: "B", quantity: 2.5, description: "Bê" }]);
+    expect(snap.source).toBe("ficheiro «novo.json»");
+    expect(Math.abs(Date.parse(snap.asOf!) - (Date.now() - 120_000))).toBeLessThan(5_000);
+    expect(await ls("stock")).toEqual([".escondido.csv", "a-ser-escrito.csv", "antigo.csv", "meio.csv.tmp", "novo.json"]);
+    // O asOf do ficheiro ganha à hora do ficheiro.
+    await stockFile("com-data.json", JSON.stringify({ asOf: "2026-12-01T06:00:00Z", items: [{ sku: "C", quantity: 1 }] }, null, 2), 30_000);
+    expect(await files.readStock()).toEqual({ items: [{ sku: "C", quantity: 1, description: null }], asOf: "2026-12-01T06:00:00.000Z", source: "ficheiro «com-data.json»" });
+  });
+
+  it("stock (7c): um ficheiro com erros não se lê pela metade", async () => {
+    await stockFile("s.csv", "sku;quantity\r\nA;1\r\n;2\r\nB;dois\r\n");
+    await expect(new FilesBillingProvider(cfg()).readStock()).rejects.toThrow("O ficheiro do stock «s.csv» tem erros: linha 3: falta «sku»; linha 4: a quantidade não é um número");
+    await expect(new FilesBillingProvider(cfg({ stockFolder: "../x" })).readStock()).rejects.toThrow("Pasta do stock: não pode ter «.» nem «..»");
+  });
+
+});
+
+describe("ficheiro do stock (Fase 7c)", () => {
+  it("CSV com «;» (vírgula decimal), com «,», cabeçalho em qualquer ordem e colunas a mais", () => {
+    expect(parseStockFile("s.csv", "\uFEFFArmazem;SKU;Quantity;Description\r\nA1;tn-1 ;12,5;Toner\r\nA2;TN-2;-3;\r\n\r\n")).toEqual({
+      items: [
+        { sku: "tn-1", quantity: 12.5, description: "Toner" },
+        { sku: "TN-2", quantity: -3, description: null },
+      ],
+      asOf: null,
+      errors: [],
+    });
+    expect(parseStockFile("s.csv", 'sku,quantity\n"A,1",2.25\nB,"3"\n').items).toEqual([
+      { sku: "A,1", quantity: 2.25, description: null },
+      { sku: "B", quantity: 3, description: null },
+    ]);
+    // Com «,» a separar, a vírgula decimal não existe.
+    expect(parseStockFile("s.csv", 'sku,quantity\nA,"1,5"\n').errors).toEqual(["linha 2: a quantidade não é um número"]);
+    expect(parseStockFile("s.csv", "sku;quantity\nA;1.000,5\nB;1e3\nC;\n").errors).toEqual([
+      "linha 2: a quantidade não é um número",
+      "linha 3: a quantidade não é um número",
+      "linha 4: a quantidade não é um número",
+    ]);
+    expect(parseStockFile("s.csv", "ref;qtd\nA;1\n").errors).toEqual(["o cabeçalho tem de ter «sku» e «quantity»"]);
+    expect(parseStockFile("s.csv", "").errors).toEqual(["o ficheiro está vazio"]);
+    expect(parseStockFile("s.csv", "sku;quantity\r\n")).toEqual({ items: [], asOf: null, errors: [] });
+  });
+
+  it("JSON: lista ou objeto com «items» e «asOf»", () => {
+    expect(parseStockFile("s.json", JSON.stringify([{ sku: "A", quantity: 1 }, { sku: "B", quantity: "2.5" }]))).toEqual({
+      items: [
+        { sku: "A", quantity: 1, description: null },
+        { sku: "B", quantity: 2.5, description: null },
+      ],
+      asOf: null,
+      errors: [],
+    });
+    expect(parseStockFile("S.JSON", JSON.stringify({ asOf: "2026-12-01T06:00:00+01:00", items: [{ sku: "A", quantity: 0 }] }))).toEqual({
+      items: [{ sku: "A", quantity: 0, description: null }],
+      asOf: "2026-12-01T05:00:00.000Z",
+      errors: [],
+    });
+    expect(parseStockFile("s.json", "{").errors).toEqual(["não é JSON válido"]);
+    expect(parseStockFile("s.json", JSON.stringify({ stock: [] })).errors).toEqual(["tem de ser uma lista, ou um objeto com «items»"]);
+    expect(parseStockFile("s.json", JSON.stringify({ asOf: "ontem", items: [] })).errors).toEqual(["«asOf» não é uma data válida"]);
+    expect(parseStockFile("s.json", JSON.stringify([1, { quantity: 1 }, { sku: "A", quantity: "1,5" }, { sku: "B", quantity: null }])).errors).toEqual([
+      "artigo 1: tem de ser um objeto",
+      "artigo 2: falta «sku»",
+      "artigo 3: a quantidade não é um número",
+      "artigo 4: a quantidade não é um número",
+    ]);
   });
 });

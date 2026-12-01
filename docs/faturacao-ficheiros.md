@@ -2,8 +2,9 @@
 
 O CRM **não emite faturas**: pede-as ao programa de faturação. Com o programa **por ficheiros** (Fase 7b), o pedido
 sai como um ficheiro numa pasta partilhada e o programa — ou alguém, à mão — deixa a **confirmação** (o número do
-documento, ou o motivo da recusa) noutro ficheiro. Plano e decisões em
-[plano-fase-7-faturacao.md](plano-fase-7-faturacao.md) (pacote 7b).
+documento, ou o motivo da recusa) noutro ficheiro. Para a comparação do stock (Fase 7c), o programa deixa o seu
+stock num ficheiro numa terceira pasta. Plano e decisões em [plano-fase-7-faturacao.md](plano-fase-7-faturacao.md)
+(pacotes 7b e 7c).
 
 ## Instalar
 
@@ -11,11 +12,11 @@ documento, ou o motivo da recusa) noutro ficheiro. Plano e decisões em
    servidor, montada em `/app/faturacao`; pode ser uma partilha de rede a que o programa de faturação também chegue.
    Sem a variável, o programa por ficheiros diz que não está configurado (e nada sai).
 2. Em **Configurações → Faturação** (Administrador): programa «Ficheiros (pasta partilhada)», o formato (JSON ou CSV)
-   e as subpastas de **saída** (por omissão `saida`) e de **entrada** (por omissão `entrada`). As subpastas são
-   sempre **dentro** da pasta da faturação: nada de caminhos completos, `..` ou pastas a começar por `.`; diferentes e
-   nenhuma dentro da outra.
+   e as subpastas de **saída** (por omissão `saida`), de **entrada** (por omissão `entrada`) e do **stock** (por
+   omissão `stock`). As subpastas são sempre **dentro** da pasta da faturação: nada de caminhos completos, `..` ou
+   pastas a começar por `.`; diferentes e nenhuma dentro de outra.
 3. **Testar ligação** cria as pastas que faltem, confirma que se consegue escrever e diz quantos pedidos estão por
-   levar, quantas confirmações por ler e quantas com erro.
+   levar, quantas confirmações por ler, quantas com erro e qual é o último ficheiro do stock.
 
 ## As pastas
 
@@ -25,6 +26,7 @@ documento, ou o motivo da recusa) noutro ficheiro. Plano e decisões em
 | `<entrada>/` | programa | as confirmações: `.json` ou `.csv`, com qualquer nome |
 | `<entrada>/processados/` | CRM | as confirmações já lidas |
 | `<entrada>/com-erro/` | CRM | as que não se perceberam, com um `<nome>.motivo.txt` ao lado |
+| `<stock>/` | programa | o stock do programa (o CRM lê o ficheiro mais recente e nunca o move nem apaga) |
 | `.opencrm/` | CRM | o registo do CRM (o que foi enviado e o que foi confirmado, um ficheiro por pedido): **não mexer** |
 
 O programa pode **apagar ou mover** os ficheiros da saída depois de os importar: o CRM nunca os volta a escrever
@@ -126,6 +128,59 @@ crm-9a2b…;;;;Artigo sem código no programa
 - **Emitido ganha sempre:** depois de um número registado, nem uma recusa nem outro número o substituem.
 - Um registo mau não estraga os outros do mesmo ficheiro, mas o ficheiro vai para `com-erro/` com o motivo.
 
+## Stock (para a comparação)
+
+O programa de faturação **manda no stock**. O CRM lê o stock do programa, compara-o com o seu e mostra as diferenças
+em **Configurações → Comparação do stock** — **nunca corrige** nada sozinho. A comparação corre todos os dias às 6:00
+e quando alguém carrega em «Comparar agora».
+
+- O programa deixa o stock na pasta do stock, como `.csv` ou `.json`, com **todos** os artigos (o que não vier no
+  ficheiro conta como «não está no programa»). O CRM lê o **mais recente** (pela hora a que foi alterado) e ignora os
+  escondidos, os `.tmp` e os alterados há menos de 5 segundos. Pode-se substituir sempre o mesmo ficheiro.
+- Até 20 MB e 100 000 linhas. Um ficheiro com **um só registo inválido não se compara** (o relatório fica falhado, com
+  o motivo): um stock pela metade mostraria diferenças falsas em tudo o que faltasse. Um ficheiro sem artigos também
+  não.
+- A referência (`sku`) é a do produto no CRM; maiúsculas e espaços nas pontas não contam. A mesma referência em várias
+  linhas (um armazém por linha, por exemplo) **soma-se**. As quantidades comparam-se com duas casas decimais.
+
+### CSV
+
+Cabeçalho com `sku` e `quantity` (e `description`, opcional — aparece no relatório nos artigos que o CRM não tem);
+outras colunas ignoram-se. Separador `;` ou `,`. Com `;`, a quantidade pode ter vírgula decimal (`12,5`), como o Excel
+português a escreve; com `,`, só ponto decimal. Sem separador de milhares.
+
+```
+sku;quantity;description
+TN-1;12;Toner preto
+TN-2;4,5;Toner azul
+```
+
+### JSON
+
+Uma lista, ou um objeto com `items` e, opcional, `asOf` (a hora a que o stock se refere; sem ela, conta a hora do
+ficheiro):
+
+```json
+{
+  "asOf": "2026-12-01T06:00:00Z",
+  "items": [
+    { "sku": "TN-1", "quantity": 12, "description": "Toner preto" },
+    { "sku": "TN-2", "quantity": 4.5 }
+  ]
+}
+```
+
+### O que aparece no relatório
+
+| Tipo | Quando |
+|---|---|
+| Diferente | o produto existe nos dois, com quantidades diferentes |
+| Só no CRM | o produto tem stock no CRM (≠ 0) e não vem no ficheiro |
+| Só no programa | a referência não está no catálogo do CRM e tem stock (≠ 0) no ficheiro |
+| Não controla stock no CRM | o produto existe mas não controla stock (serviço, revenda direta) e tem stock no ficheiro |
+
+A diferença é **programa − CRM**. Para acertar o CRM, faz-se um acerto de contagem no produto.
+
 ## Quando alguma coisa corre mal
 
 - **A confirmação nunca chega:** o pedido fica «À espera do número». Se o documento foi emitido, cria-se à mão uma
@@ -133,3 +188,6 @@ crm-9a2b…;;;;Artigo sem código no programa
 - **Ficheiros em `com-erro/`:** lê o `.motivo.txt`, corrige o ficheiro e volta a pô-lo na pasta de entrada.
 - **Pasta mal configurada:** nada sai; o pedido conta como recusado, com o motivo à vista na fila, e sai assim que a
   configuração estiver certa.
+- **A comparação do stock falhou:** o motivo está no relatório (e na página das tarefas agendadas): sem ficheiro na
+  pasta do stock, um registo inválido (a linha vem no motivo) ou um ficheiro sem artigos. Corrige-se o ficheiro e
+  carrega-se em «Comparar agora».
