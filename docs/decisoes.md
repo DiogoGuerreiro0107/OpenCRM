@@ -786,3 +786,30 @@ Segundo pacote da [Fase 7](plano-fase-7-faturacao.md); formato em [faturacao-fic
 - **Pasta mal configurada ao enviar conta como recusa** (nada foi escrito: é seguro repetir), com o motivo à vista; ao confirmar é um erro comum (o pedido fica como estava).
 - **Fora:** registar à mão o número de um pedido à espera (cria-se o ficheiro de confirmação à mão, como documentado).
 - **Validação:** 602 e2e e 387 unitários, 28 mutações (todas apanhadas), sem migração. Detalhes no plano, em «Execução do 7b».
+
+## Fase 7c: comparação do stock com a faturação (2026-12-01)
+Terceiro pacote da [Fase 7](plano-fase-7-faturacao.md); o formato do ficheiro do stock em [faturacao-ficheiros.md](faturacao-ficheiros.md).
+- **Compara e mostra, nunca corrige** (D3): o relatório guarda só as diferenças; acertar é um acerto de contagem no produto, feito por uma pessoa. Uma diferença pode ser legítima e passageira (encomenda enviada no CRM e ainda não faturada).
+- **Contrato:** `readStock()` **opcional** no `BillingProvider` — um programa que não dê o stock não tem o método (a tarefa não faz nada; «Comparar agora» diz porquê).
+- **Nunca sobre um stock incompleto:** falha, mais de 60 s, lista vazia ou um só registo inválido → relatório **falhado**, com o motivo, sem linhas; a tarefa conta como falhada (registo e disjuntor das tarefas).
+- **Pela referência**, sem maiúsculas nem espaços nas pontas; a mesma referência repetida no programa soma-se (o CRM tem um só stock por produto); contra o stock **físico** do CRM (não o disponível), com duas casas decimais (arredondadas como o Postgres).
+- **Uma comparação de cada vez**, garantida pela base de dados (um trinco único preenchido só na que corre, com `CHECK`); uma «a correr» há mais de 15 minutos passa a falhada. Ficam os **60** relatórios mais recentes.
+- **Simulado:** o stock do próprio CRM, por omissão com diferenças fixas, para se ver o relatório sem programa. **Ficheiros:** uma terceira subpasta (`stock`), o ficheiro mais recente, lido sem o mover (a pasta é do programa).
+- **Interface:** Configurações → Comparação do stock (área «Faturação»): «Comparar agora», o resumo, as diferenças paginadas com pesquisa e filtro, o histórico.
+- **Fora:** acertar a partir do relatório, a diferença na ficha do produto, aviso por webhook, stock por armazém.
+- **Validação:** 609 e2e e 399 unitários, 35 mutações (todas apanhadas), ensaio da migração com reversão. Detalhes no plano, em «Execução do 7c».
+
+## Dependências: alertas altos de dezembro (2026-12-02)
+A auditoria do CI (`pnpm audit --prod --audit-level=high`) passou a falhar com alertas novos, sem relação com o código:
+- **`engine.io` e `ws`** (vêm do socket.io, no backend): negação de serviço. Corrigidos com `overrides` em
+  `pnpm-workspace.yaml` (`engine.io >=6.6.12 <7`, `ws >=8.23.0 <9`), dentro do mesmo major, como os do pacote A.
+- **`react-router`** (frontend): só corrigido na v7. **Migrado o React Router 6→7** (`react-router-dom` ^7.18.7), que
+  estava no backlog. A app usa o modo declarativo (`BrowserRouter`, `Routes`, `Link`, `useNavigate`…), sem rotas
+  `*` com ligações relativas e sem as APIs de dados que a v7 mudou, por isso não foi preciso alterar código.
+- **Resultado:** 0 críticas e 0 altas em produção. Restam 3 moderadas: `@nestjs/core` (só na v11) e 2× `file-type`
+  (v21 é só ESM; o Nest usa-o na validação de ficheiros enviados, que esta app não usa). Migrar o NestJS 10→11 fica
+  no backlog.
+- **Teste instável corrigido:** o e2e do registo de tempo calculava o início e o fim a partir de «agora» em momentos
+  diferentes; com a máquina lenta dava 1801 s em vez de 1800. Passa a calcular o fim a partir do início guardado.
+- **Validação:** 609 e2e e 399 unitários; no browser, com o React Router 7: entrada, menu, lista e ficha, voltar
+  atrás, separadores guardados no URL, endereço inexistente → dashboard, tempo real ligado, consola sem erros.

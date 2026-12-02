@@ -1,13 +1,13 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { BillingCheck, BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult } from "../billing-provider";
+import { BillingCheck, BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult, BillingStockItem, BillingStockSnapshot } from "../billing-provider";
 
 /**
  * Programa de faturação POR FICHEIROS (Fase 7b, docs/plano-fase-7-faturacao.md; formato em
  * docs/faturacao-ficheiros.md): o pedido sai como ficheiro numa pasta partilhada e a confirmação entra por outro. O
  * registo do que foi enviado e do que foi confirmado vive em ficheiros (um por pedido) em `.opencrm/`, dentro da pasta
- * da faturação.
+ * da faturação. O stock (Fase 7c) vem do ficheiro mais recente de uma terceira subpasta, que é do programa.
  */
 
 export type FilesFormat = "json" | "csv";
@@ -17,8 +17,15 @@ export interface FilesConfig {
   root: string | null;
   exportFolder: string;
   importFolder: string;
+  /** Onde o programa deixa o stock (Fase 7c). */
+  stockFolder: string;
   format: FilesFormat;
 }
+
+export const DEFAULT_STOCK_FOLDER = "stock";
+/** Limites do ficheiro do stock (Fase 7c). */
+export const MAX_STOCK_BYTES = 20 * 1024 * 1024;
+export const MAX_STOCK_ROWS = 100_000;
 
 /** A configuração das pastas não serve (nada foi escrito). */
 export class FilesConfigError extends Error {}
@@ -48,17 +55,33 @@ function segments(label: string, value: string): string[] | string {
   return parts;
 }
 
-/** Erro das subpastas configuradas (relativas, sem sair da pasta da faturação, diferentes, nenhuma dentro da outra). */
-export function foldersError(exportFolder: string, importFolder: string): string | null {
-  const out = segments("Pasta de saída", exportFolder);
-  if (typeof out === "string") return out;
-  const inn = segments("Pasta de entrada", importFolder);
-  if (typeof inn === "string") return inn;
-  const a = out.map((s) => s.toLowerCase());
-  const b = inn.map((s) => s.toLowerCase());
-  const n = Math.min(a.length, b.length);
-  if (a.slice(0, n).join("/") === b.slice(0, n).join("/")) {
-    return a.length === b.length ? "As pastas de saída e de entrada têm de ser diferentes" : "Uma das pastas (saída ou entrada) não pode estar dentro da outra";
+/**
+ * Erro das subpastas configuradas (relativas, sem sair da pasta da faturação, diferentes, nenhuma dentro de outra):
+ * saída, entrada e, desde a Fase 7c, a do stock.
+ */
+export function foldersError(exportFolder: string, importFolder: string, stockFolder: string = DEFAULT_STOCK_FOLDER): string | null {
+  const folders = [
+    { label: "Pasta de saída", short: "saída", of: "de saída", value: exportFolder },
+    { label: "Pasta de entrada", short: "entrada", of: "de entrada", value: importFolder },
+    { label: "Pasta do stock", short: "stock", of: "do stock", value: stockFolder },
+  ];
+  const parsed: Array<{ short: string; of: string; parts: string[] }> = [];
+  for (const f of folders) {
+    const parts = segments(f.label, f.value);
+    if (typeof parts === "string") return parts;
+    parsed.push({ short: f.short, of: f.of, parts: parts.map((s) => s.toLowerCase()) });
+  }
+  for (let i = 0; i < parsed.length; i++) {
+    for (let j = i + 1; j < parsed.length; j++) {
+      const a = parsed[i].parts;
+      const b = parsed[j].parts;
+      const n = Math.min(a.length, b.length);
+      if (a.slice(0, n).join("/") === b.slice(0, n).join("/")) {
+        return a.length === b.length
+          ? `As pastas ${parsed[i].of} e ${parsed[j].of} têm de ser diferentes`
+          : `Uma das pastas (${parsed[i].short} ou ${parsed[j].short}) não pode estar dentro da outra`;
+      }
+    }
   }
   return null;
 }
@@ -71,6 +94,7 @@ export interface FilesDirs {
   brokenDir: string;
   sentDir: string;
   resultsDir: string;
+  stockDir: string;
 }
 
 const inside = (root: string, p: string) => p !== root && p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
@@ -85,7 +109,7 @@ export async function resolveDirs(cfg: FilesConfig): Promise<FilesDirs> {
   } catch {
     throw new FilesConfigError("A pasta da faturação (BILLING_FILES_DIR) não existe ou não é uma pasta");
   }
-  const err = foldersError(cfg.exportFolder, cfg.importFolder);
+  const err = foldersError(cfg.exportFolder, cfg.importFolder, cfg.stockFolder);
   if (err) throw new FilesConfigError(err);
   const make = async (...rel: string[]) => {
     const p = path.join(root, ...rel);
@@ -104,6 +128,7 @@ export async function resolveDirs(cfg: FilesConfig): Promise<FilesDirs> {
     brokenDir: await make(cfg.importFolder.trim(), BROKEN),
     sentDir: await make(".opencrm", "enviados"),
     resultsDir: await make(".opencrm", "resultados"),
+    stockDir: await make(cfg.stockFolder.trim()),
   };
 }
 
@@ -235,6 +260,76 @@ export function parseConfirmations(fileName: string, content: string): { results
   return { results, errors };
 }
 
+// ------------------------------------------------------------------------------------------------------ stock
+
+const NUMBER_DOT = /^-?\d+(\.\d+)?$/;
+const NUMBER_COMMA = /^-?\d+(,\d+)?$/;
+
+/** Uma quantidade escrita: número, ou texto com ponto decimal (e vírgula decimal quando o separador é «;»). */
+function quantityOf(raw: unknown, commaDecimal: boolean): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== "string") return null;
+  const v = raw.trim();
+  if (NUMBER_DOT.test(v)) return Number(v);
+  if (commaDecimal && NUMBER_COMMA.test(v)) return Number(v.replace(",", "."));
+  return null;
+}
+
+/**
+ * Lê um ficheiro do stock (Fase 7c). JSON: lista `[{ sku, quantity, description? }]` ou `{ asOf?, items: [...] }`.
+ * CSV: cabeçalho com `sku` e `quantity` (e `description`, opcional), `;` ou `,`; com `;` aceita vírgula decimal.
+ * Os erros vêm todos (o núcleo não compara um stock com erros).
+ */
+export function parseStockFile(fileName: string, content: string): { items: BillingStockItem[]; asOf: string | null; errors: string[] } {
+  const text = content.replace(/^\uFEFF/, "");
+  const items: BillingStockItem[] = [];
+  const errors: string[] = [];
+  const push = (where: string, sku: unknown, quantity: number | null, description: unknown) => {
+    if (typeof sku !== "string" || !sku.trim()) return void errors.push(`${where}: falta «sku»`);
+    if (quantity === null) return void errors.push(`${where}: a quantidade não é um número`);
+    items.push({ sku: sku.trim(), quantity, description: typeof description === "string" && description.trim() ? description.trim() : null });
+  };
+  if (fileName.toLowerCase().endsWith(".json")) {
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { items, asOf: null, errors: ["não é JSON válido"] };
+    }
+    let list: unknown = data;
+    let asOf: string | null = null;
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      const obj = data as Record<string, unknown>;
+      list = obj.items;
+      if (obj.asOf !== undefined && obj.asOf !== null) {
+        if (typeof obj.asOf !== "string" || Number.isNaN(Date.parse(obj.asOf))) errors.push("«asOf» não é uma data válida");
+        else asOf = new Date(obj.asOf).toISOString();
+      }
+    }
+    if (!Array.isArray(list)) return { items, asOf, errors: [...errors, "tem de ser uma lista, ou um objeto com «items»"] };
+    if (list.length > MAX_STOCK_ROWS) return { items, asOf, errors: [`tem mais de ${MAX_STOCK_ROWS} artigos`] };
+    list.forEach((item, i) => {
+      const where = `artigo ${i + 1}`;
+      if (typeof item !== "object" || item === null || Array.isArray(item)) return void errors.push(`${where}: tem de ser um objeto`);
+      const r = item as Record<string, unknown>;
+      push(where, r.sku, quantityOf(r.quantity, false), r.description);
+    });
+    return { items, asOf, errors };
+  }
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+  const sep = firstLine.includes(";") ? ";" : ",";
+  const [header, ...rows] = parseCsv(text, sep);
+  if (!header) return { items, asOf: null, errors: ["o ficheiro está vazio"] };
+  const cols = header.map((h) => h.trim().toLowerCase());
+  const sku = cols.indexOf("sku");
+  const quantity = cols.indexOf("quantity");
+  const description = cols.indexOf("description");
+  if (sku < 0 || quantity < 0) return { items, asOf: null, errors: ["o cabeçalho tem de ter «sku» e «quantity»"] };
+  if (rows.length > MAX_STOCK_ROWS) return { items, asOf: null, errors: [`tem mais de ${MAX_STOCK_ROWS} linhas`] };
+  rows.forEach((r, i) => push(`linha ${i + 2}`, r[sku] ?? "", quantityOf(r[quantity] ?? "", sep === ";"), description >= 0 ? r[description] : null));
+  return { items, asOf: null, errors };
+}
+
 // ------------------------------------------------------------------------------------------------------ adaptador
 
 interface SentRecord {
@@ -312,12 +407,47 @@ export class FilesBillingProvider implements BillingProvider {
     const pending = await count(d.importDir);
     const broken = await count(d.brokenDir);
     const waiting = await count(d.exportDir);
+    const stock = await this.latestStockFile(d);
     return {
       ok: true,
       message:
         `Pastas prontas: saída «${this.cfg.exportFolder.trim()}», entrada «${this.cfg.importFolder.trim()}», formato ${this.cfg.format.toUpperCase()}. ` +
-        `Por levar pelo programa: ${waiting}; confirmações por ler: ${pending}; com erro: ${broken}.`,
+        `Por levar pelo programa: ${waiting}; confirmações por ler: ${pending}; com erro: ${broken}. ` +
+        `Stock: pasta «${this.cfg.stockFolder.trim()}», ${stock ? `último ficheiro «${stock.name}»` : "ainda sem ficheiro"}.`,
     };
+  }
+
+  /** O ficheiro do stock mais recente (ignora os escondidos, `.tmp` e os que podem estar a meio de ser escritos). */
+  private async latestStockFile(d: FilesDirs): Promise<{ name: string; file: string; mtimeMs: number; size: number } | null> {
+    let best: { name: string; file: string; mtimeMs: number; size: number } | null = null;
+    for (const e of await fs.readdir(d.stockDir, { withFileTypes: true })) {
+      if (!e.isFile() || !isConfirmationFile(e.name)) continue;
+      const file = path.join(d.stockDir, e.name);
+      let stat;
+      try {
+        stat = await fs.stat(file);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw err;
+      }
+      if (this.now() - stat.mtimeMs < SETTLE_MS) continue;
+      if (!best || stat.mtimeMs > best.mtimeMs || (stat.mtimeMs === best.mtimeMs && e.name > best.name)) best = { name: e.name, file, mtimeMs: stat.mtimeMs, size: stat.size };
+    }
+    return best;
+  }
+
+  /** O stock do programa: o ficheiro mais recente da pasta do stock, lido sem o mover (a pasta é do programa). */
+  async readStock(): Promise<BillingStockSnapshot> {
+    const d = await this.dirs();
+    const latest = await this.latestStockFile(d);
+    if (!latest) throw new Error(`Não há nenhum ficheiro do stock na pasta «${this.cfg.stockFolder.trim()}»`);
+    if (latest.size > MAX_STOCK_BYTES) throw new Error(`O ficheiro do stock «${latest.name}» tem mais de ${MAX_STOCK_BYTES / 1024 / 1024} MB`);
+    const { items, asOf, errors } = parseStockFile(latest.name, await fs.readFile(latest.file, "utf8"));
+    if (errors.length) {
+      const more = errors.length > 5 ? ` (e mais ${errors.length - 5})` : "";
+      throw new Error(`O ficheiro do stock «${latest.name}» tem erros: ${errors.slice(0, 5).join("; ")}${more}`);
+    }
+    return { items, asOf: asOf ?? new Date(latest.mtimeMs).toISOString(), source: `ficheiro «${latest.name}»` };
   }
 
   private sentPath(d: FilesDirs, key: string) {

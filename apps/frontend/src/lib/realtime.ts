@@ -61,6 +61,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   carriers: ["carriers", "orders"],
   // Faturação (Fase 7a): os pedidos de fatura mudam de estado (também pela tarefa agendada) e escrevem na timeline.
   billing: ["billing", "timeline"],
+  // Comparação do stock com o programa de faturação (Fase 7c): começou ou acabou uma.
+  "stock-reconciliation": ["stock-reconciliation"],
   "purchase-orders": ["purchase-orders", "purchase-suggestions", "timeline", "products", "stock", "orders", "tasks", "agenda"],
 };
 

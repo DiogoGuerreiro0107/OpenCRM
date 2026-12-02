@@ -39,6 +39,11 @@ export function BillingSettingsPage() {
           pedidos ficam numa fila: se o programa estiver em baixo, são enviados depois; se não responder, o CRM confirma se
           o pedido chegou antes de o repetir (nunca cria duas faturas); recusados 5 vezes, ficam em quarentena.
         </p>
+        <p className="mt-1 text-sm">
+          <Link to="/configuracoes/comparacao-stock" className="text-primary hover:underline">
+            Comparação do stock com o programa →
+          </Link>
+        </p>
       </div>
 
       <Card>

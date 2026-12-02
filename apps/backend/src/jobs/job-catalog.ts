@@ -100,6 +100,17 @@ export const JOBS = {
     pauseAfterFailures: 10,
     recordIdleRuns: false,
   },
+  "billing.stock-compare": {
+    id: "billing.stock-compare",
+    label: "Comparação do stock com a faturação",
+    description: "Lê o stock do programa de faturação, compara-o com o do CRM e guarda o relatório das diferenças (nunca corrige).",
+    extension: "faturacao",
+    cron: "0 0 6 * * *",
+    scheduleText: "Todos os dias às 6:00",
+    timeoutMs: 10 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: true,
+  },
   "jobs.purge-runs": {
     id: "jobs.purge-runs",
     label: "Limpeza do registo das tarefas",

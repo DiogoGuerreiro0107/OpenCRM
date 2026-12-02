@@ -63,4 +63,24 @@ export interface BillingProvider {
   sendDocument(doc: BillingDocumentRequest): Promise<BillingResult>;
   /** O que aconteceu a um pedido: emitido, aceite e à espera do número, recusado, ou desconhecido do programa. */
   checkDocument(idempotencyKey: string): Promise<BillingCheck>;
+  /**
+   * O stock no programa (Fase 7c), para o CRM comparar com o seu — nunca para corrigir (D3). Opcional: um programa
+   * que não o dê não tem o método. Deve devolver o stock TODO (ou falhar): o núcleo não compara listas incompletas.
+   */
+  readStock?(): Promise<BillingStockSnapshot>;
+}
+
+/** Um artigo do stock do programa. A mesma referência repetida (p. ex. um armazém por linha) soma-se. */
+export interface BillingStockItem {
+  sku: string;
+  quantity: number;
+  description?: string | null;
+}
+
+export interface BillingStockSnapshot {
+  items: BillingStockItem[];
+  /** A hora a que o stock se refere, se o programa a disser (ISO). */
+  asOf: string | null;
+  /** De onde veio, para o relatório (ex.: «ficheiro stock.csv»). */
+  source: string;
 }

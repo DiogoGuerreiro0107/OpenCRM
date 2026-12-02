@@ -172,6 +172,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Extensões instaladas da pasta `extensions/` (código da equipa): só carregam com a impressão digital aprovada por um Administrador; recebem os eventos do CRM, têm definições e estado; disjuntor e aviso. Guia em [docs/extensoes.md](docs/extensoes.md) (Fase E1.4)
   - [x] Pedidos de fatura ao programa de faturação (o CRM não emite documentos): fila de saída sem duplicados, recusas com recuo e quarentena, resultado incerto confirmado antes de repetir, número do documento na encomenda; programa simulado para experimentar (Fase 7a)
   - [x] Faturação por ficheiros: o pedido sai como ficheiro (JSON ou CSV) numa pasta partilhada e a confirmação (número ou recusa) entra por outro; pastas presas à pasta da faturação. Formato em [docs/faturacao-ficheiros.md](docs/faturacao-ficheiros.md) (Fase 7b)
+  - [x] Comparação do stock com o programa de faturação (que manda no stock): todos os dias e «Comparar agora», relatório das diferenças (diferente, só no CRM, só no programa, não controla stock) com pesquisa e histórico; nunca corrige (Fase 7c)
 
 ### Por fazer (backlog)
 
@@ -182,7 +183,7 @@ Decisões e limitações de cada ponto em [docs/decisoes.md](docs/decisoes.md):
 - Reorganização modular — **em curso**, por fases ([desenho](docs/plano-reorganizacao-modular.md)): fluxos genéricos, campos personalizados genéricos, leads por empresa/pessoa, itens de trabalho e agenda, produtos/stock, encomendas, assistências e orçamentos (o CRM passa a substituir o projeto `globaltoner-orcamentos`)
 - Migração de dados do Bitrix24 (precisa de uma exportação)
 - Validar a integração Zadarma com credenciais reais
-- Migrar NestJS 10→11 e React Router 6→7 (as 5 vulnerabilidades moderadas que restam exigem estes saltos de versão)
+- Migrar NestJS 10→11 (as 3 vulnerabilidades moderadas que restam exigem este salto de versão)
 - Tempo real nas fichas de empresa/contacto; várias instâncias do backend (exigiria Redis)
 
 

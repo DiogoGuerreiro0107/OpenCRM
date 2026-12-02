@@ -63,6 +63,7 @@ const ACTION_LABELS: Record<string, string> = {
   "extension.settings_updated": "Definições de uma extensão alteradas",
   "billing.requested": "Fatura pedida ao programa de faturação",
   "billing.retried": "Pedido de fatura posto de novo na fila",
+  "billing.stock_compared": "Stock comparado com o programa de faturação",
   "extension.rescanned": "Pasta das extensões procurada",
   "extension.approved": "Extensão aprovada (impressão digital)",
   "extension.enabled": "Extensão ligada",

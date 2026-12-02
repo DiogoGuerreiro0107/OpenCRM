@@ -41,6 +41,11 @@ export class JobsScheduler {
     return this.jobs.trigger("billing.deliver");
   }
 
+  @Cron(JOBS["billing.stock-compare"].cron)
+  billingStockCompare() {
+    return this.jobs.trigger("billing.stock-compare");
+  }
+
   @Cron(JOBS["jobs.purge-runs"].cron)
   jobsPurgeRuns() {
     return this.jobs.trigger("jobs.purge-runs");

@@ -141,7 +141,7 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     id: "faturacao",
     label: "Faturação",
     description:
-      "Pedir a fatura das encomendas ao programa de faturação (o CRM nunca emite documentos): fila de saída que não perde pedidos nem cria duas faturas, quarentena dos recusados e o número do documento emitido.",
+      "Pedir a fatura das encomendas ao programa de faturação (o CRM nunca emite documentos): fila de saída que não perde pedidos nem cria duas faturas, quarentena dos recusados e o número do documento emitido. Compara também o stock do CRM com o do programa, sem nunca corrigir.",
     dependsOn: ["encomendas"],
     // Nada acontece até alguém escolher o programa e pedir faturas: desligado por omissão.
     defaultEnabled: false,
@@ -173,6 +173,17 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         default: "issue",
       },
       {
+        key: "simulationStock",
+        label: "Stock na simulação",
+        description: "Só no programa simulado: o stock que o programa «tem», para a comparação do stock.",
+        type: "select",
+        options: [
+          { value: "differences", label: "O do CRM com algumas diferenças (para ver o relatório)" },
+          { value: "same", label: "Igual ao do CRM" },
+        ],
+        default: "differences",
+      },
+      {
         key: "filesFormat",
         label: "Formato dos ficheiros",
         description: "Só no programa por ficheiros: como saem os pedidos.",
@@ -197,6 +208,14 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         description: "Só no programa por ficheiros: subpasta onde o programa deixa as confirmações (número ou motivo da recusa).",
         type: "text",
         default: "entrada",
+        maxLength: 200,
+      },
+      {
+        key: "filesStockFolder",
+        label: "Pasta do stock",
+        description: "Só no programa por ficheiros: subpasta onde o programa deixa o stock (o CRM lê o ficheiro mais recente, sem o mover).",
+        type: "text",
+        default: "stock",
         maxLength: 200,
       },
     ],
