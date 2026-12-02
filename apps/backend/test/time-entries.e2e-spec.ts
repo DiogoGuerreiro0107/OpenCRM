@@ -134,7 +134,9 @@ describe("Registo de tempo (e2e)", () => {
     // Igual ao que já está não é mudança.
     await patch({ startedAt: a.startedAt }).expect(200);
 
-    const edited = (await patch({ endedAt: ago(3.5), reason: "Saí mais cedo", tz: "Europe/Lisbon" }).expect(200)).body;
+    // Meia hora depois do início guardado (não de «agora», que com a máquina lenta pode já ir um segundo à frente).
+    const halfHourIn = new Date(Date.parse(a.startedAt) + 0.5 * HOUR).toISOString();
+    const edited = (await patch({ endedAt: halfHourIn, reason: "Saí mais cedo", tz: "Europe/Lisbon" }).expect(200)).body;
     expect(edited).toMatchObject({ editReason: "Saí mais cedo", editedBy: { id: ruiUser.id }, durationSeconds: 1800 });
     const events = await prisma().timelineEvent.findMany({ where: { entityType: "TASK", entityId: t.id } });
     expect(events).toHaveLength(1);

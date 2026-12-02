@@ -183,7 +183,7 @@ Decisões e limitações de cada ponto em [docs/decisoes.md](docs/decisoes.md):
 - Reorganização modular — **em curso**, por fases ([desenho](docs/plano-reorganizacao-modular.md)): fluxos genéricos, campos personalizados genéricos, leads por empresa/pessoa, itens de trabalho e agenda, produtos/stock, encomendas, assistências e orçamentos (o CRM passa a substituir o projeto `globaltoner-orcamentos`)
 - Migração de dados do Bitrix24 (precisa de uma exportação)
 - Validar a integração Zadarma com credenciais reais
-- Migrar NestJS 10→11 e React Router 6→7 (as 5 vulnerabilidades moderadas que restam exigem estes saltos de versão)
+- Migrar NestJS 10→11 (as 3 vulnerabilidades moderadas que restam exigem este salto de versão)
 - Tempo real nas fichas de empresa/contacto; várias instâncias do backend (exigiria Redis)
 
 
