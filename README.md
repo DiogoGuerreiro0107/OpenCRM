@@ -180,7 +180,7 @@ Decisões e limitações de cada ponto em [docs/decisoes.md](docs/decisoes.md):
 
 - HTTPS / Nginx / domínio interno (o acesso é por `http://IP:porta`)
 - Cópias de segurança fora do servidor e aviso quando uma cópia falha (hoje só se vê nos logs)
-- Reorganização modular — **em curso**, por fases ([desenho](docs/plano-reorganizacao-modular.md)): fluxos genéricos, campos personalizados genéricos, leads por empresa/pessoa, itens de trabalho e agenda, produtos/stock, encomendas, assistências e orçamentos (o CRM passa a substituir o projeto `globaltoner-orcamentos`)
+- Reorganização modular — **em curso**, por fases ([desenho](docs/plano-reorganizacao-modular.md)): fluxos genéricos, campos personalizados genéricos, leads por empresa/pessoa, itens de trabalho e agenda, produtos/stock, encomendas, assistências e propostas internas (o CRM não substitui o projeto `globaltoner-orcamentos`; [plano da Fase 8](docs/plano-fase-8-propostas.md))
 - Migração de dados do Bitrix24 (precisa de uma exportação)
 - Validar a integração Zadarma com credenciais reais
 - Migrar NestJS 10→11 (as 3 vulnerabilidades moderadas que restam exigem este salto de versão)
