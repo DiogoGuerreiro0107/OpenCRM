@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -127,6 +127,15 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     dependsOn: ["produtos"],
     defaultEnabled: true,
     permissions: ["data:orders:write", "data:companies:write", "data:contacts:write", "webhooks:emit"],
+  },
+  {
+    id: "propostas",
+    label: "Propostas internas",
+    description:
+      "Versão interna das propostas aos clientes: linhas de pagamento único e mensais (renting, contratos), custos e margem, estado (rascunho, preparada, enviada, aceite, rejeitada) e a referência do documento emitido noutro programa. Documento interno, sem valor comercial ou fiscal.",
+    dependsOn: [],
+    defaultEnabled: true,
+    permissions: ["data:proposals:write"],
   },
   {
     id: "compras",

@@ -10,7 +10,7 @@ export interface AuthUser {
 export type TimelineEventType = "NOTE" | "CALL" | "EMAIL" | "MEETING" | "FILE" | "SYSTEM";
 
 /** `ORDER`: encomendas de cliente (Fase 6a). */
-export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER";
+export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL";
 
 export interface TimelineEvent {
   id: string;
@@ -355,7 +355,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL";
 
 export type CustomFieldType =
   | "TEXT"
@@ -1011,3 +1011,89 @@ export interface GeneratePurchasesResult {
   skipped: Array<{ product: { id: string; sku: string; name: string }; reason: string }>;
 }
 
+
+/**
+ * Propostas internas (Fase 8a). Documento interno: o CRM não emite a proposta, guarda a versão da equipa (linhas únicas
+ * e mensais, custos e margem) e a referência do documento emitido noutro programa. Os custos e as margens só vêm a quem
+ * tem a área «Propostas» ou «Catálogo de produtos» (`seesCosts`).
+ */
+export type ProposalStatus = "DRAFT" | "READY" | "SENT" | "ACCEPTED" | "REJECTED";
+export type ProposalLineBilling = "ONE_OFF" | "MONTHLY";
+
+/** Custo e margem (sem IVA); `marginPct` é null quando o valor é zero. Só com `seesCosts`. */
+export interface ProposalCosts {
+  cost?: number;
+  margin?: number;
+  marginPct?: number | null;
+}
+
+export interface ProposalLine {
+  id: string;
+  position: number;
+  productId: string | null;
+  sku: string | null;
+  description: string;
+  billing: ProposalLineBilling;
+  quantity: number;
+  unitPrice: number;
+  discountPct: number;
+  vatRate: number;
+  /** Sem IVA, já com o desconto. */
+  lineTotal: number;
+  vatAmount: number;
+  note: string | null;
+  /** Só com `seesCosts`. */
+  unitCost?: number;
+  lineCost?: number;
+  margin?: number;
+  marginPct?: number | null;
+}
+
+export interface ProposalAmounts extends ProposalCosts {
+  subtotal: number;
+  vatTotal: number;
+  total: number;
+}
+
+interface ProposalBase {
+  id: string;
+  number: number;
+  code: string;
+  title: string;
+  status: ProposalStatus;
+  companyId: string | null;
+  company: { id: string; name: string; taxId: string | null } | null;
+  contactId: string | null;
+  contact: { id: string; name: string; email: string | null } | null;
+  dealId: string | null;
+  deal: { id: string; title: string } | null;
+  assigneeId: string | null;
+  assignee: { id: string; name: string } | null;
+  /** AAAA-MM-DD. */
+  validUntil: string | null;
+  termMonths: number | null;
+  externalReference: string | null;
+  notes: string | null;
+  /** Pagamentos únicos e mensalidades, separados. */
+  oneOff: ProposalAmounts;
+  monthly: ProposalAmounts;
+  /** Com a duração: únicos + mensais × meses (sem IVA). */
+  contract: ({ termMonths: number; subtotal: number } & ProposalCosts) | null;
+  seesCosts: boolean;
+  preparedAt: string | null;
+  sentAt: string | null;
+  acceptedAt: string | null;
+  rejectedAt: string | null;
+  rejectReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProposalSummary extends ProposalBase {
+  lineCount: number;
+}
+
+export interface Proposal extends ProposalBase {
+  createdBy: { id: string; name: string } | null;
+  lines: ProposalLine[];
+}

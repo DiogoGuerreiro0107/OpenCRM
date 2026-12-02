@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { FileSignature, FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -141,6 +141,28 @@ export const ordersModule: FrontendModule = {
       entities: ["company", "contact"],
       order: 25,
       component: lazy(() => import("@/pages/orders/OrdersPanel").then((m) => ({ default: m.OrdersPanel }))),
+    },
+  ],
+};
+
+/**
+ * Propostas internas (Fase 8a): menu, lista, ficha e o cartão nas fichas de empresa e contacto e no negócio.
+ * Documento interno: o CRM não emite a proposta (D2, docs/plano-fase-8-propostas.md).
+ */
+export const proposalsModule: FrontendModule = {
+  id: "propostas",
+  nav: [{ id: "propostas:list", label: "Propostas", icon: FileSignature, to: "/propostas", section: "main", order: 38.5 }],
+  routes: [
+    { path: "/propostas", page: lazy(() => import("@/pages/proposals/ProposalsListPage").then((m) => ({ default: m.ProposalsListPage }))) },
+    { path: "/propostas/:id", page: lazy(() => import("@/pages/proposals/ProposalDetailPage").then((m) => ({ default: m.ProposalDetailPage }))) },
+  ],
+  recordPanels: [
+    {
+      id: "propostas:proposals",
+      title: "Propostas",
+      entities: ["company", "contact", "deal"],
+      order: 24,
+      component: lazy(() => import("@/pages/proposals/ProposalsPanel").then((m) => ({ default: m.ProposalsPanel }))),
     },
   ],
 };

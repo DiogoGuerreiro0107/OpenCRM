@@ -813,3 +813,25 @@ A auditoria do CI (`pnpm audit --prod --audit-level=high`) passou a falhar com a
   diferentes; com a máquina lenta dava 1801 s em vez de 1800. Passa a calcular o fim a partir do início guardado.
 - **Validação:** 609 e2e e 399 unitários; no browser, com o React Router 7: entrada, menu, lista e ficha, voltar
   atrás, separadores guardados no URL, endereço inexistente → dashboard, tempo real ligado, consola sem erros.
+
+## Fase 8a: propostas internas (2026-12-02)
+Primeiro pacote da [Fase 8](plano-fase-8-propostas.md). **O CRM não emite propostas** (D2): guarda a versão interna da
+equipa e a referência do documento emitido noutro programa (o `globaltoner-orcamentos` ou o de faturação).
+- **Modelo próprio** (`Proposal` + `ProposalLine`), como as encomendas, não um subtipo de item de trabalho; número
+  interno `PI-0001`, sem valor comercial nem fiscal (a ficha di-lo numa faixa).
+- **Estados fixos:** rascunho → preparada (com cliente e pelo menos uma linha) → enviada → aceite ou rejeitada (com
+  motivo); «reabrir» volta de preparada a rascunho. As datas de cada estado são obrigadas por `CHECK`. Aceitar,
+  rejeitar e apagar ficam na auditoria; cada mudança na timeline da proposta e na do negócio ligado.
+- **Linhas únicas e mensais** (renting, contratos), com totais separados; com a duração do contrato (1–120 meses), o
+  total do contrato = únicos + mensalidades × meses (sem IVA). O custo por página vai como nota da linha.
+- **Contas no servidor**, com decimais exatos (cêntimos, metade para cima); a base de dados confere cada linha
+  (`CHECK` do total e do custo). Custo unitário com 4 casas: o do fornecedor preferido do produto, senão o do único,
+  senão 0 (editável).
+- **Custos e margens só a quem tem a área «Propostas» ou «Catálogo de produtos»**; nas respostas, os campos nem vêm.
+  Escrever exige «Propostas» (Administrador e Comercial por omissão).
+- **Só rascunhos se apagam**; as linhas só mudam em rascunho; o cliente e o negócio também. Empresas, contactos e
+  produtos com propostas não se apagam (409).
+- **Fora (8b/8c):** importar o catálogo do `globaltoner-orcamentos`, documento para o cliente, tarefas de seguimento.
+- **Validação:** 617 e2e e 407 unitários, 58 mutações (todas apanhadas),
+  ensaio da migração com reversão. Detalhes no plano,
+  em «Execução do 8a».

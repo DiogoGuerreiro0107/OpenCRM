@@ -118,7 +118,7 @@ Detalhado com o plano da fase (2026-12-02).
   quantidade × custo unitário, arredondado a cêntimos; totais = somas por periodicidade. Margem e percentagem
   calculam-se na resposta (não se guardam).
 - **Custos e margens** só na resposta para quem tem a área «Propostas» ou «Catálogo de produtos»; quem não a tem não
-  os vê, e uma escrita com custo sem essa área é recusada (403).
+  os vê. Escrever (custos incluídos) exige a área «Propostas», que já os mostra: não há quem escreva sem os ver.
 - **Apagar:** só rascunhos. Um produto usado em linhas de proposta não se apaga (409). Empresas e contactos com
   propostas não se apagam (409), como com encomendas. Apagar a oportunidade deixa a proposta sem ela.
 - Campos personalizados no tipo de registo **Proposta**; timeline própria (tipo de registo novo).
@@ -169,3 +169,37 @@ Detalhado com o plano da fase (2026-12-02).
 - **Browser** (base de testes): proposta nova a partir da oportunidade; linhas do catálogo e livre, únicas e mensais,
   com desconto; totais, margem e total do contrato; preparar, reabrir, enviar com a referência, aceitar; rejeitar
   outra com motivo; cartões na empresa e na oportunidade; Técnico só a ver, sem custos.
+
+### Execução do 8a (2026-12-02)
+**Implementado como planeado**, com estas diferenças e pormenores:
+- **Escrita de custos:** não há uma recusa própria (403) para o custo — escrever na proposta exige a área
+  «Propostas», que já mostra os custos (a verificação extra nunca podia disparar e saiu).
+- **Negócio:** a proposta fica ligada a um negócio quando nasce do cartão «Propostas» do negócio (com o cliente dele);
+  na ficha da proposta só se **desliga** (em rascunho). Não há seletor de negócios na proposta nova: a API dos negócios
+  lista por fase do funil, sem pesquisa global — um seletor com pesquisa fica para quando houver essa pesquisa.
+- **Cartão «Propostas»** na ficha da empresa e do contacto e na janela do negócio (fora do formulário dele, que não
+  pode ter formulários dentro); as últimas 5 com «ver mais», em vez de uma ligação à lista filtrada.
+- **Lista:** número (e a referência externa), título, cliente, estado, valor sem IVA (único e «/mês»), margem (só a
+  quem vê custos; do contrato, quando há duração), válida até, responsável. Aviso «Validade passada» enquanto não há
+  resposta do cliente.
+- **Ficha:** linhas em dois grupos (pagamento único e mensalidades), cada um com os seus totais, custo e margem; o
+  total do contrato (únicos + mensalidades × meses, sem IVA) com a margem; margem negativa a vermelho. Uma linha nova
+  com produto deixa o custo vazio («do fornecedor») e o servidor preenche-o.
+- **Enums:** só o da timeline ganhou `PROPOSAL` (o tipo de registo dos campos personalizados é texto).
+- **Apagar um rascunho** apaga os valores dos campos personalizados dele; a nota no negócio fica (a proposta existiu).
+- **Janelas altas (todas):** a janela do negócio já era mais alta do que o ecrã e ficava cortada (nem o título se
+  via); com o cartão «Propostas» por baixo, ficava inalcançável. O `Dialog` comum passa a deslizar com o fundo — sem
+  barra própria no conteúdo, para não cortar as listas dos seletores.
+- **Aviso de só consulta:** `ReadOnlyFieldset` aceita o motivo; numa proposta aceite ou rejeitada diz «A proposta foi
+  aceite: já não se altera» em vez de «O teu papel só pode consultar» (as encomendas fechadas têm o mesmo texto
+  enganador e ficam como estavam).
+
+**Validação:**
+- 8 unitários novos (`proposal-math.spec.ts`) e 8 e2e novos (`proposals.e2e-spec.ts`). Bateria completa: 617 e2e
+  e 407 unitários.
+- **Prova por mutação:** 58 mutações, todas apanhadas (7 escapavam à primeira; os testes foram reforçados: pesquisa pelo número, responsável desativado, limite de linhas, custo do único fornecedor e de dois sem preferido, custo do pedido, recálculo ao alterar)
+- **Migração:** ensaio numa cópia da base de desenvolvimento — aplicada sem desvio do schema; dados existentes iguais
+  (só a sequência nova e a linha em `_prisma_migrations`); reverter (incluindo recriar o enum da timeline sem
+  `PROPOSAL`, que o Postgres não retira) devolveu exatamente o schema e os dados de antes; voltar a aplicar deu o mesmo
+  schema. Aplicada na base de desenvolvimento depois de uma cópia de segurança.
+- **Browser:** proposta nova a partir do negócio (cliente dele, bloqueado); linha do catálogo com o custo do fornecedor e linha livre mensal com desconto, custo e nota; totais, margem e total do contrato a 48 meses certos; preparar, reabrir, preparar, enviar com a referência, aceitar (cabeçalho bloqueado, timeline completa); notas e cartão no negócio; outra proposta criada na lista, com margem negativa a vermelho, rejeitada com motivo; lista com a margem do contrato e pesquisa «pi2»; como Técnico, sem custos nem margens, sem botões, e o cartão na empresa sem «Nova proposta»; consola sem erros.

@@ -13,23 +13,27 @@ export function ReadOnlyFieldset({
   disabled,
   className,
   children,
+  notice,
 }: {
   disabled: boolean;
   className?: string;
   children: ReactNode;
+  /** Porquê, quando não é o papel (ex.: «A proposta foi aceite: já não se altera»). */
+  notice?: string;
 }) {
   return (
     <fieldset disabled={disabled} className={cn("m-0 min-w-0 space-y-4 border-0 p-0", className)}>
-      {disabled && <ReadOnlyNotice />}
+      {disabled && <ReadOnlyNotice text={notice} />}
       {children}
     </fieldset>
   );
 }
 
-export function ReadOnlyNotice() {
+export function ReadOnlyNotice({ text = "O teu papel só pode consultar esta informação." }: { text?: string }) {
   return (
     <p className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-      <Lock className="h-3.5 w-3.5 shrink-0" />O teu papel só pode consultar esta informação.
+      <Lock className="h-3.5 w-3.5 shrink-0" />
+      {text}
     </p>
   );
 }

@@ -179,6 +179,9 @@ export class ProductsService {
     if ((await this.prisma.purchaseOrderLine.count({ where: { productId: id } })) > 0) {
       throw new ConflictException("O produto está em compras a fornecedor: desativa-o em vez de o apagar");
     }
+    if ((await this.prisma.proposalLine.count({ where: { productId: id } })) > 0) {
+      throw new ConflictException("O produto está em propostas: desativa-o em vez de o apagar");
+    }
     await this.prisma.product.delete({ where: { id } });
   }
 

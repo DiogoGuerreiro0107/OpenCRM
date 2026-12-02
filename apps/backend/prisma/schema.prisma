@@ -53,6 +53,8 @@ model User {
   approvedExtensions    InstalledExtension[]  @relation("InstalledExtensionApprovedBy")
   billingRequests       BillingRequest[]      @relation("BillingRequestedBy")
   stockReconciliations  StockReconciliation[] @relation("StockReconciliationRequestedBy")
+  proposalsAssigned     Proposal[]            @relation("ProposalAssignee")
+  proposalsCreated      Proposal[]            @relation("ProposalCreatedBy")
 }
 
 enum TimelineEventType {
@@ -74,6 +76,8 @@ enum TimelineEntityType {
   ORDER
   /// Compras a fornecedor (Fase 6c).
   PURCHASE_ORDER
+  /// Propostas internas (Fase 8a).
+  PROPOSAL
 }
 
 model TimelineEvent {
@@ -149,6 +153,8 @@ model Company {
   salesOrders    SalesOrder[]
   /// Compras a este fornecedor (Fase 6c).
   purchaseOrders PurchaseOrder[]
+  /// Propostas internas (Fase 8a).
+  proposals      Proposal[]
 
   @@index([ownerId])
   @@index([name, id])
@@ -182,6 +188,8 @@ model Contact {
   leads            Lead[]
 
   salesOrders SalesOrder[]
+  /// Propostas internas (Fase 8a).
+  proposals   Proposal[]
 
   @@index([companyId])
   @@index([ownerId])
@@ -263,6 +271,8 @@ model Deal {
   updatedAt       DateTime      @updatedAt
   workItems       WorkItem[]
   lead            Lead?
+  /// Propostas internas desta oportunidade (Fase 8a).
+  proposals       Proposal[]
 
   @@index([pipelineId])
   @@index([stageId])
@@ -952,6 +962,7 @@ model Product {
   salesOrderLines          SalesOrderLine[]
   purchaseOrderLines       PurchaseOrderLine[]
   stockReconciliationLines StockReconciliationLine[]
+  proposalLines            ProposalLine[]
 
   @@index([categoryId])
   @@index([belowMin])
@@ -1393,5 +1404,101 @@ model StockReconciliationLine {
   difference       Decimal             @db.Decimal(12, 2)
 
   @@index([reconciliationId, sku, id])
+  @@index([productId])
+}
+
+/// Estado da proposta interna (Fase 8a). Fixo em código: rascunho → preparada → enviada → aceite ou rejeitada.
+enum ProposalStatus {
+  DRAFT
+  READY
+  SENT
+  ACCEPTED
+  REJECTED
+}
+
+/// Periodicidade de uma linha da proposta (Fase 8a): pagamento único ou mensal (renting, contratos).
+enum ProposalLineBilling {
+  ONE_OFF
+  MONTHLY
+}
+
+/// Proposta interna (Fase 8a, docs/plano-fase-8-propostas.md): a versão para a equipa (linhas, custos, margem,
+/// estado). Documento interno, sem valor comercial ou fiscal: o cliente recebe a proposta de outro programa, e aqui
+/// fica só a referência dela.
+model Proposal {
+  id                String         @id @default(uuid())
+  number            Int            @unique @default(autoincrement())
+  title             String
+  status            ProposalStatus @default(DRAFT)
+  companyId         String?
+  company           Company?       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  contactId         String?
+  contact           Contact?       @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  dealId            String?
+  deal              Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  assigneeId        String?
+  assignee          User?          @relation("ProposalAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  validUntil        DateTime?      @db.Date
+  /// Duração do contrato, em meses, para as linhas mensais (1–120; CHECK na migração).
+  termMonths        Int?
+  /// O número do documento emitido noutro programa (globaltoner-orcamentos, faturação).
+  externalReference String?
+  notes             String?
+  /// Totais guardados, por periodicidade, recalculados pelo servidor a cada mudança nas linhas.
+  oneOffSubtotal    Decimal        @default(0) @db.Decimal(14, 2)
+  oneOffVat         Decimal        @default(0) @db.Decimal(14, 2)
+  oneOffTotal       Decimal        @default(0) @db.Decimal(14, 2)
+  oneOffCost        Decimal        @default(0) @db.Decimal(14, 2)
+  monthlySubtotal   Decimal        @default(0) @db.Decimal(14, 2)
+  monthlyVat        Decimal        @default(0) @db.Decimal(14, 2)
+  monthlyTotal      Decimal        @default(0) @db.Decimal(14, 2)
+  monthlyCost       Decimal        @default(0) @db.Decimal(14, 2)
+  preparedAt        DateTime?
+  sentAt            DateTime?
+  acceptedAt        DateTime?
+  rejectedAt        DateTime?
+  rejectReason      String?
+  createdById       String?
+  createdBy         User?          @relation("ProposalCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  searchText        String         @default("")
+  lines             ProposalLine[]
+
+  @@index([status, createdAt])
+  @@index([createdAt, id])
+  @@index([companyId])
+  @@index([contactId])
+  @@index([dealId])
+  @@index([assigneeId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+model ProposalLine {
+  id          String              @id @default(uuid())
+  proposalId  String
+  proposal    Proposal            @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  position    Int
+  productId   String?
+  product     Product?            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sku         String?
+  description String
+  billing     ProposalLineBilling @default(ONE_OFF)
+  quantity    Decimal             @db.Decimal(12, 2)
+  unitPrice   Decimal             @db.Decimal(12, 2)
+  discountPct Decimal             @default(0) @db.Decimal(5, 2)
+  vatRate     Decimal             @db.Decimal(5, 2)
+  /// Custo unitário (4 casas, como nas compras): do fornecedor preferido do produto, ou escrito à mão.
+  unitCost    Decimal             @default(0) @db.Decimal(12, 4)
+  /// Total da linha sem IVA, já com o desconto (arredondado a cêntimos).
+  lineTotal   Decimal             @db.Decimal(14, 2)
+  /// Custo da linha = quantidade × custo unitário (arredondado a cêntimos).
+  lineCost    Decimal             @db.Decimal(14, 2)
+  /// Condições da linha (ex.: o custo por página).
+  note        String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([proposalId, position])
   @@index([productId])
 }
