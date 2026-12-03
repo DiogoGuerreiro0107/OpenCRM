@@ -38,6 +38,8 @@ const ACTION_LABELS: Record<string, string> = {
   "product.supplier_added": "Fornecedor ligado a um produto",
   "product.supplier_updated": "Fornecedor de um produto alterado",
   "product.supplier_removed": "Fornecedor retirado de um produto",
+  "product.catalog_exported": "Catálogo de produtos exportado",
+  "product.catalog_imported": "Catálogo de produtos importado",
   "order.confirmed": "Encomenda confirmada",
   "order.shipped": "Encomenda enviada",
   "order.cancelled": "Encomenda cancelada",

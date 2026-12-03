@@ -836,3 +836,18 @@ equipa e a referência do documento emitido noutro programa (o `globaltoner-orca
 - **Validação:** 617 e2e e 407 unitários, 58 mutações (todas apanhadas),
   ensaio da migração com reversão. Detalhes no plano,
   em «Execução do 8a».
+
+## Fase 8b: importar e exportar o catálogo em Excel (2026-12-03)
+Segundo pacote da [Fase 8](plano-fase-8-propostas.md). O catálogo do `globaltoner-orcamentos` **não se importa**
+(decisão do utilizador); o que fica é importar e exportar **o catálogo do CRM** de forma fácil e completa, em Excel.
+- **Ficheiro:** folhas «Produtos» (todos os campos, os personalizados e o stock só para consulta), «Fornecedores»
+  (custos; só a quem os vê) e «Instruções». Exportar e voltar a importar o mesmo ficheiro não muda nada.
+- **Importar pela referência:** cria ou atualiza, **nunca apaga**; coluna que falta não mexe, célula vazia apaga;
+  coluna desconhecida é erro; categorias criadas se faltam; fornecedores pelo NIF ou pelo nome exato, **nunca cria
+  empresas**. O stock não se importa (é a soma dos movimentos).
+- **Pré-visualização e tudo ou nada:** primeiro o relatório (contagens, o que muda, erros com folha, linha e coluna);
+  só se importa sem erros, numa transação. Importar e exportar ficam na auditoria.
+- **Sem biblioteca de Excel:** o `exceljs` falhava o `pnpm audit` da CI; o `.xlsx` é lido e escrito por código próprio
+  sobre o `fflate`, com limites contra ficheiros «bomba» (10 MB enviados, 64 MB por parte descomprimida).
+- **Limites:** 20 000 produtos e 50 000 linhas de fornecedores por ficheiro.
+- **Validação:** 624 e2e e 419 unitários, 38 mutações (todas apanhadas). Detalhes no plano, em «Execução do 8b».

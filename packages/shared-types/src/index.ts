@@ -814,6 +814,31 @@ export interface Product {
   updatedAt: string;
 }
 
+/** Importação do catálogo em Excel (Fase 8b): o relatório da pré-visualização e da importação. */
+export interface CatalogImportError {
+  sheet: string;
+  /** Linha do Excel (1 = a primeira); null para um erro da folha toda. */
+  row: number | null;
+  /** Letra da coluna, se o erro é de uma célula. */
+  column: string | null;
+  message: string;
+}
+
+export interface CatalogImportReport {
+  applied: boolean;
+  fileName: string | null;
+  products: { created: number; updated: number; unchanged: number };
+  suppliers: { created: number; updated: number; unchanged: number };
+  newCategories: string[];
+  companiesMarkedAsSuppliers: number;
+  /** As primeiras alterações; `changeCount` é o total. */
+  changes: Array<{ sku: string; name: string; action: "created" | "updated"; fields: string[] }>;
+  changeCount: number;
+  /** Os primeiros erros; `errorCount` é o total. */
+  errors: CatalogImportError[];
+  errorCount: number;
+}
+
 /** Movimentos de stock (Fase 5b). Só se acrescentam; a quantidade tem sinal. */
 export type StockMovementType = "INITIAL" | "PURCHASE_IN" | "SALE_OUT" | "RETURN" | "ADJUSTMENT" | "SERVICE_PART";
 

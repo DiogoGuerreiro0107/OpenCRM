@@ -245,3 +245,16 @@ export class UpdateProductCategoryDto {
   @IsBoolean()
   active?: boolean;
 }
+
+/** Importação do catálogo em Excel (Fase 8b). Por omissão, só pré-visualiza. */
+export class ImportCatalogQueryDto {
+  @IsOptional()
+  @IsIn(["true", "false"])
+  dryRun?: "true" | "false";
+
+  /** O nome do ficheiro, para o relatório e a auditoria. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  fileName?: string;
+}
