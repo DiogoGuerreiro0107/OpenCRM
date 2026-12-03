@@ -831,7 +831,8 @@ equipa e a referência do documento emitido noutro programa (o `globaltoner-orca
   Escrever exige «Propostas» (Administrador e Comercial por omissão).
 - **Só rascunhos se apagam**; as linhas só mudam em rascunho; o cliente e o negócio também. Empresas, contactos e
   produtos com propostas não se apagam (409).
-- **Fora (8b/8c):** importar o catálogo do `globaltoner-orcamentos`, documento para o cliente, tarefas de seguimento.
+- **Fora (8b/8c):** importar e exportar o catálogo em Excel (8b; o catálogo do `globaltoner-orcamentos` não se importa,
+  por decisão do utilizador de 2026-12-03), documento para o cliente, tarefas de seguimento.
 - **Validação:** 617 e2e e 407 unitários, 58 mutações (todas apanhadas),
   ensaio da migração com reversão. Detalhes no plano,
   em «Execução do 8a».
