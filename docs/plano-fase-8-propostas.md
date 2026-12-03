@@ -286,3 +286,35 @@ primeira vez (a partir do modelo), atualizar preços e custos em massa, ou passa
   - permissões (custos só a quem os vê; importar só com a área); limites.
 - **Prova por mutação** nas regras.
 - **Browser:** exportar, abrir o ficheiro, alterar, importar com erros e sem erros.
+
+### Execução do 8b (2026-12-03)
+**Implementado como planeado**, com estas diferenças e pormenores:
+- **Sem biblioteca de Excel:** a única que cobria leitura e escrita (`exceljs`) trazia 127 pacotes e alertas altos no
+  `pnpm audit` (que a CI recusa). O `.xlsx` é escrito e lido por um ficheiro próprio (`products/catalog/xlsx.ts`) sobre
+  o `fflate` (descompressão, sem dependências). Escreve texto em linha, números, datas, cabeçalho fixo e filtro; lê
+  texto partilhado, texto rico, números, Sim/Não e erros de fórmula. Só descomprime as partes precisas, cada uma até
+  ao tamanho que declara e com o total limitado (64 MB por parte, 160 MB no total). O `fflate` fica fixo na 0.8.3,
+  a que corrige o ciclo infinito do `unzipSync` com um ZIP malformado (GHSA-px8p-9vwx-vf98); o do NestJS também.
+- **Categorias:** sem distinguir maiúsculas, **como a página das categorias** (não ignora acentos: «Papelaria» e
+  «Papelária» são duas). Mudar isto mudava a regra das categorias, não só a importação.
+- **Preferido:** o «Sim» do ficheiro; sem «Sim», fica o atual (a não ser que o ficheiro diga «Não» a esse); num
+  produto ainda sem fornecedores, o primeiro que não diga «Não».
+- **Campos personalizados obrigatórios:** a célula vazia é erro num produto novo ou se o campo tinha valor; num
+  produto que já existe sem esse valor, fica como está (não se obriga a preencher o catálogo antigo de uma vez).
+- **Erros pela ordem do ficheiro** (folha dos produtos, depois a dos fornecedores; linha e coluna), até 500 na
+  resposta, com o total. Um produto novo cuja linha tem erros não dá, nas linhas dos fornecedores dele, o erro
+  enganador «não existe nem está na folha».
+- **Tamanho:** o ficheiro vai no corpo do pedido (sem `multipart`); passado o limite, o resto é escoado e a resposta
+  é 413 (cortar a ligação a meio aparecia no browser como erro de rede).
+- **Alterações na pré-visualização:** até 300 produtos com o que muda em cada um (campos e fornecedores), com o
+  total; «Ver mais» de 20 em 20.
+
+**Validação:**
+- 12 unitários novos (`xlsx.spec.ts`, `catalog-format.spec.ts`) e 7 e2e novos (`catalog.e2e-spec.ts`). Bateria
+  completa: 624 e2e e 419 unitários. O ficheiro exportado foi aberto e regravado com o `openpyxl` (como um
+  programa de folhas de cálculo) e voltou a importar sem mudanças.
+- **Prova por mutação:** 38 mutações, todas apanhadas (1 escapava à primeira: gravar quando o pedido não diz `dryRun`; o teste foi reforçado — sem o parâmetro, só pré-visualiza).
+- **Sem migração** (o schema não muda); sem desvio entre o schema e as migrações.
+- **Browser:** exportar como Administrador; ficheiro com erros (tabela pela ordem do ficheiro, «Importar» desligado);
+  ficheiro bom (preço alterado, produto novo com campo personalizado e fornecedor pelo NIF) → pré-visualização com o
+  que muda, importar, lista atualizada; como Técnico, só «Exportar» (sem a folha dos fornecedores); consola sem erros.

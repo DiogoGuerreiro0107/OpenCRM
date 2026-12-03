@@ -174,6 +174,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Faturação por ficheiros: o pedido sai como ficheiro (JSON ou CSV) numa pasta partilhada e a confirmação (número ou recusa) entra por outro; pastas presas à pasta da faturação. Formato em [docs/faturacao-ficheiros.md](docs/faturacao-ficheiros.md) (Fase 7b)
   - [x] Comparação do stock com o programa de faturação (que manda no stock): todos os dias e «Comparar agora», relatório das diferenças (diferente, só no CRM, só no programa, não controla stock) com pesquisa e histórico; nunca corrige (Fase 7c)
   - [x] Propostas internas (o CRM não emite a proposta): linhas do catálogo ou livres, de pagamento único ou mensais, com custo, margem e total do contrato (só a quem pode ver custos); estados rascunho → preparada → enviada → aceite/rejeitada; referência do documento emitido noutro programa; cartão na empresa, no contacto e no negócio (Fase 8a)
+  - [x] Catálogo em Excel: exportar tudo (produtos, campos personalizados, fornecedores com custos só a quem os vê) e importar pela referência, com pré-visualização dos erros (folha, linha e coluna) e tudo ou nada; nunca apaga nem cria empresas (Fase 8b)
 
 ### Por fazer (backlog)
 

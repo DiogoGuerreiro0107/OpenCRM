@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createProduct, formatMoney, listProductCategories, listProducts, type ProductFilters } from "@/lib/products-api";
+import { createProduct, downloadCatalog, formatMoney, listProductCategories, listProducts, type ProductFilters } from "@/lib/products-api";
 import { formatQty, getStockSummary } from "@/lib/stock-api";
 import { useModuleEnabled } from "@/lib/useModules";
 import { LoadMore, useDebounced, usePagedList } from "@/lib/pagination";
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProductFields, productFormOf, productInputOf } from "./ProductForm";
+import { CatalogImportDialog } from "./CatalogImportDialog";
 
 /** Novo produto: o mesmo formulário da ficha; ao gravar, abre a ficha. */
 function NewProductDialog({ onClose }: { onClose: () => void }) {
@@ -66,6 +67,8 @@ export function ProductsListPage() {
   const navigate = useNavigate();
   const canWrite = useCanWrite("catalog");
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const exporting = useMutation({ mutationFn: () => downloadCatalog() });
   const [search, setSearch] = useState("");
   const term = useDebounced(search.trim());
   const [filters, setFilters] = useState<ProductFilters>({ active: "true" });
@@ -91,7 +94,15 @@ export function ProductsListPage() {
             </button>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={() => exporting.mutate()} disabled={exporting.isPending} title="Todos os produtos, com os fornecedores e os campos personalizados, num ficheiro Excel">
+            {exporting.isPending ? "A exportar..." : "Exportar"}
+          </Button>
+          {canWrite && (
+            <Button variant="outline" onClick={() => setImporting(true)}>
+              Importar
+            </Button>
+          )}
           {canWrite && (
             <Button asChild variant="outline">
               <Link to="/configuracoes/categorias-produtos">Categorias</Link>
@@ -100,6 +111,7 @@ export function ProductsListPage() {
           {canWrite && <Button onClick={() => setCreating(true)}>Novo produto</Button>}
         </div>
       </div>
+      {exporting.isError && <p className="text-sm text-red-600">{errorMessage(exporting.error, "Não foi possível exportar o catálogo.")}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
         <Input aria-label="Pesquisar produtos" placeholder="Referência, nome, código de barras..." value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" />
@@ -189,6 +201,7 @@ export function ProductsListPage() {
       <LoadMore shown={list.items.length} hasMore={list.hasNextPage} loading={list.isFetchingNextPage} onMore={() => list.fetchNextPage()} noun={["produto", "produtos"]} />
 
       {creating && <NewProductDialog onClose={() => setCreating(false)} />}
+      {importing && <CatalogImportDialog onClose={() => setImporting(false)} />}
     </div>
   );
 }

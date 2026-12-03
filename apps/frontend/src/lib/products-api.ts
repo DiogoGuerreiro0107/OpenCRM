@@ -1,4 +1,4 @@
-import type { Page, Product, ProductCategory, ProductUnit } from "@opencrm/shared-types";
+import type { CatalogImportReport, Page, Product, ProductCategory, ProductUnit } from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
 import { api } from "./api";
 
@@ -102,3 +102,36 @@ export function parseDecimal(value: string): number | null {
 
 /** Número para um campo de texto («45,9»). */
 export const decimalInput = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value).replace(".", ","));
+
+// ---- Catálogo em Excel (Fase 8b) ----
+
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** Descarrega o catálogo inteiro (ou o modelo vazio) em Excel. */
+export async function downloadCatalog(template = false) {
+  const { data } = await api.get<Blob>(template ? "/products/export/template" : "/products/export", { responseType: "blob" });
+  saveFile(data, template ? "modelo-catalogo.xlsx" : `catalogo-${today()}.xlsx`);
+}
+
+/** Envia o Excel: `apply=false` só pré-visualiza; `true` importa (tudo ou nada). */
+export async function importCatalog(file: File, apply: boolean) {
+  const { data } = await api.post<CatalogImportReport>("/products/import", file, {
+    params: { dryRun: String(!apply), fileName: file.name },
+    headers: { "Content-Type": XLSX_MIME },
+  });
+  return data;
+}

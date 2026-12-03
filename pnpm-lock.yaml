@@ -79,6 +79,9 @@ importers:
       class-validator:
         specifier: ^0.14.1
         version: 0.14.4
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       helmet:
         specifier: ^8.3.0
         version: 8.3.0
