@@ -26,6 +26,8 @@ export interface EngineEvent {
   trigger: string;
   changedFields?: string[];
   actorId?: string | null;
+  /** Gatilhos agendados: a ocasião (fica no histórico). */
+  occasion?: string;
 }
 
 /** Cadeia de eventos causados uns pelos outros (uma ação pode gerar eventos que disparam outras regras). */
@@ -48,6 +50,7 @@ export interface RunRecord {
   outcome: "SUCCEEDED" | "SKIPPED" | "FAILED";
   message: string;
   depth: number;
+  occasion?: string;
 }
 
 export interface EngineDeps {
@@ -72,7 +75,10 @@ export async function runRule(deps: EngineDeps, rule: EngineRule, event: EngineE
   if (rule.stepId && rule.stepId !== record.stepId) return;
   if (!(await deps.matches(rule, event))) return;
 
-  const base = { ruleId: rule.id, entityType: event.entityType, entityId: event.entityId, trigger: event.trigger, depth: chain.depth };
+  const base = {
+    ruleId: rule.id, entityType: event.entityType, entityId: event.entityId, trigger: event.trigger, depth: chain.depth,
+    ...(event.occasion ? { occasion: event.occasion } : {}),
+  };
   const failing = rule.conditions.length > 0 ? firstFailing(await deps.fields(rule.entityType), record.values, rule.conditions) : null;
   if (failing) {
     if (logSkips) await deps.log({ ...base, outcome: "SKIPPED", message: failing });

@@ -38,6 +38,19 @@ interface TaskDialogProps {
   /** Tarefa nova já com tipo (p. ex. na página de um tipo) e, num tipo com passos, já num passo (coluna do quadro). */
   defaultTypeId?: string;
   defaultStepId?: string;
+  /** Tarefa nova a partir de uma proposta (Fase 8c): fica ligada a ela e já com o cliente dela. */
+  fromProposal?: {
+    id: string;
+    number: number;
+    title: string;
+    company?: { id: string; name: string } | null;
+    contact?: { id: string; name: string } | null;
+  };
+}
+
+/** «PI-0007», como no servidor. */
+function proposalCode(number: number) {
+  return `PI-${String(number).padStart(4, "0")}`;
 }
 
 function toDateTimeLocal(iso: string | null | undefined) {
@@ -48,7 +61,7 @@ function toDateTimeLocal(iso: string | null | undefined) {
   return local.toISOString().slice(0, 16);
 }
 
-export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId, defaultStepId }: TaskDialogProps) {
+export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId, defaultStepId, fromProposal }: TaskDialogProps) {
   const queryClient = useQueryClient();
   const readOnly = !useCanWrite("dailyWork");
 
@@ -83,13 +96,15 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
       priority: task?.priority ?? "NORMAL",
       result: task?.result ?? "",
       assigneeId: task?.assigneeId ?? "",
-      contactId: task?.contactId ?? "",
-      companyId: task?.companyId ?? "",
+      contactId: task ? task.contactId ?? "" : fromProposal?.contact?.id ?? "",
+      companyId: task ? task.companyId ?? "" : fromProposal?.company?.id ?? "",
     });
     setReminders(
       task?.reminders.map((r) => ({ remindAt: toDateTimeLocal(r.remindAt), message: r.message ?? "" })) ?? [],
     );
-  }, [open, task, defaultDueDate, defaultTypeId, defaultStepId]);
+  }, [open, task, defaultDueDate, defaultTypeId, defaultStepId, fromProposal]);
+  // A proposta da tarefa (ao editar) ou a da tarefa nova.
+  const proposal = task ? task.proposal : fromProposal;
 
   // Tipos ativos para escolher; o da tarefa mantém-se na lista mesmo que tenha sido desativado.
   const { data: activeTypes = [] } = useQuery({ queryKey: ["work-item-types", "active"], queryFn: () => listWorkItemTypes(true), enabled: open });
@@ -124,6 +139,7 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
         // vazio = sem contacto/empresa (null limpa a ligação ao editar)
         contactId: form.contactId || null,
         companyId: form.companyId || null,
+        ...(!task && fromProposal ? { proposalId: fromProposal.id } : {}),
         reminders: reminders
           .filter((r) => r.remindAt)
           .map((r) => ({ remindAt: new Date(r.remindAt).toISOString(), message: r.message || undefined })),
@@ -252,7 +268,11 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
               id="companyId"
               value={form.companyId}
               onChange={(id) => setForm((prev) => ({ ...prev, companyId: id }))}
-              selectedLabel={task?.companyId === form.companyId ? task?.company?.name : null}
+              selectedLabel={
+                task
+                  ? task.companyId === form.companyId ? task.company?.name : null
+                  : fromProposal?.company?.id === form.companyId ? fromProposal?.company?.name : null
+              }
               emptyLabel="Sem empresa"
             />
           </div>
@@ -262,7 +282,11 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
               id="contactId"
               value={form.contactId}
               onChange={(id) => setForm((prev) => ({ ...prev, contactId: id }))}
-              selectedLabel={task?.contactId === form.contactId ? task?.contact?.name : null}
+              selectedLabel={
+                task
+                  ? task.contactId === form.contactId ? task.contact?.name : null
+                  : fromProposal?.contact?.id === form.contactId ? fromProposal?.contact?.name : null
+              }
               emptyLabel="Sem contacto"
             />
           </div>
@@ -273,6 +297,15 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
             <Link to={`/encomendas/${task.salesOrder.id}`} className="font-mono text-xs hover:underline" onClick={onClose}>
               EN-{String(task.salesOrder.number).padStart(4, "0")}
             </Link>
+          </p>
+        )}
+        {proposal && (
+          <p className="text-sm">
+            Proposta:{" "}
+            <Link to={`/propostas/${proposal.id}`} className="font-mono text-xs hover:underline" onClick={onClose}>
+              {proposalCode(proposal.number)}
+            </Link>{" "}
+            <span className="text-muted-foreground">{proposal.title}</span>
           </p>
         )}
         <div className="space-y-2">

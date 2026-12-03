@@ -336,11 +336,14 @@ export class AutomationsService implements OnApplicationBootstrap {
       if (!isAutomationEntityType(rule.entityType) || !this.active(rule.entityType) || !isAutomationTriggerId(rule.trigger)) continue;
       const findDue = automationTrigger(rule.trigger).findDue;
       if (!findDue) continue;
-      for (const entityId of await findDue(this.prisma, rule)) {
+      for (const { id: entityId, occasion } of await findDue(this.prisma, rule)) {
+        // Uma vez por registo e ocasião (correu com sucesso ou falhou); as condições por cumprir não contam.
+        const done = await this.prisma.automationRun.count({ where: { ruleId: rule.id, entityId, occasion, outcome: { in: ["SUCCEEDED", "FAILED"] } } });
+        if (done > 0) continue;
         const record = await deps.load(rule.entityType, entityId);
         if (!record) continue;
         checked++;
-        await runRule(deps, rule, { entityType: rule.entityType, entityId, trigger: rule.trigger }, record, newChain(), false).catch((err: Error) =>
+        await runRule(deps, rule, { entityType: rule.entityType, entityId, trigger: rule.trigger, occasion }, record, newChain(), false).catch((err: Error) =>
           this.logger.warn(`Automação agendada '${rule.name}': ${err.message}`),
         );
       }

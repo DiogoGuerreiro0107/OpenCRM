@@ -160,6 +160,16 @@ export function ProposalsListPage() {
         </Select>
         <CompanyPicker aria-label="Empresa" value={filters.companyId ?? ""} onChange={(id) => setFilters({ ...filters, companyId: id || undefined })} emptyLabel="Todas as empresas" className="w-56" />
         <UserPicker aria-label="Responsável" value={filters.assigneeId ?? ""} onChange={(id) => setFilters({ ...filters, assigneeId: id || undefined })} emptyLabel="Todos os responsáveis" className="w-52" />
+        <Select
+          aria-label="Validade"
+          value={filters.validity ?? ""}
+          onChange={(e) => setFilters({ ...filters, validity: (e.target.value || undefined) as ProposalFilters["validity"] })}
+          className="w-56"
+        >
+          <option value="">Qualquer validade</option>
+          <option value="ending">Enviadas a terminar (7 dias)</option>
+          <option value="expired">Enviadas com a validade passada</option>
+        </Select>
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-border bg-background">

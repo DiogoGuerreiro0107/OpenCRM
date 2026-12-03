@@ -135,7 +135,7 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
       "Versão interna das propostas aos clientes: linhas de pagamento único e mensais (renting, contratos), custos e margem, estado (rascunho, preparada, enviada, aceite, rejeitada) e a referência do documento emitido noutro programa. Documento interno, sem valor comercial ou fiscal.",
     dependsOn: [],
     defaultEnabled: true,
-    permissions: ["data:proposals:write"],
+    permissions: ["data:proposals:write", "webhooks:emit"],
   },
   {
     id: "compras",

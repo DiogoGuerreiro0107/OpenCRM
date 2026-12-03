@@ -235,6 +235,13 @@ export function AutomationRuleDialog({ open, onClose, rule }: AutomationRuleDial
               <Input id="rule-days" type="number" min={1} value={String(draft.triggerConfig.days ?? "")} onChange={(e) => setTriggerConfig({ days: e.target.value ? Number(e.target.value) : undefined })} />
             </div>
           )}
+          {draft.trigger === "VALIDITY_ENDING" && (
+            <div className="space-y-1">
+              <Label htmlFor="rule-days" className="text-xs">Dias antes do fim da validade</Label>
+              <Input id="rule-days" type="number" min={0} max={90} className="w-40" value={String(draft.triggerConfig.days ?? "")} onChange={(e) => setTriggerConfig({ days: e.target.value ? Number(e.target.value) : undefined })} />
+              <p className="text-xs text-muted-foreground">Só as propostas enviadas. 0 = no último dia. Corre uma vez por validade (se a validade mudar, volta a correr).</p>
+            </div>
+          )}
           {draft.trigger === "FIELD_CHANGED" && (
             <div className="w-64 space-y-1">
               <Label htmlFor="rule-field" className="text-xs">Campo que muda</Label>

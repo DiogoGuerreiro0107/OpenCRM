@@ -237,6 +237,9 @@ export interface Task {
   /** Encomenda da tarefa «Preparar encomenda» (Fase 6c). */
   salesOrderId?: string | null;
   salesOrder?: { id: string; number: number } | null;
+  /** Proposta interna acompanhada pela tarefa (Fase 8c). */
+  proposalId?: string | null;
+  proposal?: { id: string; number: number; title: string } | null;
   reminders: Reminder[];
   /** Quando fechou (concluída ou cancelada); vazio em aberto. Fase 4c. */
   closedAt?: string | null;
@@ -433,7 +436,7 @@ export interface EmailTemplate {
 }
 
 /** Gatilhos e ações das automações (Fase 3a): códigos dos registos do servidor (src/automations/registry/). */
-export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED";
+export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED" | "VALIDITY_ENDING";
 
 export type AutomationActionType = "MOVE_TO_STEP" | "WEBHOOK" | "CREATE_WORK_ITEM" | "ASSIGN";
 

@@ -330,11 +330,14 @@ model AutomationRun {
   message    String?
   /// Profundidade na cadeia (0 = causada por uma pessoa ou pelo agendamento; 1+ = por outra automação).
   depth      Int                  @default(0)
+  /// Ocasião dos gatilhos agendados (Fase 8c): a regra corre uma vez por registo e ocasião (ex.: a data de validade).
+  occasion   String?
   createdAt  DateTime             @default(now())
 
   @@index([createdAt, id])
   @@index([ruleId, createdAt])
   @@index([entityType, entityId])
+  @@index([ruleId, entityId, occasion])
 }
 
 enum WorkItemStatus {
@@ -408,6 +411,9 @@ model WorkItem {
   /// Encomenda a que a tarefa diz respeito (Fase 6c: «Preparar encomenda»).
   salesOrderId   String?
   salesOrder     SalesOrder?      @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  /// Proposta que a tarefa acompanha (Fase 8c). Apagar a proposta (só rascunhos) desliga a tarefa.
+  proposalId     String?
+  proposal       Proposal?        @relation(fields: [proposalId], references: [id], onDelete: SetNull)
   reminders      Reminder[]
   /// Dados próprios quando o item é uma assistência (módulo assistencias, Fase 4a).
   serviceCase    ServiceCase?
@@ -426,6 +432,7 @@ model WorkItem {
   @@index([agendaAt])
   @@index([closedAt])
   @@index([salesOrderId])
+  @@index([proposalId])
   @@index([dueSort, createdAt(sort: Desc), id(sort: Desc)])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
 }
@@ -1464,6 +1471,7 @@ model Proposal {
   updatedAt         DateTime       @updatedAt
   searchText        String         @default("")
   lines             ProposalLine[]
+  workItems         WorkItem[]
 
   @@index([status, createdAt])
   @@index([createdAt, id])

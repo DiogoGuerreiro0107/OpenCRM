@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Product, Proposal, ProposalAmounts, ProposalLine, ProposalLineBilling } from "@opencrm/shared-types";
+import type { Product, Proposal, ProposalAmounts, ProposalLine, ProposalLineBilling, Task } from "@opencrm/shared-types";
 import {
   addProposalLine,
   advanceProposal,
@@ -26,6 +26,10 @@ import { useModuleEnabled } from "@/lib/useModules";
 import { CompanyPicker, ContactPicker, ProductPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
+import { listTasks } from "@/lib/tasks-api";
+import { LoadMore, usePagedList } from "@/lib/pagination";
+import { TaskDialog } from "@/pages/tasks/TaskDialog";
+import { TASK_STATUS_LABELS } from "@/pages/tasks/task-labels";
 import { ReadOnlyFieldset } from "@/components/ReadOnly";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -611,6 +615,56 @@ const STEPS: Partial<Record<Proposal["status"], Array<{ step: ProposalStep; labe
   SENT: [{ step: "accept", label: "Aceite pelo cliente", primary: true }],
 };
 
+/** Tarefas ligadas à proposta (Fase 8c): a de acompanhamento criada ao enviá-la e as que se criem aqui. */
+function TasksCard({ proposal }: { proposal: Proposal }) {
+  const canCreate = useCanWrite("dailyWork");
+  const list = usePagedList(["tasks", "proposal", proposal.id], (cursor) => listTasks({ proposalId: proposal.id, limit: 10, cursor }));
+  const [open, setOpen] = useState<Task | "new" | null>(null);
+  // Estável entre renders: o diálogo repõe o formulário quando isto muda.
+  const fromProposal = useMemo(
+    () => ({ id: proposal.id, number: proposal.number, title: proposal.title, company: proposal.company, contact: proposal.contact }),
+    [proposal.id, proposal.number, proposal.title, proposal.company, proposal.contact],
+  );
+  const due = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-PT") : null);
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+        <CardTitle>Tarefas</CardTitle>
+        {canCreate && (
+          <Button variant="outline" size="sm" onClick={() => setOpen("new")}>
+            Nova tarefa
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent>
+        {list.isLoading ? (
+          <p className="text-sm text-muted-foreground">A carregar...</p>
+        ) : list.items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Sem tarefas. Ao enviar a proposta cria-se a de acompanhamento.</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {list.items.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center gap-2">
+                <button type="button" className="text-left font-medium hover:underline" onClick={() => setOpen(t)}>
+                  {t.title}
+                </button>
+                <span className="text-xs text-muted-foreground">
+                  {TASK_STATUS_LABELS[t.status]} · {t.assignee.name}
+                  {t.dueDate && ` · até ${due(t.dueDate)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <LoadMore shown={list.items.length} hasMore={list.hasNextPage} loading={list.isFetchingNextPage} onMore={() => list.fetchNextPage()} noun={["tarefa", "tarefas"]} />
+        {open && (
+          <TaskDialog open task={open === "new" ? null : open} fromProposal={open === "new" ? fromProposal : undefined} onClose={() => setOpen(null)} />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function ProposalDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -624,6 +678,8 @@ export function ProposalDetailPage() {
     queryClient.setQueryData(["proposals", "one", id], p);
     queryClient.invalidateQueries({ queryKey: ["proposals", "list"] });
     queryClient.invalidateQueries({ queryKey: ["timeline"] });
+    // Enviar cria a tarefa de acompanhamento (Fase 8c).
+    queryClient.invalidateQueries({ queryKey: ["tasks"] });
   };
   const advance = useMutation({ mutationFn: (step: ProposalStep) => advanceProposal(id, step), onSuccess: changed });
   const remove = useMutation({
@@ -731,6 +787,7 @@ export function ProposalDetailPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <HeaderCard proposal={proposal} canEdit={canEdit} onSaved={changed} />
         <div className="space-y-4">
+          <TasksCard proposal={proposal} />
           <Card>
             <CardHeader>
               <CardTitle>Campos personalizados</CardTitle>

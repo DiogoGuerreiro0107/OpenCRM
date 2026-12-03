@@ -21,6 +21,20 @@ export const SYSTEM_AUTOMATION_RULES: Array<{ systemKey: string; data: Omit<Pris
       actionConfig: { typeId: DEFAULT_WORK_ITEM_TYPE, title: "Contactar lead: {nome}", assignee: { mode: "OWNER" }, due: { amount: 1, unit: "days" } },
     },
   },
+  {
+    // Fase 8c: a proposta enviada não fica esquecida. Era o seguimento a +2 dias úteis que o CLAUDE.md pedia ao n8n
+    // (Fase 5), agora sobre a proposta interna: para o responsável da proposta (senão quem a criou).
+    systemKey: "proposal.follow_up",
+    data: {
+      name: "Acompanhar proposta enviada",
+      entityType: "PROPOSAL",
+      trigger: "FIELD_CHANGED",
+      triggerConfig: { field: "status" },
+      conditions: [{ field: "status", operator: "eq", value: "SENT" }],
+      action: "CREATE_WORK_ITEM",
+      actionConfig: { typeId: DEFAULT_WORK_ITEM_TYPE, title: "Acompanhar proposta {numero}: {titulo}", assignee: { mode: "OWNER" }, due: { amount: 2, unit: "business_days" } },
+    },
+  },
 ];
 
 /** Cria as regras do sistema que faltem. Corre no arranque e depois de limpar a base de testes. */
