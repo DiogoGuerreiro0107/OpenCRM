@@ -34,8 +34,9 @@ describe("Permissões configuráveis (e2e)", () => {
       const expected: Record<string, string[]> = {
         // `catalog` (Fase 5a): área nova, só para quem gere preços.
         // `billing` (Fase 7a): pedir faturas ao programa de faturação.
-        ADMINISTRADOR: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing"],
-        COMERCIAL: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "orders"],
+        // `proposals` (Fase 8a): propostas internas, só Administrador e Comercial.
+        ADMINISTRADOR: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals"],
+        COMERCIAL: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "orders", "proposals"],
         TECNICO: ["dailyWork", "makeCall"],
         BACKOFFICE: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing"],
         FINANCEIRO: ["companies", "dailyWork", "catalog", "billing"],

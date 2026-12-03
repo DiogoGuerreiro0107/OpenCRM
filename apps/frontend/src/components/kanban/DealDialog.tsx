@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
+import { RecordPanels } from "@/modules/hooks";
 
 const TYPE_LABELS: Record<BusinessArea, string> = {
   IMPRESSAO: "Impressão",
@@ -236,6 +237,12 @@ export function DealDialog({ open, onClose, pipelineId, stageId, deal }: DealDia
         </div>
         )}
       </form>
+      {/* Cartões dos módulos (ex.: «Propostas», Fase 8a), fora do formulário: têm os seus. */}
+      {deal && (
+        <div className="mt-4 space-y-4">
+          <RecordPanels entity="deal" dealId={deal.id} companyId={deal.companyId ?? undefined} contactId={deal.contactId ?? undefined} />
+        </div>
+      )}
     </Dialog>
   );
 }

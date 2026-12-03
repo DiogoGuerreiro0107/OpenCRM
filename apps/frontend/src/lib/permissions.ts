@@ -22,6 +22,7 @@ export const WRITE_AREA_NAMES = [
   "orders",
   "purchases",
   "billing",
+  "proposals",
 ] as const;
 
 export type WriteArea = (typeof WRITE_AREA_NAMES)[number];

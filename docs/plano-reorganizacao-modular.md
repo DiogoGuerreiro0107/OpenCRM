@@ -205,6 +205,8 @@ Comparação das duas formas de guardar:
 
 ### 3.9 Orçamentos (decisão D2 pendente)
 
+> **Plano (2026-12-02):** [plano-fase-8-propostas.md](plano-fase-8-propostas.md), com a análise do `globaltoner-orcamentos`.
+
 > **Resolvido (2026-11-11), interpretação (a):** o CRM **não emite orçamentos nem faturas**. O `WorkItem` «Proposta interna» guarda linhas de produto, valores, margem e estado (rascunho → preparada → enviada pelo canal externo → aceite/rejeitada) **só para uso da equipa**, marcado como «documento interno — sem valor comercial ou fiscal», sem numeração nem PDF para o cliente. O orçamento que o cliente recebe continua a ser emitido pelo `globaltoner-orcamentos` ou pelo programa de faturação, e o CRM pode guardar a **ligação/referência** a esse documento (`LigaçãoExterna`). Consequência: o CRM **não substitui** o `globaltoner-orcamentos`; falta apenas analisar o que partilham (catálogo de produtos, preços) para não duplicar dados.
 
 Tratam-se como `WorkItem` do tipo "Orçamento" (passos: rascunho → enviado → aceite/rejeitado) com linhas de produto e totais. **Antes de os desenhar preciso de saber o que o `globaltoner-orcamentos` já faz** e se o CRM o deve substituir, alimentar ou consumir; de outro modo arrisco construir um segundo gerador de propostas.

@@ -92,6 +92,11 @@ export const WRITE_AREAS = {
     description: "Pedir a fatura de uma encomenda ao programa de faturação e repetir os pedidos em quarentena (Fase 7). Ver o estado dos pedidos é para todos.",
     defaultRoles: [ADMIN, BACKOFFICE, FINANCEIRO],
   },
+  proposals: {
+    label: "Propostas",
+    description: "Criar e alterar propostas internas e as suas linhas, marcar como preparadas, enviadas, aceites ou rejeitadas. Ver as propostas é para todos; os custos e as margens só com esta área ou a «Catálogo de produtos».",
+    defaultRoles: [ADMIN, COMERCIAL],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;

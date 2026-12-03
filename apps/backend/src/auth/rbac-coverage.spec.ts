@@ -185,6 +185,8 @@ describe("predefinições das permissões (Fase 0d)", () => {
       purchases: ["ADMINISTRADOR", "BACKOFFICE"],
       // Área nova (Fase 7a).
       billing: ["ADMINISTRADOR", "BACKOFFICE", "FINANCEIRO"],
+      // Área nova (Fase 8a).
+      proposals: ["ADMINISTRADOR", "COMERCIAL"],
     });
   });
 });
