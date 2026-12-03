@@ -1,6 +1,6 @@
 import { ProposalLineBilling, ProposalStatus } from "@prisma/client";
 import { Type } from "class-transformer";
-import { IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
+import { IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
 import { PageQueryDto } from "../../common/pagination";
 
 /** Propostas internas (Fase 8a). Nos campos opcionais, `null` apaga. */
@@ -138,6 +138,11 @@ export class QueryProposalsDto extends PageQueryDto {
   @IsOptional()
   @IsString()
   assigneeId?: string;
+
+  /** Propostas enviadas com a validade passada ou a terminar nos próximos dias (Fase 8c). */
+  @IsOptional()
+  @IsIn(["expired", "ending"])
+  validity?: "expired" | "ending";
 }
 
 export class CreateProposalLineDto {

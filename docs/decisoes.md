@@ -851,3 +851,21 @@ Segundo pacote da [Fase 8](plano-fase-8-propostas.md). O catálogo do `globalton
   sobre o `fflate`, com limites contra ficheiros «bomba» (10 MB enviados, 64 MB por parte descomprimida).
 - **Limites:** 20 000 produtos e 50 000 linhas de fornecedores por ficheiro.
 - **Validação:** 624 e2e e 419 unitários, 38 mutações (todas apanhadas). Detalhes no plano, em «Execução do 8b».
+
+## Fase 8c: acompanhamento das propostas (2026-12-03)
+Terceiro pacote da [Fase 8](plano-fase-8-propostas.md): a proposta enviada não fica esquecida.
+- **Tarefas ligadas à proposta** (`WorkItem.proposalId`, `SET NULL` ao apagar o rascunho): cartão «Tarefas» na ficha,
+  «Nova tarefa» já ligada à proposta e ao cliente, «Proposta: PI-0001» na janela da tarefa; fechar a tarefa escreve
+  na timeline da proposta.
+- **Propostas nas automações** (com o módulo «Propostas» ligado): gatilhos «criada», «campo alterado» (estado,
+  responsável), «fechada» (aceite ou rejeitada) e o agendado «validade a terminar» (0–90 dias, só enviadas); ações
+  «criar tarefa», «atribuir» e «webhook»; condições sem custos nem margens.
+- **Regra do sistema «Acompanhar proposta enviada»** (editável, desativável): ao enviar, tarefa para o responsável da
+  proposta (senão quem a criou) a +2 dias úteis. É, sobre a proposta interna, o seguimento que o `CLAUDE.md` pedia ao n8n (Fase 5); o webhook dos negócios fica.
+- **Agendados uma vez por ocasião:** cada gatilho agendado diz a ocasião (a entrada no passo; a data de validade) e o
+  histórico guarda-a (`AutomationRun.occasion`); a regra corre uma vez por registo e ocasião, com sucesso ou falha.
+  Corrige o «parado há X dias», que repetia de hora a hora com ações que não mudam o passo.
+- **Webhooks** `proposal.created` e `proposal.status_changed` (de, para, motivo), sem custos nem margens.
+- **Lista das propostas:** filtro «Validade» (enviadas com a validade passada, ou a terminar nos próximos 7 dias).
+- **A validade passada não muda o estado** (continua «enviada»); não há regra do sistema para a validade.
+- **Validação:** 638 e2e e 419 unitários; 45 mutações, todas apanhadas (antes de as correr, o teste «sem responsável» passou a enviar a proposta com outra pessoa: com a mesma, tirar o recurso a quem a criou passava despercebido). Detalhes no plano, em «Execução do 8c».

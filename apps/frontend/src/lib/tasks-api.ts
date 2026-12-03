@@ -21,6 +21,8 @@ export interface TaskInput {
   contactId?: string | null;
   companyId?: string | null;
   dealId?: string;
+  /** Proposta interna acompanhada (Fase 8c); só ao criar. */
+  proposalId?: string;
   reminders?: { remindAt: string; message?: string }[];
 }
 
@@ -34,6 +36,8 @@ export interface TaskFilters {
   contactId?: string;
   /** Tarefas de uma encomenda (Fase 6c). */
   salesOrderId?: string;
+  /** Tarefas de uma proposta interna (Fase 8c). */
+  proposalId?: string;
   from?: string;
   to?: string;
   overdue?: "true";

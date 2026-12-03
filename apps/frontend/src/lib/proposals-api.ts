@@ -14,6 +14,8 @@ export interface ProposalFilters {
   contactId?: string;
   dealId?: string;
   assigneeId?: string;
+  /** Enviadas com a validade passada, ou a terminar nos próximos 7 dias (Fase 8c). */
+  validity?: "expired" | "ending";
 }
 
 export async function listProposals(filters: ProposalFilters & PageParams) {

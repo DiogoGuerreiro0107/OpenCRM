@@ -29,6 +29,7 @@ export interface TaskDraft {
   contactId?: string;
   dealId?: string;
   leadId?: string;
+  proposalId?: string;
 }
 
 export interface ActionContext {
@@ -64,7 +65,7 @@ const EVENT_NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
 const DEFAULT_WEBHOOK_EVENT = "automation.triggered";
 const MAX_DUE = { hours: 24 * 365, days: 365, business_days: 260 } satisfies Record<DueUnit, number>;
 const PRIORITIES: WorkItemPriority[] = ["BAIXA", "NORMAL", "ALTA", "URGENTE"];
-const RESOURCE_OF: Record<AutomationEntityType, string> = { DEAL: "deals", WORK_ITEM: "tasks", LEAD: "leads" };
+const RESOURCE_OF: Record<AutomationEntityType, string> = { DEAL: "deals", WORK_ITEM: "tasks", LEAD: "leads", PROPOSAL: "proposals" };
 
 async function activeUser(prisma: PrismaService, id: unknown) {
   if (typeof id !== "string") return null;
@@ -190,6 +191,7 @@ export const AUTOMATION_ACTIONS = {
           contactId: ctx.record.links.contactId ?? undefined,
           dealId: ctx.record.links.dealId ?? undefined,
           leadId: ctx.record.links.leadId ?? undefined,
+          proposalId: ctx.record.links.proposalId ?? undefined,
         },
         ctx.actorId ?? assigneeId,
       );

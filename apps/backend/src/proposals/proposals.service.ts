@@ -3,10 +3,14 @@ import { Prisma, ProposalLineBilling, ProposalStatus, Role } from "@prisma/clien
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { PermissionsService } from "../auth/permissions.service";
+import { AutomationsService } from "../automations/automations.service";
+import { WebhooksService } from "../webhooks/webhooks.service";
 import { foldSearch } from "../common/search-text";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { lockedTransaction } from "../common/locked-transaction";
 import { monotonicNow } from "../common/monotonic-clock";
+import { dayIn } from "../common/time-zone";
+import { DEFAULT_TIME_ZONE } from "../time-entries/time-entry-rules";
 import { computeLine, computeTotals, contractTotals, margin, proposalCode } from "./proposal-math";
 import { CreateProposalDto, CreateProposalLineDto, QueryProposalsDto, RejectProposalDto, UpdateProposalDto, UpdateProposalLineDto } from "./dto/proposal.dto";
 
@@ -14,6 +18,8 @@ import { CreateProposalDto, CreateProposalLineDto, QueryProposalsDto, RejectProp
 export const MAX_LINES_PER_PROPOSAL = 200;
 /** Validade por omissão (o que o globaltoner-orcamentos escreve nas propostas). */
 export const DEFAULT_VALIDITY_DAYS = 30;
+/** Filtro «validade a terminar» da lista: os próximos dias (Fase 8c). */
+export const ENDING_SOON_DAYS = 7;
 /** O maior valor que cabe nas colunas dos totais (DECIMAL(14,2)). */
 const MAX_TOTAL = new Prisma.Decimal("999999999999.99");
 
@@ -27,6 +33,9 @@ const STATUS_LABEL: Record<ProposalStatus, string> = {
 const BILLING_LABEL: Record<ProposalLineBilling, string> = { ONE_OFF: "pagamento único", MONTHLY: "mensal" };
 
 /** Transições permitidas: de → para (rejeitar tem o seu método, com motivo). */
+/** Estados que fecham a proposta (gatilho «fechado» das automações). */
+const CLOSED_STATUSES: ProposalStatus[] = ["ACCEPTED", "REJECTED"];
+
 const NEXT = {
   prepare: { from: "DRAFT", to: "READY" },
   reopen: { from: "READY", to: "DRAFT" },
@@ -74,6 +83,8 @@ export class ProposalsService {
     private readonly prisma: PrismaService,
     private readonly modules: ModulesService,
     private readonly permissions: PermissionsService,
+    private readonly automations: AutomationsService,
+    private readonly webhooks: WebhooksService,
   ) {}
 
   /**
@@ -144,6 +155,16 @@ export class ProposalsService {
     if (query.contactId) where.contactId = query.contactId;
     if (query.dealId) where.dealId = query.dealId;
     if (query.assigneeId) where.assigneeId = query.assigneeId;
+    if (query.validity) {
+      // Só as enviadas (as que esperam resposta do cliente); «hoje» no fuso da empresa.
+      const today = toDay(dayIn(new Date(), DEFAULT_TIME_ZONE));
+      where.AND = [
+        { status: "SENT" },
+        query.validity === "expired"
+          ? { validUntil: { lt: today } }
+          : { validUntil: { gte: today, lte: new Date(today.getTime() + ENDING_SOON_DAYS * 86_400_000) } },
+      ];
+    }
     const page = await readPage(LIST_KEY, query, (after, take) =>
       this.prisma.proposal.findMany({ where: after ? { AND: [where, after] } : where, orderBy: orderByKey(LIST_KEY), take, include: LIST }),
     );
@@ -220,6 +241,27 @@ export class ProposalsService {
     if (!user.active) throw new BadRequestException("Esse utilizador está desativado");
   }
 
+  /** Para os webhooks (Fase 8c): a proposta sem custos nem margens (os webhooks não têm papéis). */
+  private async eventBase(id: string) {
+    const p = await this.prisma.proposal.findUnique({ where: { id } });
+    if (!p) return null;
+    return {
+      proposalId: p.id,
+      number: proposalCode(p.number),
+      title: p.title,
+      status: p.status,
+      companyId: p.companyId,
+      contactId: p.contactId,
+      dealId: p.dealId,
+      assigneeId: p.assigneeId,
+      externalReference: p.externalReference,
+      validUntil: day(p.validUntil),
+      termMonths: p.termMonths,
+      oneOffSubtotal: Number(p.oneOffSubtotal),
+      monthlySubtotal: Number(p.monthlySubtotal),
+    };
+  }
+
   // ---- Proposta ----
 
   async create(dto: CreateProposalDto, userId: string, role?: Role) {
@@ -249,11 +291,15 @@ export class ProposalsService {
       await this.dealNote(tx, p, "criada", userId);
       return p;
     });
+    // Depois de gravar (Fase 8c): automações e webhook. Nunca falham a operação.
+    await this.automations.dispatch({ entityType: "PROPOSAL", entityId: created.id, trigger: "CREATED", actorId: userId });
+    const event = await this.eventBase(created.id);
+    if (event) this.webhooks.trigger("proposal.created", event);
     return this.findOne(created.id, role);
   }
 
   async update(id: string, dto: UpdateProposalDto, userId: string, role?: Role) {
-    await lockedTransaction(this.prisma, async (tx) => {
+    const assigneeChanged = await lockedTransaction(this.prisma, async (tx) => {
       const locked = await this.lock(tx, id);
       const existing = await tx.proposal.findUniqueOrThrow({ where: { id } });
       if (existing.status === "ACCEPTED" || existing.status === "REJECTED") {
@@ -299,7 +345,9 @@ export class ProposalsService {
         await this.dealNote(tx, { ...locked, title: updated.title, dealId }, "ligada a este negócio", userId);
         await this.note(tx, id, dealId ? "Negócio mudado" : "Sem negócio", userId);
       }
+      return updated.assigneeId !== existing.assigneeId;
     });
+    if (assigneeChanged) await this.automations.dispatch({ entityType: "PROPOSAL", entityId: id, trigger: "FIELD_CHANGED", changedFields: ["assigneeId"], actorId: userId });
     return this.findOne(id, role);
   }
 
@@ -440,6 +488,7 @@ export class ProposalsService {
 
   /** Muda o estado, com as datas que o acompanham, a nota na proposta e no negócio. */
   private async transition(id: string, step: keyof typeof NEXT, userId: string, role: Role | undefined, reason?: string) {
+    const { from, to } = NEXT[step];
     await lockedTransaction(this.prisma, async (tx) => {
       const p = await this.lock(tx, id);
       this.assertFrom(p, step);
@@ -477,6 +526,12 @@ export class ProposalsService {
       await this.note(tx, id, `Proposta ${what}${ref}`, userId);
       await this.dealNote(tx, p, `${what}${ref}`, userId);
     });
+    // Depois de gravar (Fase 8c): «campo alterado» do estado (a regra do acompanhamento olha para «enviada»), «fechado»
+    // ao aceitar ou rejeitar, e o webhook.
+    await this.automations.dispatch({ entityType: "PROPOSAL", entityId: id, trigger: "FIELD_CHANGED", changedFields: ["status"], actorId: userId });
+    if (CLOSED_STATUSES.includes(to)) await this.automations.dispatch({ entityType: "PROPOSAL", entityId: id, trigger: "CLOSED", actorId: userId });
+    const event = await this.eventBase(id);
+    if (event) this.webhooks.trigger("proposal.status_changed", { ...event, from, to, ...(reason ? { reason } : {}) });
     return this.findOne(id, role);
   }
 
