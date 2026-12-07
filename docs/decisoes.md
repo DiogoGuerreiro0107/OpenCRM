@@ -914,3 +914,9 @@ Segundo pacote da [Fase 9](plano-fase-9-extras.md).
   (Administrador, Comercial, Backoffice, Financeiro).
 - **Validação:** 653 e2e e 432 unitários; 105 de 107 mutações apanhadas por falhas reais dos testes (as 2 restantes são equivalentes: a segunda guarda contra dois fechos ao mesmo tempo, inalcançável com o trinco do contrato, e o filtro «sem equipamentos» do gatilho, que só poupa trabalho); ensaio da migração com reversão. Detalhes no plano, em
   «Execução do 9b».
+- **Correção à parte (Fase 7a), achada pelo CI deste pacote:** o programa simulado lia o contador, somava 1 e gravava;
+  duas emissões ao mesmo tempo podiam ficar com o mesmo número («FT SIM/2» duas vezes). O estado interno das extensões
+  muda-se agora de uma vez (`ModulesService.updateState`): numa transação com a linha trancada (`FOR UPDATE`, também
+  entre processos) e, no mesmo processo, em fila por módulo (para muitas mudanças não ocuparem as ligações todas).
+  `setState` usa o mesmo caminho, por isso duas chaves mudadas ao mesmo tempo também já não se apagam uma à outra.
+  Teste novo com emissões e aceites simultâneos diretamente no simulado, e o trinco sozinho (sem a fila).

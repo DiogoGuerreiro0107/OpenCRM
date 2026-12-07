@@ -59,7 +59,7 @@ describe("programa simulado", () => {
   const setup = (mode: SimulationMode) => {
     let state: SimulatedState = { counter: 0, issued: {}, accepted: [] };
     let current = mode;
-    const provider = new SimulatedBillingProvider({ read: async () => state, write: async (s) => void (state = s) }, () => current);
+    const provider = new SimulatedBillingProvider({ read: async () => state, update: async (change) => void (state = change(state) ?? state) }, () => current);
     return { provider, state: () => state, setMode: (m: SimulationMode) => (current = m) };
   };
   const doc = (key: string) => buildBillingDocument(order(), key);

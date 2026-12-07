@@ -95,7 +95,11 @@ export class BillingService {
       return new SimulatedBillingProvider(
         {
           read: async () => ((await this.modules.getState("faturacao")).simulated ?? {}) as SimulatedState,
-          write: (state) => this.modules.setState("faturacao", { simulated: state }),
+          update: (change) =>
+            this.modules.updateState("faturacao", (state) => {
+              const next = change((state.simulated ?? {}) as SimulatedState);
+              return next ? { simulated: next } : null;
+            }),
         },
         () => (this.settings.get("faturacao").simulation as SimulationMode | null) ?? "issue",
         {

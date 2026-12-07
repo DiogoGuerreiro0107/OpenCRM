@@ -3,7 +3,11 @@ import { BillingCheck, BillingDocumentRequest, BillingProvider, BillingRejectedE
 /** Onde o simulado guarda o que «emitiu» (no estado da extensão de faturação). */
 export interface SimulatedStore {
   read(): Promise<SimulatedState>;
-  write(state: SimulatedState): Promise<void>;
+  /**
+   * Lê e muda o estado de uma vez, sem que outra mudança se meta pelo meio (na base: a linha trancada). `change`
+   * devolve o estado novo, ou `null` para o deixar como está.
+   */
+  update(change: (state: SimulatedState) => SimulatedState | null): Promise<void>;
 }
 
 export interface SimulatedState {
@@ -48,13 +52,18 @@ export class SimulatedBillingProvider implements BillingProvider {
     return { ...empty(), ...(await this.store.read()) };
   }
 
+  /** Emite (ou devolve o já emitido): o contador lê-se e sobe de uma vez, para duas emissões nunca terem o mesmo número. */
   private async issue(key: string) {
-    const state = await this.state();
-    if (state.issued[key]) return state.issued[key];
-    const counter = state.counter + 1;
-    const doc = { externalId: `sim-${counter}`, number: `FT SIM/${counter}`, issuedAt: new Date().toISOString() };
-    await this.store.write({ counter, issued: { ...state.issued, [key]: doc }, accepted: state.accepted.filter((k) => k !== key) });
-    return doc;
+    let doc: SimulatedState["issued"][string] | undefined;
+    await this.store.update((stored) => {
+      const state = { ...empty(), ...stored };
+      doc = state.issued[key];
+      if (doc) return null;
+      const counter = state.counter + 1;
+      doc = { externalId: `sim-${counter}`, number: `FT SIM/${counter}`, issuedAt: new Date().toISOString() };
+      return { counter, issued: { ...state.issued, [key]: doc }, accepted: state.accepted.filter((k) => k !== key) };
+    });
+    return doc!;
   }
 
   async testConnection() {
@@ -72,7 +81,11 @@ export class SimulatedBillingProvider implements BillingProvider {
         await this.issue(doc.idempotencyKey);
         throw new Error("Sem resposta do programa de faturação (simulação)");
       case "async":
-        if (!state.accepted.includes(doc.idempotencyKey)) await this.store.write({ ...state, accepted: [...state.accepted, doc.idempotencyKey] });
+        if (!state.accepted.includes(doc.idempotencyKey))
+          await this.store.update((stored) => {
+            const now = { ...empty(), ...stored };
+            return now.accepted.includes(doc.idempotencyKey) || now.issued[doc.idempotencyKey] ? null : { ...now, accepted: [...now.accepted, doc.idempotencyKey] };
+          });
         return { status: "ACCEPTED" };
       default:
         return { status: "ISSUED", ...(await this.issue(doc.idempotencyKey)) };

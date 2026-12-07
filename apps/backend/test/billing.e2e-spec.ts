@@ -3,6 +3,7 @@ import * as request from "supertest";
 import { bearerFor, createTestApp, createUser, prismaOf, resetDatabase } from "./helpers";
 import { ModulesService } from "../src/modules/modules.service";
 import { BillingService } from "../src/billing/billing.service";
+import { BillingDocumentRequest } from "../src/billing/billing-provider";
 
 // Fase 7a (docs/plano-fase-7-faturacao.md): pedidos de fatura ao programa de faturação, com a fila de saída e o
 // programa simulado.
@@ -191,6 +192,29 @@ describe("Faturação: pedidos de fatura (e2e)", () => {
     expect(rows.map((r) => r.status)).toEqual(["ISSUED", "ISSUED", "ISSUED"]);
     expect(rows.map((r) => r.documentNumber).sort()).toEqual(["FT SIM/1", "FT SIM/2", "FT SIM/3"]);
     expect(((await app.get(ModulesService).getState("faturacao")).simulated as { counter: number }).counter).toBe(3);
+  });
+
+  it("programa simulado: emissões ao mesmo tempo nunca repetem o número nem perdem aceites (estado mudado com a linha trancada)", async () => {
+    const provider = () => billing().configuredProvider();
+    const send = (key: string) => provider().sendDocument({ idempotencyKey: key } as BillingDocumentRequest);
+    const keys = Array.from({ length: 12 }, (_, i) => `k${i}`);
+    // Cada chave duas vezes, tudo ao mesmo tempo: 12 números diferentes e a mesma chave com o mesmo número.
+    const issued = await Promise.all([...keys, ...keys].map((k) => send(k)));
+    const numbers = issued.map((r) => (r as { number: string }).number);
+    expect([...new Set(numbers)].sort((a, b) => Number(a.split("/")[1]) - Number(b.split("/")[1]))).toEqual(keys.map((_, i) => `FT SIM/${i + 1}`));
+    keys.forEach((_, i) => expect(numbers[i]).toBe(numbers[i + keys.length]));
+    // «Aceita e confirma depois»: os aceites ao mesmo tempo ficam todos guardados e depois têm números diferentes.
+    await simulation("async");
+    const later = Array.from({ length: 8 }, (_, i) => `a${i}`);
+    expect(await Promise.all(later.map((k) => send(k)))).toEqual(later.map(() => ({ status: "ACCEPTED" })));
+    const checked = await Promise.all(later.map((k) => provider().checkDocument(k)));
+    expect(new Set(checked.map((c) => (c as { number: string }).number)).size).toBe(8);
+    expect(((await app.get(ModulesService).getState("faturacao")).simulated as { counter: number }).counter).toBe(20);
+    // Sem a fila do processo (como entre processos): é o trinco da linha que impede que uma mudança se perca.
+    const modules = app.get(ModulesService);
+    const locked = (modules as unknown as { updateStateLocked(id: string, change: (s: Record<string, unknown>) => Record<string, unknown>): Promise<void> }).updateStateLocked.bind(modules);
+    await Promise.all(Array.from({ length: 6 }, () => locked("faturacao", (s) => ({ bumps: Number(s.bumps ?? 0) + 1 }))));
+    expect(await modules.getState("faturacao")).toMatchObject({ bumps: 6, simulated: { counter: 20 } });
   });
 
   it("módulo desligado: 404 e a fila não corre; testar a ligação; a tarefa agendada existe", async () => {
