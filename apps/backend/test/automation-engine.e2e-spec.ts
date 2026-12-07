@@ -194,7 +194,7 @@ describe("Motor de automações (e2e)", () => {
       const deal = catalog.entities.find((e: { id: string }) => e.id === "DEAL");
       expect(deal.triggers.map((t: { id: string }) => t.id)).toEqual(["IDLE_IN_STEP", "ALL_TASKS_CLOSED", "FIELD_CHANGED", "CREATED", "ENTERED_STEP", "CLOSED"]);
       expect(deal.actions.map((a: { id: string }) => a.id)).toEqual(["MOVE_TO_STEP", "WEBHOOK", "CREATE_WORK_ITEM", "ASSIGN"]);
-      expect(catalog.entities.map((e: { id: string }) => e.id)).toEqual(["DEAL", "WORK_ITEM", "LEAD", "PROPOSAL"]);
+      expect(catalog.entities.map((e: { id: string }) => e.id)).toEqual(["DEAL", "WORK_ITEM", "LEAD", "PROPOSAL", "CONTRACT"]);
       expect(deal.fields.map((f: { name: string }) => f.name)).toContain("value");
       expect(catalog.operatorsByKind.number).toContain("gt");
       await api().get("/automation-rules/catalog").set("Authorization", comercial).expect(403);

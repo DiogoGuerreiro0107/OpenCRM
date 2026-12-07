@@ -62,8 +62,11 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   carriers: ["carriers", "orders"],
   // Propostas internas (Fase 8a): escrevem na timeline delas e na do negócio ligado.
   proposals: ["proposals", "timeline"],
-  // Equipamentos dos clientes (Fase 9a).
-  equipment: ["equipment", "timeline"],
+  // Equipamentos dos clientes (Fase 9a); a ficha mostra os contratos e as leituras (9b).
+  equipment: ["equipment", "timeline", "contracts"],
+  // Contratos e contadores (Fase 9b): os períodos dependem das leituras e dos equipamentos do contrato.
+  contracts: ["contracts", "contract-periods", "timeline", "equipment"],
+  "meter-readings": ["meter-readings", "contracts", "contract-periods"],
   // Faturação (Fase 7a): os pedidos de fatura mudam de estado (também pela tarefa agendada) e escrevem na timeline.
   billing: ["billing", "timeline"],
   // Comparação do stock com o programa de faturação (Fase 7c): começou ou acabou uma.

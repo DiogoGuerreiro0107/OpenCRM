@@ -29,6 +29,7 @@ import { OrdersModule } from "./orders/orders.module";
 import { PurchasesModule } from "./purchases/purchases.module";
 import { ProposalsModule } from "./proposals/proposals.module";
 import { EquipmentModule } from "./equipment/equipment.module";
+import { ContractsModule } from "./contracts/contracts.module";
 import { EmailModule } from "./email/email.module";
 import { EmailTemplatesModule } from "./email-templates/email-templates.module";
 import { LeadsModule } from "./leads/leads.module";
@@ -78,6 +79,7 @@ import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
     PurchasesModule,
     ProposalsModule,
     EquipmentModule,
+    ContractsModule,
     EmailModule,
     EmailTemplatesModule,
     LeadsModule,

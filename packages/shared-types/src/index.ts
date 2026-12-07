@@ -10,7 +10,7 @@ export interface AuthUser {
 export type TimelineEventType = "NOTE" | "CALL" | "EMAIL" | "MEETING" | "FILE" | "SYSTEM";
 
 /** `ORDER`: encomendas de cliente (Fase 6a). */
-export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL" | "EQUIPMENT";
+export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT";
 
 export interface TimelineEvent {
   id: string;
@@ -358,7 +358,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT";
 
 export type CustomFieldType =
   | "TEXT"
@@ -436,7 +436,7 @@ export interface EmailTemplate {
 }
 
 /** Gatilhos e ações das automações (Fase 3a): códigos dos registos do servidor (src/automations/registry/). */
-export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED" | "VALIDITY_ENDING";
+export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED" | "VALIDITY_ENDING" | "READING_MISSING";
 
 export type AutomationActionType = "MOVE_TO_STEP" | "WEBHOOK" | "CREATE_WORK_ITEM" | "ASSIGN";
 
@@ -738,6 +738,146 @@ export interface Equipment {
   createdBy: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Periodicidade de um contrato (Fase 9b). */
+export type ContractBillingPeriod = "MONTHLY" | "QUARTERLY" | "SEMIANNUAL" | "ANNUAL";
+/** Estado de um contrato pelas datas. */
+export type ContractState = "future" | "active" | "ended";
+
+/** Equipamento coberto por um contrato (Fase 9b). */
+export interface ContractEquipmentItem {
+  id: string;
+  /** EQ-0001 */
+  code: string;
+  name: string | null;
+  brand: string | null;
+  model: string | null;
+  serialNumber: string | null;
+  active: boolean;
+}
+
+/** Contrato de impressão gerida (Fase 9b, módulo contratos). Valores sem IVA. */
+export interface Contract {
+  id: string;
+  number: number;
+  /** CT-0001 */
+  code: string;
+  companyId: string | null;
+  contactId: string | null;
+  company: { id: string; name: string } | null;
+  contact: { id: string; name: string } | null;
+  title: string;
+  assigneeId: string | null;
+  assignee: { id: string; name: string } | null;
+  /** AAAA-MM-DD */
+  startDate: string;
+  endDate: string | null;
+  state: ContractState;
+  billingPeriod: ContractBillingPeriod;
+  /** Renda por período. */
+  fee: number;
+  includedMono: number;
+  includedColor: number;
+  /** Preço por página a mais. */
+  priceMono: number;
+  priceColor: number;
+  notes: string | null;
+  equipmentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContractDetail extends Contract {
+  createdBy: { id: string; name: string } | null;
+  equipment: ContractEquipmentItem[];
+  /** Fim do último período fechado (AAAA-MM-DD). */
+  lastClosedEnd: string | null;
+}
+
+/** Em curso, por fechar, com leituras em falta, fechado, faturado. */
+export type ContractPeriodStatus = "CURRENT" | "OPEN" | "MISSING" | "CLOSED" | "INVOICED";
+/** OK = com leitura anterior; FIRST = desde a primeira do período; MISSING = sem leitura no período. */
+export type UsageState = "OK" | "FIRST" | "MISSING";
+
+export interface ReadingRef {
+  /** AAAA-MM-DD */
+  day: string;
+  mono: number;
+  color: number | null;
+}
+
+export interface ContractPeriodLine {
+  equipment: ContractEquipmentItem;
+  state: UsageState;
+  start: ReadingRef | null;
+  end: ReadingRef | null;
+  monoPages: number;
+  colorPages: number;
+}
+
+/** Um período de um contrato: fechado (fotografia) ou calculado agora pelas leituras. */
+export interface ContractPeriod {
+  index: number;
+  start: string;
+  end: string;
+  /** Só nos fechados. */
+  id: string | null;
+  status: ContractPeriodStatus;
+  closable: boolean;
+  reopenable: boolean;
+  fee: number;
+  includedMono: number;
+  includedColor: number;
+  priceMono: number;
+  priceColor: number;
+  monoPages: number;
+  colorPages: number;
+  excessMono: number;
+  excessColor: number;
+  excessAmount: number;
+  total: number;
+  closedAt: string | null;
+  closedBy: { id: string; name: string } | null;
+  invoicedAt: string | null;
+  invoicedBy: { id: string; name: string } | null;
+  documentNumber: string | null;
+  lines: ContractPeriodLine[];
+}
+
+/** Período fechado na lista «Por faturar» / «Faturados». */
+export interface BillingPeriodItem {
+  id: string;
+  status: "CLOSED" | "INVOICED";
+  start: string;
+  end: string;
+  contract: { id: string; code: string; title: string; company: { id: string; name: string } | null; contact: { id: string; name: string } | null };
+  monoPages: number;
+  colorPages: number;
+  excessMono: number;
+  excessColor: number;
+  fee: number;
+  excessAmount: number;
+  total: number;
+  closedAt: string;
+  invoicedAt: string | null;
+  invoicedBy: { id: string; name: string } | null;
+  documentNumber: string | null;
+}
+
+/** Leitura do contador de um equipamento (Fase 9b). */
+export interface MeterReading {
+  id: string;
+  equipmentId: string;
+  /** AAAA-MM-DD */
+  readingDate: string;
+  mono: number;
+  color: number | null;
+  notes: string | null;
+  /** Usada num período fechado: só as notas mudam. */
+  locked: boolean;
+  createdBy: { id: string; name: string } | null;
+  createdAt: string;
 }
 
 /** Registo de tempo num item de trabalho (Fase 4b). Sem fim = a correr. */

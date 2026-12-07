@@ -96,8 +96,8 @@ describe("validação dos valores por tipo de campo", () => {
 });
 
 describe("registo de tipos de registo com campos personalizados", () => {
-  it("tem os tipos atuais, com os MESMOS identificadores de antes (não muda nada para quem usa), mais as tarefas (2b), os produtos (5a), as encomendas (6a), as propostas (8a) e os equipamentos (9a)", () => {
-    expect([...CUSTOM_FIELD_ENTITY_TYPES].sort()).toEqual(["COMPANY", "CONTACT", "DEAL", "EQUIPMENT", "LEAD", "ORDER", "PRODUCT", "PROPOSAL", "WORK_ITEM"]);
+  it("tem os tipos atuais, com os MESMOS identificadores de antes (não muda nada para quem usa), mais as tarefas (2b), os produtos (5a), as encomendas (6a), as propostas (8a), os equipamentos (9a) e os contratos (9b)", () => {
+    expect([...CUSTOM_FIELD_ENTITY_TYPES].sort()).toEqual(["COMPANY", "CONTACT", "CONTRACT", "DEAL", "EQUIPMENT", "LEAD", "ORDER", "PRODUCT", "PROPOSAL", "WORK_ITEM"]);
   });
 
   it("cada tipo tem rótulo, módulo existente (ou núcleo), permissões e verificação de existência", () => {

@@ -92,7 +92,7 @@ describe("comparação do stock (Fase 7c)", () => {
 
 describe("stock do programa simulado (Fase 7c)", () => {
   const simulated = (mode: SimulationStockMode, crm: Array<{ sku: string; quantity: number }>) =>
-    new SimulatedBillingProvider({ read: async () => ({ counter: 0, issued: {}, accepted: [] }), write: async () => undefined }, () => "issue", { crmStock: async () => crm, mode: () => mode });
+    new SimulatedBillingProvider({ read: async () => ({ counter: 0, issued: {}, accepted: [] }), update: async () => undefined }, () => "issue", { crmStock: async () => crm, mode: () => mode });
   const crm = ["F", "B", "A", "E", "D", "C", "G"].map((sku, i) => ({ sku, quantity: i }));
 
   it("igual ao CRM: nenhuma diferença", async () => {
@@ -115,7 +115,7 @@ describe("stock do programa simulado (Fase 7c)", () => {
   });
 
   it("sem a fonte do stock, não dá stock", async () => {
-    const bare = new SimulatedBillingProvider({ read: async () => ({ counter: 0, issued: {}, accepted: [] }), write: async () => undefined }, () => "issue");
+    const bare = new SimulatedBillingProvider({ read: async () => ({ counter: 0, issued: {}, accepted: [] }), update: async () => undefined }, () => "issue");
     await expect(bare.readStock()).rejects.toThrow("O programa simulado não tem stock configurado");
   });
 });

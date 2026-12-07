@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -145,6 +145,15 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     dependsOn: [],
     defaultEnabled: true,
     permissions: ["data:equipment:write"],
+  },
+  {
+    id: "contratos",
+    label: "Contratos e contadores",
+    description:
+      "Contratos de impressão gerida: equipamentos cobertos, renda e páginas incluídas por período, preço das páginas a mais. As leituras dos contadores dão as páginas de cada período; fecha-se o período (o excedente a faturar) e marca-se como faturado. A leitura em falta é um gatilho das automações.",
+    dependsOn: ["equipamentos"],
+    defaultEnabled: true,
+    permissions: ["data:contracts:write", "data:equipment:write"],
   },
   {
     id: "compras",

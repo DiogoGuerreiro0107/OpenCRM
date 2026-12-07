@@ -3,6 +3,8 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { dayIn } from "../../common/time-zone";
 import { DEFAULT_TIME_ZONE } from "../../time-entries/time-entry-rules";
 import { AutomationEntity, AutomationEntityType } from "./automation-entities";
+import { addDays, lastStartedIndex, periodAt } from "../../contracts/contract-rules";
+import { computeUsage, specOf } from "../../contracts/contract-usage";
 
 /**
  * Gatilhos das automações (Fase 3a, docs/plano-fase-3-automacoes.md). Cada gatilho diz a que tipos de registo se aplica,
@@ -49,6 +51,9 @@ export interface AutomationTrigger {
 
 const MAX_IDLE_DAYS = 3650;
 const MAX_VALIDITY_DAYS = 90;
+const MAX_READING_DAYS = 60;
+/** Dias depois do prazo em que o gatilho «leitura em falta» ainda dispara (uma regra nova não acorda contratos antigos). */
+const READING_WINDOW_DAYS = 31;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const AUTOMATION_TRIGGERS = {
@@ -100,6 +105,48 @@ export const AUTOMATION_TRIGGERS = {
       return proposals.map((p) => ({ id: p.id, occasion: `validade:${p.validUntil!.toISOString().slice(0, 10)}` }));
     },
   },
+  /**
+   * Contratos (Fase 9b): o período que acabou mais recentemente, ainda por fechar, tem algum equipamento sem leitura,
+   * X dias depois do fim (1 = no dia seguinte). Uma vez por contrato e período; só até 31 dias depois do prazo.
+   */
+  READING_MISSING: {
+    label: "Leitura de contador em falta",
+    entities: ["CONTRACT"],
+    step: "optional",
+    scheduled: true,
+    config: (raw) => {
+      const days = raw.days;
+      if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > MAX_READING_DAYS) {
+        throw new Error(`Indica quantos dias depois do fim do período (número inteiro entre 1 e ${MAX_READING_DAYS})`);
+      }
+      return { days };
+    },
+    findDue: async (prisma, rule) => {
+      const days = rule.triggerConfig.days;
+      if (typeof days !== "number") return [];
+      const today = dayIn(new Date(), DEFAULT_TIME_ZONE);
+      // O período em causa acabou entre (hoje − prazo − janela) e (hoje − prazo).
+      const earliestEnd = new Date(`${addDays(today, -(days + READING_WINDOW_DAYS))}T00:00:00.000Z`);
+      const contracts = await prisma.contract.findMany({
+        where: { startDate: { lte: new Date(`${today}T00:00:00.000Z`) }, OR: [{ endDate: null }, { endDate: { gte: earliestEnd } }], equipment: { some: {} } },
+        select: { id: true, startDate: true, endDate: true, billingPeriod: true, equipment: { select: { equipmentId: true } } },
+      });
+      const due: DueRecord[] = [];
+      for (const contract of contracts) {
+        const spec = specOf(contract);
+        const current = lastStartedIndex(spec, today);
+        const latest = periodAt(spec, current);
+        const period = latest && latest.end < today ? latest : periodAt(spec, current - 1);
+        if (!period) continue;
+        const dueDay = addDays(period.end, days);
+        if (today < dueDay || today > addDays(dueDay, READING_WINDOW_DAYS)) continue;
+        if (await prisma.contractPeriod.count({ where: { contractId: contract.id, periodStart: new Date(`${period.start}T00:00:00.000Z`) } })) continue;
+        const usage = (await computeUsage(prisma, contract, [period], contract.equipment.map((e) => e.equipmentId))).get(period.index)!;
+        if ([...usage.values()].some((u) => u.state === "MISSING")) due.push({ id: contract.id, occasion: `leituras:${period.end}` });
+      }
+      return due;
+    },
+  },
   /** Fechou-se a última tarefa em aberto do registo (era TASK_COMPLETED). */
   ALL_TASKS_CLOSED: {
     label: "Todas as tarefas fechadas",
@@ -126,7 +173,7 @@ export const AUTOMATION_TRIGGERS = {
   /** Criado (por uma pessoa, pela API pública ou por outra automação). Fase 3b. */
   CREATED: {
     label: "Criado",
-    entities: ["DEAL", "WORK_ITEM", "LEAD", "PROPOSAL"],
+    entities: ["DEAL", "WORK_ITEM", "LEAD", "PROPOSAL", "CONTRACT"],
     step: "optional",
     scheduled: false,
     config: () => ({}),

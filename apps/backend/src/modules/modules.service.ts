@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { lockedTransaction } from "../common/locked-transaction";
 import { PrismaService } from "../prisma/prisma.service";
 import { MODULE_MANIFESTS, ModuleId, isModuleId, manifestOf } from "./module-manifest";
 import { activeDependents, missingDependencies } from "./module-rules";
@@ -23,6 +24,8 @@ const labelOf = (id: ModuleId) => manifestOf(id).label;
 @Injectable()
 export class ModulesService implements OnModuleInit {
   private enabled = new Map<ModuleId, boolean>(MODULE_MANIFESTS.map((m) => [m.id, m.defaultEnabled]));
+  /** A última mudança do estado de cada módulo neste processo (as seguintes esperam por ela; ver `updateState`). */
+  private readonly stateQueue = new Map<ModuleId, Promise<unknown>>();
   /** Opções de cada módulo (coluna `options`), também em cache. Sem linha = {} (cada módulo define as predefinições). */
   private options = new Map<ModuleId, Record<string, unknown>>();
 
@@ -120,11 +123,35 @@ export class ModulesService implements OnModuleInit {
 
   /** Junta `patch` ao estado interno, sem mexer no resto. */
   async setState(id: ModuleId, patch: Record<string, unknown>) {
-    const merged = { ...(await this.getState(id)), ...patch } as Prisma.InputJsonValue;
-    await this.prisma.moduleSetting.upsert({
-      where: { moduleId: id },
-      update: { state: merged },
-      create: { moduleId: id, enabled: this.enabled.get(id) ?? manifestOf(id).defaultEnabled, state: merged },
+    await this.updateState(id, () => patch);
+  }
+
+  /**
+   * Lê e muda o estado interno de uma vez, com a linha trancada (`FOR UPDATE`): duas mudanças ao mesmo tempo (também
+   * entre processos) ficam uma depois da outra e nenhuma se perde. `change` recebe o estado atual e devolve o que juntar
+   * (ou `null` para não mudar nada); não pode esperar por nada fora da transação. No mesmo processo as mudanças de um
+   * módulo fazem fila antes de abrirem a transação, para muitas ao mesmo tempo não ocuparem as ligações todas à espera
+   * do trinco.
+   */
+  async updateState(id: ModuleId, change: (state: Record<string, unknown>) => Record<string, unknown> | null) {
+    const previous = this.stateQueue.get(id) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(() => this.updateStateLocked(id, change));
+    this.stateQueue.set(id, run);
+    try {
+      await run;
+    } finally {
+      if (this.stateQueue.get(id) === run) this.stateQueue.delete(id);
+    }
+  }
+
+  private async updateStateLocked(id: ModuleId, change: (state: Record<string, unknown>) => Record<string, unknown> | null) {
+    const enabled = this.enabled.get(id) ?? manifestOf(id).defaultEnabled;
+    await lockedTransaction(this.prisma, async (tx) => {
+      await tx.$executeRaw`INSERT INTO "ModuleSetting" ("moduleId", "enabled", "updatedAt") VALUES (${id}, ${enabled}, now()) ON CONFLICT ("moduleId") DO NOTHING`;
+      const [row] = await tx.$queryRaw<Array<{ state: unknown }>>`SELECT "state" FROM "ModuleSetting" WHERE "moduleId" = ${id} FOR UPDATE`;
+      const current = (row?.state ?? {}) as Record<string, unknown>;
+      const patch = change(current);
+      if (patch) await tx.moduleSetting.update({ where: { moduleId: id }, data: { state: { ...current, ...patch } as Prisma.InputJsonValue } });
     });
   }
 }

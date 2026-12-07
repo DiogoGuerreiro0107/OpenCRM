@@ -318,6 +318,8 @@ describe("Equipamentos (e2e)", () => {
     await api().post("/custom-fields/values").set("Authorization", financeiro).send({ entityType: "EQUIPMENT", entityId: e.id, values: [{ customFieldId: field.id, value: "x" }] }).expect(403);
 
     const s = (await newCase({ companyId: c.id, brand: "HP" }).expect(201)).body;
+    // Os contratos (9b) dependem dos equipamentos: desligam-se primeiro.
+    await api().patch("/modules/contratos").set("Authorization", admin).send({ enabled: false }).expect(200);
     await api().patch("/modules/equipamentos").set("Authorization", admin).send({ enabled: false }).expect(200);
     await api().get("/equipment").set("Authorization", admin).expect(404);
     await api().get("/custom-fields/values").query({ entityType: "EQUIPMENT", entityId: e.id }).set("Authorization", admin).expect(404);

@@ -237,20 +237,24 @@ export class EquipmentService {
     return this.findOne(id);
   }
 
-  /** Só sem assistências (senão, retira-se). Os valores dos campos personalizados vão juntamente. */
+  /**
+   * Só sem assistências, leituras dos contadores nem contratos (senão, retira-se). Os valores dos campos personalizados
+   * vão juntamente.
+   */
   async remove(id: string) {
     try {
       await this.prisma.$transaction(async (tx) => {
-        const e = await tx.equipment.findUnique({ where: { id }, select: { _count: { select: { serviceCases: true } } } });
+        const e = await tx.equipment.findUnique({ where: { id }, select: { _count: { select: { serviceCases: true, readings: true, contracts: true } } } });
         if (!e) throw new NotFoundException("Equipamento não encontrado");
         if (e._count.serviceCases > 0) throw new ConflictException("O equipamento tem assistências: retira-o em vez de o apagar");
+        if (e._count.readings > 0 || e._count.contracts > 0) throw new ConflictException("O equipamento tem contratos ou leituras: retira-o em vez de o apagar");
         await tx.customFieldValue.deleteMany({ where: { entityType: "EQUIPMENT", entityId: id } });
         await tx.equipment.delete({ where: { id } });
       });
     } catch (err) {
-      // Uma assistência ligada entretanto (chave estrangeira RESTRICT).
+      // Uma assistência, leitura ou contrato ligado entretanto (chaves estrangeiras RESTRICT).
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") {
-        throw new ConflictException("O equipamento tem assistências: retira-o em vez de o apagar");
+        throw new ConflictException("O equipamento tem assistências, contratos ou leituras: retira-o em vez de o apagar");
       }
       throw err;
     }

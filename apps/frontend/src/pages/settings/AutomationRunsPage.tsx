@@ -13,7 +13,7 @@ const OUTCOMES: Record<AutomationRun["outcome"], { label: string; className: str
   SKIPPED: { label: "Ignorada", className: "" },
   FAILED: { label: "Falhou", className: "border-red-200 bg-red-100 text-red-800" },
 };
-const ENTITIES: Record<string, string> = { DEAL: "Negócio", WORK_ITEM: "Tarefa", LEAD: "Lead", PROPOSAL: "Proposta" };
+const ENTITIES: Record<string, string> = { DEAL: "Negócio", WORK_ITEM: "Tarefa", LEAD: "Lead", PROPOSAL: "Proposta", CONTRACT: "Contrato" };
 const TRIGGERS: Record<string, string> = {
   CREATED: "criado",
   ENTERED_STEP: "entrou no passo",
@@ -23,6 +23,7 @@ const TRIGGERS: Record<string, string> = {
   ALL_TASKS_CLOSED: "tarefas fechadas",
   TIMER_STOPPED: "cronómetro parado",
   VALIDITY_ENDING: "validade a terminar",
+  READING_MISSING: "leitura em falta",
 };
 
 /**

@@ -65,7 +65,7 @@ const EVENT_NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
 const DEFAULT_WEBHOOK_EVENT = "automation.triggered";
 const MAX_DUE = { hours: 24 * 365, days: 365, business_days: 260 } satisfies Record<DueUnit, number>;
 const PRIORITIES: WorkItemPriority[] = ["BAIXA", "NORMAL", "ALTA", "URGENTE"];
-const RESOURCE_OF: Record<AutomationEntityType, string> = { DEAL: "deals", WORK_ITEM: "tasks", LEAD: "leads", PROPOSAL: "proposals" };
+const RESOURCE_OF: Record<AutomationEntityType, string> = { DEAL: "deals", WORK_ITEM: "tasks", LEAD: "leads", PROPOSAL: "proposals", CONTRACT: "contracts" };
 
 async function activeUser(prisma: PrismaService, id: unknown) {
   if (typeof id !== "string") return null;

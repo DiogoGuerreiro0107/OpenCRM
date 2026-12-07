@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a feito a 2026-12-07). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a e 9b feitos a 2026-12-07). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -136,3 +136,151 @@ reescrever marca, modelo e série de cada vez), a garantia vem da data, e cada e
   assistência» a partir da ficha (equipamento escolhido, marca/modelo/série do equipamento, garantia «Não» pela data);
   «Criar ficha do equipamento» numa assistência do Ricoh (EQ-0004 criado e ligado); «Mudar» com o seletor (só os
   equipamentos da empresa) e as notas «desligado»/«ligado»; cartão «Equipamentos» na empresa; consola sem erros.
+
+---
+
+## Pacote 9b — Contratos e contadores (plano, 2026-12-07)
+**Objetivo:** os contratos de impressão gerida ficam no CRM: que equipamentos cobrem, o que inclui cada período (renda,
+páginas incluídas) e quanto custa cada página a mais. As leituras dos contadores registam-se no equipamento; o CRM
+calcula as páginas e o excedente de cada período, fecha-o (fotografia que já não muda) e marca-o como faturado. Uma
+leitura em falta é um gatilho das automações.
+
+### O que já existe
+- **Equipamentos** (9a): dono (empresa e/ou contacto), série, ficha e timeline.
+- **Automações** (Fase 3, 8c): gatilhos agendados com ocasião (uma vez por registo e ocasião), ações «criar tarefa»,
+  «atribuir» e «webhook», regras do sistema editáveis.
+- **Faturação** (Fase 7): pedidos de fatura **por encomenda** (um por encomenda).
+
+### Modelo
+- **`Contract`** — número **CT-0001**; cliente: **empresa e/ou contacto** (CHECK, como o equipamento); título
+  (ex.: «Impressão gerida — sede»); responsável (opcional); **início** e **fim** (opcional) em dias (CHECK fim ≥
+  início); **periodicidade** (mensal, trimestral, semestral, anual); **renda por período** (€, opcional, 0 por
+  omissão); **páginas incluídas por período** a preto e a cores; **preço por página a mais** a preto e a cores (€, até
+  5 casas decimais); notas; quem criou; texto de pesquisa (número, título). Estado calculado pela data: **por começar**,
+  **ativo**, **terminado**.
+- **`ContractEquipment`** — os equipamentos do contrato. As páginas incluídas são **do contrato todo** (somam-se as
+  páginas de todos os equipamentos), não de cada equipamento; quem quiser por equipamento faz um contrato por
+  equipamento.
+- **`MeterReading`** — leitura do contador de um equipamento: **dia**, contador **preto** e contador **cores**
+  (opcional: as monocromáticas não têm), notas, quem registou. Uma por equipamento e dia (único). Os contadores nunca
+  descem: uma leitura não pode ser menor que a anterior nem maior que a seguinte (por data).
+- **`ContractPeriod`** (só os **fechados**) — fotografia do período: início e fim, as condições do contrato nesse
+  momento (renda, incluídas, preços), páginas, excedentes, valor do excedente e total; quem fechou e quando; **faturado**
+  (quem, quando, n.º do documento). **`ContractPeriodLine`** — por equipamento: leitura inicial e final (as próprias
+  leituras, que deixam de se poder alterar ou apagar, e os valores) e as páginas.
+- Campos personalizados (`CONTRACT`) e timeline (`CONTRACT`).
+
+### Regras
+- **Períodos** contados a partir do início do contrato (início a 1 = meses do calendário): o período *k* começa no
+  início + *k* × periodicidade (dia 31 → último dia dos meses mais curtos) e acaba na véspera do seguinte; o último
+  acaba no fim do contrato (sem proporcionalidade das páginas incluídas nem da renda).
+- **Páginas de um equipamento num período:** leitura final = a última leitura **dentro** do período; leitura inicial =
+  a final do **período anterior, se estiver fechado** (as páginas nunca se perdem nem se contam duas vezes), senão a
+  última leitura antes do período; sem nenhuma antes (equipamento novo), a primeira dentro do período. Sem leitura no
+  período → **leitura em falta**. As cores só contam quando as duas leituras têm contador de cores.
+- **Contas:** excedente = páginas − incluídas (nunca negativo), a preto e a cores separadamente; valor = excedente ×
+  preço, arredondado a cêntimos (metade para cima); total = renda + valores. Sem IVA (é o programa de faturação que o
+  põe).
+- **Fechar um período:** só depois de acabar (fuso da empresa), sem leituras em falta, sempre para a frente (não se
+  fecha um período anterior ao último fechado; os mais antigos podem ficar por fechar, para contratos que já vinham de
+  trás). Fecha-se uma vez (único por contrato e início).
+- **Reabrir:** só o último fechado e só se não estiver faturado. **Faturado:** marca-se com o n.º do documento
+  (opcional); pode desmarcar-se (volta a fechado).
+- **Leituras usadas num período fechado** não se alteram nem se apagam (só as notas).
+- **Equipamento num contrato:** tem de ser do cliente do contrato e estar ativo; **não pode estar em dois contratos com
+  datas que se sobreponham** (verificado ao juntar e ao mudar as datas, com o equipamento trancado).
+- **Mudar o contrato:** o cliente só muda sem equipamentos; o início e a periodicidade não mudam depois de um período
+  fechado; o fim não fica antes do fim do último fechado. As condições (renda, incluídas, preços) contam para os
+  períodos por fechar.
+- **Apagar:** um contrato só sem períodos fechados; um equipamento com leituras ou em contratos, não (409).
+  Empresas e contactos com contratos não se apagam.
+- Timeline do contrato: criado, equipamento junto/tirado, período fechado/reaberto/faturado. Do equipamento: junto ao
+  contrato / tirado.
+
+### Automações
+- **Contratos nas automações** (com o módulo ligado): gatilhos «criado» e o agendado **«leitura em falta»** (X dias,
+  0–60, depois do fim do período): o período que acabou mais recentemente, por fechar, com algum equipamento sem
+  leitura; uma vez por contrato e período; só períodos acabados há pouco (até 31 dias depois do prazo, para uma regra
+  nova não disparar para contratos antigos). Ações «criar tarefa» (ligada ao cliente), «atribuir», «webhook».
+- **Regra do sistema «Pedir leituras em falta»** (editável, desativável): 2 dias depois do fim do período, tarefa
+  para o responsável do contrato (senão quem o criou), para o dia seguinte.
+
+### Permissões e módulo
+- **Módulo «Contratos»** (depende de «Equipamentos»; ligado por omissão).
+- **Área de escrita «Contratos»** (Administrador, Comercial, Backoffice, Financeiro): contratos, equipamentos do
+  contrato, fechar/reabrir/faturar. **As leituras** pedem a área **«Equipamentos»** (quem as tira são os técnicos).
+  Ver é para todos.
+
+### API
+- `GET /contracts` (paginada; pesquisa por número, título e cliente; filtros empresa, contacto, equipamento, estado
+  `future|active|ended`); `GET /contracts/:id`; `POST`, `PATCH`, `DELETE /contracts/:id`.
+- `POST /contracts/:id/equipment` `{ equipmentId }`; `DELETE /contracts/:id/equipment/:equipmentId`.
+- `GET /contracts/:id/periods` (paginada, mais recentes primeiro: os fechados como foram fechados, os outros
+  calculados agora); `POST /contracts/:id/periods/close` `{ start }`; `POST .../periods/:periodId/reopen`,
+  `.../invoice` `{ documentNumber? }`, `.../uninvoice`.
+- `GET /contract-periods?status=CLOSED|INVOICED` (fechados de todos os contratos, por faturar primeiro).
+- `GET /equipment/:id/readings` (paginada); `POST /equipment/:id/readings`; `PATCH`, `DELETE /meter-readings/:id`.
+
+### Interface
+- Menu **«Contratos»**: lista com pesquisa e filtros (cliente, estado); separador **«Por faturar»** (períodos fechados
+  ainda não faturados, com os valores); «Novo contrato».
+- **Ficha do contrato:** dados (editáveis), equipamentos (juntar com o seletor dos equipamentos do cliente, tirar),
+  **períodos** (paginados: páginas, excedentes, valor, estado «em curso / por fechar / leituras em falta / fechado /
+  faturado», com o detalhe por equipamento e as ações), campos personalizados, atividade.
+- **Ficha do equipamento:** cartão **«Leituras»** (registar, lista paginada, corrigir/apagar as que não estão
+  fechadas) e o contrato do equipamento.
+- **Cartão «Contratos»** nas fichas da empresa e do contacto.
+
+### Fora do 9b
+- **Pedir a fatura do período** pela fila da faturação (Fase 7): os pedidos são por encomenda; generalizá-los é um
+  pacote próprio. Por agora marca-se como faturado à mão, com o n.º do documento.
+- Leituras por email ou importadas (9f / 9k), contador substituído (reposto a zero), páginas incluídas proporcionais,
+  escalões de preço, renovação automática, páginas por equipamento.
+
+### Migração
+- Tabelas novas (`Contract`, `ContractEquipment`, `MeterReading`, `ContractPeriod`, `ContractPeriodLine`), CHECKs
+  (cliente, datas, valores não negativos), texto de pesquisa por trigger, valores `CONTRACT` na timeline. Só
+  acrescenta; ensaio numa cópia da base de desenvolvimento, com reversão.
+
+### Validação prevista
+- **Unitários:** períodos (início a 1 e a 31, trimestral, fim a meio), páginas (anterior fechado, sem anterior,
+  em falta, cores), contas (arredondamento, sem excedente).
+- **E2E:** CRUD e validações; equipamentos (de outro cliente, retirado, dois contratos sobrepostos, também ao mudar as
+  datas); leituras (descer recusado, uma por dia, fechadas presas); períodos (calculados, fechar antes do fim, com
+  falta, para trás, duas vezes ao mesmo tempo, reabrir, faturar); lista «por faturar»; gatilho «leitura em falta» uma
+  vez por período; módulo desligado; permissões (Técnico regista leituras mas não fecha).
+- **Prova por mutação**, **ensaio da migração**, **browser** (contrato com dois equipamentos, leituras, período
+  fechado e faturado, gatilho).
+
+### Execução do 9b (2026-12-07)
+**Implementado como planeado**, com estas diferenças e pormenores:
+- **API das leituras:** `GET /meter-readings?equipmentId=` (paginada, mais recentes primeiro), `POST /meter-readings`
+  `{ equipmentId, readingDate, mono, color? }`, `PATCH` e `DELETE /meter-readings/:id` (em vez de
+  `/equipment/:id/readings`): um só controlador, com o módulo «Contratos» e a área «Equipamentos». Cada leitura diz se
+  está **presa** (usada num período fechado).
+- **Ordem das leituras:** as cores comparam-se com a anterior e a seguinte **que tenham cores** (uma leitura só a
+  preto não conta para as cores). Ao corrigir, a própria leitura não conta. Todas as escritas trancam o equipamento.
+- **Gatilho «leitura em falta»:** dias **de 1 a 60** (não 0: no próprio dia do fim ainda se está a tirar as
+  leituras). A ocasião é `leituras:<fim do período>`. Contratos sem equipamentos não disparam.
+- **Contrato só do contacto:** aceita os equipamentos do contacto e os da empresa do contacto (a mesma regra do dono
+  das assistências, 9a).
+- **Contrato sem equipamentos** fecha só com a renda (períodos sem linhas).
+- **Concorrência:** fechar o mesmo período duas vezes ao mesmo tempo dá um fecho e um 409; o mesmo equipamento em dois
+  contratos sobrepostos ao mesmo tempo dá um 200 e um 409. Ordem dos trincos: contrato, depois equipamentos (por id).
+- **Timeline do contrato:** além do previsto, as mudanças de cliente, de datas, de condições («contam para os períodos
+  por fechar») e de responsável, e «desmarcado como faturado». Auditoria: apagar, fechar, reabrir, faturar, desmarcar.
+- **Lista dos períodos:** paginada pelo índice do período (cursor = índice). A página dos contratos tem, além de
+  «Por faturar», o separador **«Faturados»** (os mais recentes primeiro, com o n.º do documento).
+- **Módulos:** desligar «Equipamentos» com «Contratos» ligado dá 400 (a dependência). Com «Contratos» desligado, a API
+  dos contratos, dos períodos e das leituras e os campos personalizados deles dão 404; os equipamentos continuam.
+- **Ficha do equipamento:** o cartão «Leituras» mostra também os contratos do equipamento (com ligação).
+
+**Validação:**
+- 7 e2e novos (`contracts.e2e-spec.ts`) e 7 unitários (`contract-rules.spec.ts`); listas das áreas, dos módulos e do
+  catálogo das automações atualizadas. Bateria completa: 653 e2e e 432 unitários.
+- **Prova por mutação:** 105 de 107 mutações apanhadas por falhas reais dos testes (as 2 restantes são equivalentes: a segunda guarda contra dois fechos ao mesmo tempo, inalcançável com o trinco do contrato, e o filtro «sem equipamentos» do gatilho, que só poupa trabalho).
+- **Migração:** ensaiada numa cópia da base de desenvolvimento (aplica; CHECKs do cliente, das datas, dos valores e do
+  faturado, leitura repetida no dia, leitura usada e contrato com períodos não se apagam, texto de pesquisa por
+  trigger; sem desvio entre o schema e as migrações; reverte para um estado igual ao original — só a sequência dos
+  equipamentos avançou, pelo INSERT de teste da verificação, que o ROLLBACK não desfaz; volta a aplicar). Aplicada à
+  base de desenvolvimento depois de uma cópia de segurança.
