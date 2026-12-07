@@ -47,6 +47,11 @@ export class TaskFiltersDto {
   @IsString()
   salesOrderId?: string;
 
+  /** Tarefas de uma proposta (Fase 8c). */
+  @IsOptional()
+  @IsString()
+  proposalId?: string;
+
   @IsOptional()
   @IsDateString()
   from?: string;

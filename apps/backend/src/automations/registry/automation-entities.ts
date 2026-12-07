@@ -2,6 +2,7 @@ import { ModuleId } from "../../modules/module-manifest";
 import { PrismaService } from "../../prisma/prisma.service";
 import { WorkflowEntityType } from "../../workflows/workflow-registry";
 import { AutomationField } from "./conditions";
+import { proposalCode } from "../../proposals/proposal-math";
 
 /**
  * Tipos de registo com automações (Fase 3a; tarefas e leads na 3b; docs/plano-fase-3-automacoes.md). Um módulo novo
@@ -17,7 +18,7 @@ export interface LoadedRecord {
   /** Responsável (negócio: dono; tarefa: responsável; lead: responsável). */
   ownerId: string | null;
   /** Ligações que uma tarefa criada a partir deste registo herda. */
-  links: { companyId?: string | null; contactId?: string | null; dealId?: string | null; leadId?: string | null };
+  links: { companyId?: string | null; contactId?: string | null; dealId?: string | null; leadId?: string | null; proposalId?: string | null };
   /** Valores das variáveis dos modelos de texto. */
   variables: Record<string, string | null>;
 }
@@ -181,6 +182,53 @@ export const AUTOMATION_ENTITIES = {
       await prisma.lead.update({ where: { id }, data: { responsavelId: userId } });
     },
     labels: async (prisma, ids) => new Map((await prisma.lead.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((l) => [l.id, l.name])),
+  },
+  /**
+   * Propostas internas (módulo propostas, Fase 8c): sem fluxo (os estados são fixos). Sem custos nem margens nos campos:
+   * as condições aparecem no editor e no histórico, que não escondem custos.
+   */
+  PROPOSAL: {
+    label: "Propostas",
+    module: "propostas",
+    workflowEntity: null,
+    customFieldEntity: "PROPOSAL",
+    fields: [
+      {
+        name: "status", label: "Estado", kind: "option",
+        options: [
+          { value: "DRAFT", label: "Rascunho" }, { value: "READY", label: "Preparada" }, { value: "SENT", label: "Enviada" },
+          { value: "ACCEPTED", label: "Aceite" }, { value: "REJECTED", label: "Rejeitada" },
+        ],
+      },
+      { name: "assigneeId", label: "Responsável", kind: "user" },
+      { name: "oneOffSubtotal", label: "Valor único sem IVA", kind: "number" },
+      { name: "monthlySubtotal", label: "Valor mensal sem IVA", kind: "number" },
+      { name: "termMonths", label: "Duração do contrato (meses)", kind: "number" },
+    ],
+    // Os que ProposalsService comunica (o estado muda pelas transições; o responsável pela ficha ou por «atribuir»).
+    changeTracked: ["status", "assigneeId"],
+    ownerField: "assigneeId",
+    variables: { numero: "Número (PI-0001)", titulo: "Título da proposta", empresa: "Empresa", contacto: "Contacto", referencia: "Referência externa" },
+    load: async (prisma, id) => {
+      const p = await prisma.proposal.findUnique({ where: { id }, include: { company: { select: { name: true } }, contact: { select: { name: true } } } });
+      if (!p) return null;
+      return {
+        values: {
+          status: p.status, assigneeId: p.assigneeId, oneOffSubtotal: Number(p.oneOffSubtotal), monthlySubtotal: Number(p.monthlySubtotal), termMonths: p.termMonths,
+        },
+        workflowId: null,
+        stepId: null,
+        // Sem responsável, quem a criou (a tarefa de acompanhamento vai para alguém).
+        ownerId: p.assigneeId ?? p.createdById,
+        links: { proposalId: p.id, companyId: p.companyId, contactId: p.contactId, dealId: p.dealId },
+        variables: { numero: proposalCode(p.number), titulo: p.title, empresa: p.company?.name ?? null, contacto: p.contact?.name ?? null, referencia: p.externalReference },
+      };
+    },
+    setOwner: async (prisma, id, userId) => {
+      await prisma.proposal.update({ where: { id }, data: { assigneeId: userId } });
+    },
+    labels: async (prisma, ids) =>
+      new Map((await prisma.proposal.findMany({ where: { id: { in: ids } }, select: { id: true, number: true, title: true } })).map((p) => [p.id, `${proposalCode(p.number)} ${p.title}`])),
   },
 } satisfies Record<string, AutomationEntity>;
 

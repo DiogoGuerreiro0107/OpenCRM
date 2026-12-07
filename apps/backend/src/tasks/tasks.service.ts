@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { ModulesService } from "../modules/modules.service";
 import { AutomationsService } from "../automations/automations.service";
 import { WorkItemTypesService } from "../work-item-types/work-item-types.service";
 import { OPEN_WORK_ITEM_STATUSES, isOpenStatus } from "./work-item-status";
@@ -23,6 +24,7 @@ const TASK_INCLUDE = {
   company: { select: { id: true, name: true } },
   deal: { select: { id: true, title: true } },
   salesOrder: { select: { id: true, number: true } },
+  proposal: { select: { id: true, number: true, title: true } },
   reminders: { orderBy: { remindAt: "asc" as const } },
 };
 
@@ -57,7 +59,16 @@ export class TasksService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly automations: AutomationsService,
     private readonly types: WorkItemTypesService,
+    private readonly modules: ModulesService,
   ) {}
+
+  /** A proposta de uma tarefa (Fase 8c): tem de existir, com o módulo das propostas ligado. */
+  private async assertProposal(proposalId: string | null | undefined) {
+    // Sem proposta ou `null` (desliga ao editar): nada a verificar.
+    if (proposalId == null) return;
+    if (!this.modules.isEnabled("propostas")) throw new BadRequestException("O módulo «Propostas internas» está desligado");
+    if ((await this.prisma.proposal.count({ where: { id: proposalId } })) === 0) throw new BadRequestException("A proposta não existe");
+  }
 
   /** Filtros comuns à lista e ao quadro por passos. */
   private filtersWhere(query: TaskFiltersDto): Prisma.WorkItemWhereInput {
@@ -72,6 +83,7 @@ export class TasksService implements OnModuleInit {
     if (query.companyId) where.companyId = query.companyId;
     if (query.contactId) where.contactId = query.contactId;
     if (query.salesOrderId) where.salesOrderId = query.salesOrderId;
+    if (query.proposalId) where.proposalId = query.proposalId;
     if (query.from || query.to) {
       where.dueDate = {
         ...(query.from ? { gte: new Date(query.from) } : {}),
@@ -188,6 +200,7 @@ export class TasksService implements OnModuleInit {
     beforeEvents?: (taskId: string) => Promise<void>,
   ) {
     if (dto.typeId) await this.types.assertUsable(dto.typeId);
+    await this.assertProposal(dto.proposalId);
     const { reminders, scheduledStart, scheduledEnd, ...rest } = dto;
     const schedule = { scheduledStart: toDate(scheduledStart), scheduledEnd: toDate(scheduledEnd) };
     assertSchedule(schedule.scheduledStart, schedule.scheduledEnd);
@@ -221,6 +234,7 @@ export class TasksService implements OnModuleInit {
     if (dto.typeId && dto.typeId !== existing.typeId && (await this.prisma.serviceCase.count({ where: { workItemId: id } })) > 0) {
       throw new BadRequestException("Uma assistência não pode mudar de tipo");
     }
+    if (dto.proposalId !== existing.proposalId) await this.assertProposal(dto.proposalId);
     const { reminders, scheduledStart, scheduledEnd, ...rest } = dto;
     const schedule = { scheduledStart: toDate(scheduledStart), scheduledEnd: toDate(scheduledEnd) };
     // Valida o horário que fica (o que vem no pedido por cima do que já existe).
@@ -262,7 +276,7 @@ export class TasksService implements OnModuleInit {
     let timersStopped = false;
     if (closedAs) {
       const description = `Tarefa ${closedAs === "DONE" ? "concluída" : "cancelada"}: "${task.title}".`;
-      const events: { entityType: "CONTACT" | "COMPANY" | "DEAL" | "LEAD" | "TASK" | "ORDER"; entityId: string }[] = [
+      const events: { entityType: "CONTACT" | "COMPANY" | "DEAL" | "LEAD" | "TASK" | "ORDER" | "PROPOSAL"; entityId: string }[] = [
         { entityType: "TASK", entityId: task.id },
       ];
       if (task.contactId) events.push({ entityType: "CONTACT", entityId: task.contactId });
@@ -270,6 +284,7 @@ export class TasksService implements OnModuleInit {
       if (task.dealId) events.push({ entityType: "DEAL", entityId: task.dealId });
       if (task.leadId) events.push({ entityType: "LEAD", entityId: task.leadId });
       if (task.salesOrderId) events.push({ entityType: "ORDER", entityId: task.salesOrderId });
+      if (task.proposalId) events.push({ entityType: "PROPOSAL", entityId: task.proposalId });
 
       await this.prisma.timelineEvent.createMany({
         data: events.map((e) => ({ ...e, type: "SYSTEM", description, userId: actingUserId })),

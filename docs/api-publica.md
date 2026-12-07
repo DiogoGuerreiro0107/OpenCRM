@@ -183,8 +183,10 @@ Cabeçalhos: `X-OpenCRM-Event` (o tipo), `X-OpenCRM-Delivery` (id desta entrega)
 | `order.shipped` | expedição registada (também os envios parciais) | os de `order.created` + `partial` e `shipment` (`id`, `shipped_at`, `carrier`, `tracking_code`, `tracking_url`, `packages`, `weight_kg`, `lines` com `order_line_id`, `product_id`, `sku`, `description`, `quantity`); sem o custo |
 | `order.shipment_updated` | expedição corrigida (ex.: o código de seguimento chegou depois) | os de `order.created` + `shipment` (como em `order.shipped`) |
 | `order.invoiced` | fatura da encomenda emitida no programa de faturação (o CRM pede-a; não a emite) | `order_id`, `code`, `company_id`, `contact_id`, `total`, `provider`, `document_number`, `external_id` |
+| `proposal.created` | proposta interna criada (o CRM não emite a proposta: é a versão da equipa) | `proposal_id`, `number` («PI-0001»), `title`, `status`, `company_id`, `contact_id`, `deal_id`, `assignee_id`, `external_reference`, `valid_until`, `term_months`, `one_off_subtotal`, `monthly_subtotal` (sem IVA); **sem** custos nem margens |
+| `proposal.status_changed` | proposta preparada, reaberta, enviada, aceite ou rejeitada | os de `proposal.created` + `from`, `to` e, na rejeição, `reason` |
 | `automation.deal_moved` | uma automação moveu um negócio | `deal_id`, `rule_id`, `rule_name`, `to_stage_id`, `to_pipeline_id` |
-| `automation.triggered` (ou o nome que deres na regra) | uma automação disparou um webhook | `deal_id`, `rule_id`, `rule_name` |
+| `automation.triggered` (ou o nome que deres na regra) | uma automação disparou um webhook | `entity_type` (`DEAL`, `WORK_ITEM`, `LEAD`, `PROPOSAL`), `entity_id`, `rule_id`, `rule_name` e, nos negócios, `deal_id` |
 | `webhook.test` | botão «Enviar teste» | `message`, `subscription_name` |
 
 Uma subscrição escolhe uma lista de eventos ou **todos** (`*`), o que inclui os que vierem a existir. Se uma regra de automação usar um nome de evento próprio fora do formato `recurso.acao` (minúsculas, com ponto), só as subscrições com `*` o recebem.

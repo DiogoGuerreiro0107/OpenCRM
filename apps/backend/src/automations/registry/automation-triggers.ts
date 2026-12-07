@@ -1,5 +1,7 @@
 import { OPEN_WORK_ITEM_STATUSES } from "../../tasks/work-item-status";
 import { PrismaService } from "../../prisma/prisma.service";
+import { dayIn } from "../../common/time-zone";
+import { DEFAULT_TIME_ZONE } from "../../time-entries/time-entry-rules";
 import { AutomationEntity, AutomationEntityType } from "./automation-entities";
 
 /**
@@ -16,6 +18,14 @@ export interface AutomationEvent {
   changedFields?: string[];
   /** Quem causou o evento (uma pessoa; nos agendados e na API pública pode não haver). */
   actorId?: string | null;
+  /** Gatilhos agendados: a ocasião (a regra corre uma vez por registo e ocasião). */
+  occasion?: string;
+}
+
+/** Um registo que cumpre um gatilho agendado, com a ocasião (ex.: a entrada no passo, a data de validade). */
+export interface DueRecord {
+  id: string;
+  occasion: string;
 }
 
 export interface AutomationTrigger {
@@ -29,11 +39,17 @@ export interface AutomationTrigger {
   config: (raw: Record<string, unknown>, entity: AutomationEntity) => Record<string, unknown>;
   /** O evento interessa a esta regra? (além do tipo de registo, do gatilho e do âmbito) */
   matches?: (prisma: PrismaService, event: AutomationEvent, config: Record<string, unknown>) => Promise<boolean>;
-  /** Gatilhos agendados: ids dos registos que cumprem o gatilho agora. */
-  findDue?: (prisma: PrismaService, rule: { stepId: string | null; triggerConfig: Record<string, unknown> }) => Promise<string[]>;
+  /**
+   * Gatilhos agendados: os registos que cumprem o gatilho agora, cada um com a sua ocasião. A mesma regra não volta a
+   * correr para o mesmo registo e ocasião (Fase 8c): sem isto, uma ação que não tira o registo da situação (webhook,
+   * criar tarefa) repetia-se de hora a hora.
+   */
+  findDue?: (prisma: PrismaService, rule: { stepId: string | null; triggerConfig: Record<string, unknown> }) => Promise<DueRecord[]>;
 }
 
 const MAX_IDLE_DAYS = 3650;
+const MAX_VALIDITY_DAYS = 90;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const AUTOMATION_TRIGGERS = {
   /** Parado X dias no passo da regra (era STAGE_IDLE_TIME). */
@@ -53,8 +69,35 @@ export const AUTOMATION_TRIGGERS = {
       const days = rule.triggerConfig.days as number;
       if (!rule.stepId || !days) return [];
       const threshold = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-      const deals = await prisma.deal.findMany({ where: { stageId: rule.stepId, stageEnteredAt: { lte: threshold } }, select: { id: true } });
-      return deals.map((d) => d.id);
+      const deals = await prisma.deal.findMany({ where: { stageId: rule.stepId, stageEnteredAt: { lte: threshold } }, select: { id: true, stageEnteredAt: true } });
+      // Uma vez por entrada no passo: se sair e voltar, conta de novo.
+      return deals.map((d) => ({ id: d.id, occasion: `passo:${d.stageEnteredAt.toISOString()}` }));
+    },
+  },
+  /**
+   * Propostas enviadas cuja validade termina dentro de X dias (0 = no último dia), de hora a hora (Fase 8c). Uma vez por
+   * proposta e data de validade: mudar a validade volta a armar a regra. As que já passaram não contam (uma regra nova
+   * não dispara para propostas antigas).
+   */
+  VALIDITY_ENDING: {
+    label: "Validade a terminar",
+    entities: ["PROPOSAL"],
+    step: "optional",
+    scheduled: true,
+    config: (raw) => {
+      const days = raw.days;
+      if (typeof days !== "number" || !Number.isInteger(days) || days < 0 || days > MAX_VALIDITY_DAYS) {
+        throw new Error(`Indica com quantos dias de antecedência (número inteiro entre 0 e ${MAX_VALIDITY_DAYS})`);
+      }
+      return { days };
+    },
+    findDue: async (prisma, rule) => {
+      const days = rule.triggerConfig.days;
+      if (typeof days !== "number") return [];
+      const today = new Date(`${dayIn(new Date(), DEFAULT_TIME_ZONE)}T00:00:00.000Z`);
+      const until = new Date(today.getTime() + days * DAY_MS);
+      const proposals = await prisma.proposal.findMany({ where: { status: "SENT", validUntil: { gte: today, lte: until } }, select: { id: true, validUntil: true } });
+      return proposals.map((p) => ({ id: p.id, occasion: `validade:${p.validUntil!.toISOString().slice(0, 10)}` }));
     },
   },
   /** Fechou-se a última tarefa em aberto do registo (era TASK_COMPLETED). */
@@ -70,7 +113,7 @@ export const AUTOMATION_TRIGGERS = {
   /** Um campo do registo mudou (as condições dizem para que valores). */
   FIELD_CHANGED: {
     label: "Campo alterado",
-    entities: ["DEAL", "WORK_ITEM", "LEAD"],
+    entities: ["DEAL", "WORK_ITEM", "LEAD", "PROPOSAL"],
     step: "optional",
     scheduled: false,
     config: (raw, entity) => {
@@ -83,7 +126,7 @@ export const AUTOMATION_TRIGGERS = {
   /** Criado (por uma pessoa, pela API pública ou por outra automação). Fase 3b. */
   CREATED: {
     label: "Criado",
-    entities: ["DEAL", "WORK_ITEM", "LEAD"],
+    entities: ["DEAL", "WORK_ITEM", "LEAD", "PROPOSAL"],
     step: "optional",
     scheduled: false,
     config: () => ({}),
@@ -96,10 +139,10 @@ export const AUTOMATION_TRIGGERS = {
     scheduled: false,
     config: () => ({}),
   },
-  /** Fechado: negócio ganho ou perdido, tarefa concluída ou cancelada, lead convertida ou perdida. Fase 3b. */
+  /** Fechado: negócio ganho ou perdido, tarefa concluída ou cancelada, lead convertida ou perdida, proposta aceite ou rejeitada. */
   CLOSED: {
     label: "Fechado",
-    entities: ["DEAL", "WORK_ITEM", "LEAD"],
+    entities: ["DEAL", "WORK_ITEM", "LEAD", "PROPOSAL"],
     step: "optional",
     scheduled: false,
     config: () => ({}),

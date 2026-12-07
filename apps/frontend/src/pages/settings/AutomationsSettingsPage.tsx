@@ -31,7 +31,7 @@ export function AutomationsSettingsPage() {
         </div>
       </div>
       <p className="text-sm text-muted-foreground">
-        Regras «quando… então…» sobre negócios, tarefas e leads: mover, criar tarefas, atribuir ou enviar um webhook para o n8n.
+        Regras «quando… então…» sobre negócios, tarefas, leads e propostas: mover, criar tarefas, atribuir ou enviar um webhook para o n8n.
       </p>
 
       <div className="overflow-hidden rounded-lg border border-border bg-background">

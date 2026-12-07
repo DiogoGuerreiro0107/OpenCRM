@@ -67,6 +67,11 @@ export class CreateTaskDto {
   @IsString()
   dealId?: string;
 
+  /** Proposta que a tarefa acompanha (Fase 8c). */
+  @IsOptional()
+  @IsString()
+  proposalId?: string;
+
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })

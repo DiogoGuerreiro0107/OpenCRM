@@ -318,3 +318,116 @@ primeira vez (a partir do modelo), atualizar preços e custos em massa, ou passa
 - **Browser:** exportar como Administrador; ficheiro com erros (tabela pela ordem do ficheiro, «Importar» desligado);
   ficheiro bom (preço alterado, produto novo com campo personalizado e fornecedor pelo NIF) → pré-visualização com o
   que muda, importar, lista atualizada; como Técnico, só «Exportar» (sem a folha dos fornecedores); consola sem erros.
+
+## Pacote 8c — Acompanhamento das propostas (plano, 2026-12-03)
+**Objetivo:** uma proposta enviada não fica esquecida. Quem a enviou recebe a tarefa de a acompanhar, a validade a
+terminar avisa (por uma regra), e o n8n e as automações sabem quando uma proposta nasce e muda de estado.
+
+### O que já existe (e se reaproveita)
+- **Motor de automações** (Fase 3): regras por tipo de registo (negócios, tarefas, leads), gatilhos «criado», «campo
+  alterado», «fechado» e um agendado de hora a hora («parado há X dias»), ações «criar tarefa» (modelo com variáveis e
+  prazo em dias úteis), «atribuir» e «webhook»; regras do sistema editáveis (ex.: a tarefa de primeiro contacto da lead).
+- **Tarefas ligadas a registos:** empresa, contacto, negócio, lead e encomenda (`salesOrderId`, Fase 6c); fechar a
+  tarefa escreve na timeline de cada registo ligado. A ficha da encomenda tem o cartão «Tarefas».
+- **Webhooks de saída** (E0d) com o catálogo de eventos; a regra antiga «oportunidade na fase *proposta enviada* →
+  webhook» do `CLAUDE.md` (Fase 5) continua a existir para os negócios (`deal.proposal_sent`).
+
+### Tarefas ligadas à proposta
+- `WorkItem.proposalId` (opcional; apagar a proposta — só rascunhos — desliga as tarefas, não as apaga).
+- **Cartão «Tarefas» na ficha da proposta** (as últimas, com «ver mais» na lista de tarefas filtrada), com «Nova tarefa»
+  para quem escreve em propostas: abre a janela da tarefa já ligada à proposta e ao cliente dela.
+- A janela da tarefa mostra «Proposta: PI-0001» com ligação; a lista de tarefas filtra por proposta (`proposalId`).
+- Fechar uma tarefa ligada escreve na timeline da proposta (como nos outros registos).
+- A API das tarefas aceita `proposalId` (a proposta tem de existir e o módulo «Propostas» estar ligado).
+
+### Automações das propostas
+- **Propostas como tipo de registo** nas automações (módulo «Propostas», sem fluxo):
+  - campos das condições: estado, responsável, valor único sem IVA, valor mensal sem IVA, duração do contrato (sem
+    custos nem margens: as condições aparecem no editor e no histórico);
+  - variáveis dos modelos: `{numero}` (PI-0001), `{titulo}`, `{empresa}`, `{contacto}`, `{referencia}`;
+  - responsável: o da proposta (senão quem a criou); «atribuir» muda o responsável da proposta;
+  - a tarefa criada por uma regra fica ligada à proposta, ao cliente e ao negócio dela.
+- **Gatilhos:** «criada»; «campo alterado» (estado e responsável); «fechada» (aceite ou rejeitada); e o agendado novo
+  **«Validade a terminar»** (faltam X dias ou menos, 0–90; só propostas enviadas; uma vez por proposta e por data de
+  validade — se a validade mudar, volta a poder disparar).
+- **Regra do sistema «Acompanhar proposta enviada»** (ligada por omissão, editável e desativável, como a da lead):
+  estado passa a «enviada» → tarefa «Acompanhar proposta {numero}: {titulo}» para o responsável, prazo +2 dias úteis
+  (o seguimento que o `CLAUDE.md` pedia ao n8n, Fase 5).
+- **Uma vez por ocasião nos gatilhos agendados** (corrige também o «parado há X dias»): hoje o agendado corre a regra
+  de hora a hora para cada registo que cumpre o gatilho; com uma ação que não tira o registo dessa situação (webhook,
+  criar tarefa, atribuir), repete-se a cada hora. Cada gatilho agendado passa a dizer a **ocasião** (parado: a entrada
+  no passo; validade: a data de validade) e o histórico guarda-a; uma regra corre **uma vez por registo e ocasião**
+  (com sucesso ou com falha — uma falha não se repete de hora a hora; fica no histórico). As condições por cumprir não
+  contam: voltam a ver-se na hora seguinte.
+
+### Webhooks
+- `proposal.created` e `proposal.status_changed` (de, para, motivo da rejeição) no catálogo de eventos, com o número,
+  o título, o cliente, o negócio, a referência externa, a validade e os valores **sem IVA e sem custos** (o webhook não
+  tem papéis: os custos não saem).
+
+### Lista das propostas
+- Filtro **«Validade»**: passada / a terminar (próximos 7 dias), só nas propostas enviadas (as que esperam resposta).
+
+### Decisões assumidas (a rever)
+- **A tarefa de acompanhamento é uma regra do sistema ligada**, não código: quem não a quiser desliga-a nas
+  automações. O prazo (+2 dias úteis) e o tipo (tarefa) mudam-se na regra.
+- **A expiração não muda o estado:** uma proposta com a validade passada continua «enviada» (o cliente pode aceitar
+  depois; o comercial decide). O aviso «Validade passada» da lista e da ficha e a regra «Validade a terminar» chegam.
+- **Sem regra do sistema para a validade:** fica ao critério de cada instalação (criar a regra com a ação que quiser).
+- **Falhas dos agendados não se repetem** na mesma ocasião (evita encher o histórico de hora a hora); o administrador
+  vê a falha no histórico.
+
+### Migração
+- `WorkItem.proposalId` (FK `SET NULL`, índice) e `AutomationRun.occasion` (texto opcional, índice
+  `ruleId, entityId, occasion`). Só acrescenta; ensaio numa cópia da base de desenvolvimento, com reversão.
+
+### Fora do 8c
+- Lembretes por email da validade; mudar o estado da proposta por automação; ligar a proposta aceite à encomenda.
+
+### Validação prevista
+- **Unitários:** registo das automações (o tipo de registo novo passa as verificações estruturais), variáveis.
+- **E2E:**
+  - tarefa ligada à proposta (API, filtro, timeline ao fechar, desligada ao apagar o rascunho, proposta inexistente
+    ou módulo desligado);
+  - regra do sistema: enviar cria a tarefa de acompanhamento (responsável, prazo, ligações); desligada não cria;
+  - gatilhos criada / campo alterado / fechada nas propostas; ação atribuir; condições;
+  - «Validade a terminar»: dispara uma vez; não volta na hora seguinte; volta com outra validade; só enviadas;
+  - «parado há X dias» com webhook: uma vez por entrada no passo;
+  - webhooks `proposal.created` / `proposal.status_changed` sem custos;
+  - filtro da validade na lista.
+- **Prova por mutação** nas regras; **ensaio da migração**; **browser:** enviar uma proposta → tarefa no cartão e na
+  lista de tarefas; nova tarefa a partir da proposta; regra «Validade a terminar» no editor; filtro da lista.
+
+### Execução do 8c (2026-12-03)
+**Implementado como planeado**, com estas diferenças e pormenores:
+- **Cartão «Tarefas» da proposta:** paginado no próprio cartão («Carregar mais», 10 de cada vez) em vez de remeter
+  para a lista de tarefas (que não tem filtro por proposta na interface; a API tem `proposalId`). «Nova tarefa»
+  aparece a quem pode criar tarefas (área «Trabalho diário»), não pela área das propostas: é essa que decide quem
+  cria tarefas em todo o lado. A tarefa nova vem ligada à proposta e com a empresa e o contacto dela.
+- **Ligar e desligar ao editar:** a API aceita `proposalId` também ao editar (`null` desliga). A proposta só se
+  verifica quando muda (mexer noutra coisa de uma tarefa ligada não falha com o módulo desligado).
+- **Responsável da tarefa de acompanhamento:** o da proposta, senão quem a criou — nunca quem a enviou (se o
+  Administrador enviar a proposta de um comercial, a tarefa é do comercial).
+- **Histórico das automações:** mostra «PI-0001 título» nas propostas; o tipo «Proposta» e o gatilho «validade a
+  terminar» aparecem nos filtros e nas linhas.
+- **«Validade a terminar»:** «hoje» no fuso da empresa (Lisboa); 0 dias = só no último dia. Uma regra com uma
+  condição por cumprir volta a ver a proposta na hora seguinte (não fica marcada).
+- **Frase das regras:** «Quando uma proposta…» e «tem a validade a terminar (3 dias ou menos)» na lista das
+  automações (sem isto aparecia «um PROPOSAL»).
+- **Correção do «parado há X dias»:** com uma ação que não muda o passo (criar tarefa, webhook, atribuir), a regra
+  corria de hora a hora para o mesmo registo; agora corre uma vez por entrada no passo.
+
+**Validação:**
+- 14 e2e novos (`proposal-follow-up.e2e-spec.ts`); dois testes do catálogo das automações atualizados (o tipo
+  «Proposta»). Bateria completa: 638 e2e e 419 unitários (os testes estruturais do registo das
+  automações percorrem todos os tipos de registo e gatilhos, por isso cobrem a proposta sem testes novos).
+- **Prova por mutação:** 45 mutações, todas apanhadas (antes de as correr, o teste «sem responsável» passou a enviar a proposta com outra pessoa: com a mesma, tirar o recurso a quem a criou passava despercebido).
+- **Migração:** ensaiada numa cópia da base de desenvolvimento (aplica; sem desvio entre o schema e as migrações;
+  reverte para um estado igual ao original; volta a aplicar). Aplicada à base de desenvolvimento depois de uma cópia
+  de segurança.
+- **Browser** (base de testes): filtro «Validade» da lista (passada / a terminar); enviar um rascunho → tarefa
+  «Acompanhar proposta PI-0004…» no cartão (prazo +2 dias úteis, com o cliente e «Proposta: PI-0004» na janela) e na
+  lista de tarefas; «Nova tarefa» já ligada; como Administrador, regra «Validade a terminar» criada no editor, tarefa
+  agendada corrida duas vezes (1 registo, depois 0) e o histórico com «Proposta · PI-0002…»; consola sem erros novos.
+- **Nota:** o detalhe «Condição não cumprida» do histórico mostra o valor em bruto das listas («igual a SENT»), como
+  já acontecia nos outros tipos de registo; fica para quando se rever o histórico.

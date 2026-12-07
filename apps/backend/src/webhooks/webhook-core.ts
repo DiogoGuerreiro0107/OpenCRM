@@ -18,6 +18,8 @@ export const EVENT_CATALOG = {
   "order.shipped": "Expedição registada (envio total ou parcial), com a transportadora e o código de seguimento",
   "order.shipment_updated": "Expedição corrigida (por exemplo, o código de seguimento chegou depois)",
   "order.invoiced": "Fatura da encomenda emitida no programa de faturação (número e id externo)",
+  "proposal.created": "Proposta interna criada (sem custos nem margens)",
+  "proposal.status_changed": "Proposta interna mudou de estado (preparada, reaberta, enviada, aceite, rejeitada com o motivo)",
   "automation.deal_moved": "Uma automação moveu um negócio",
   "automation.triggered": "Uma automação disparou um webhook (nome por omissão)",
   "webhook.test": "Evento de teste enviado a partir da página de webhooks",
