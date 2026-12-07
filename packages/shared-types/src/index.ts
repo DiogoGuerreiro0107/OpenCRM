@@ -10,7 +10,7 @@ export interface AuthUser {
 export type TimelineEventType = "NOTE" | "CALL" | "EMAIL" | "MEETING" | "FILE" | "SYSTEM";
 
 /** `ORDER`: encomendas de cliente (Fase 6a). */
-export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL";
+export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL" | "EQUIPMENT";
 
 export interface TimelineEvent {
   id: string;
@@ -358,7 +358,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT";
 
 export type CustomFieldType =
   | "TEXT"
@@ -668,6 +668,9 @@ export interface ServiceCase {
   reportedProblem: string;
   diagnosis: string | null;
   resolution: string | null;
+  /** Equipamento do cliente (Fase 9a), com a garantia de hoje. */
+  equipmentId: string | null;
+  equipment: ServiceCaseEquipment | null;
   createdAt: string;
   updatedAt: string;
   workItem: {
@@ -685,6 +688,56 @@ export interface ServiceCase {
     company: { id: string; name: string } | null;
     contact: { id: string; name: string } | null;
   };
+}
+
+/** Garantia de um equipamento pela data de hoje (Fase 9a): em garantia, fora de garantia, sem data. */
+export type WarrantyState = "valid" | "expired" | "none";
+
+/** O equipamento ligado a uma assistência (Fase 9a). */
+export interface ServiceCaseEquipment {
+  id: string;
+  number: number;
+  /** EQ-0001 */
+  code: string;
+  name: string | null;
+  brand: string | null;
+  model: string | null;
+  serialNumber: string | null;
+  /** AAAA-MM-DD */
+  warrantyUntil: string | null;
+  warranty: WarrantyState;
+  active: boolean;
+}
+
+/** Equipamento de um cliente (Fase 9a, módulo equipamentos): ficha própria com as assistências ligadas. */
+export interface Equipment {
+  id: string;
+  number: number;
+  /** EQ-0001 */
+  code: string;
+  companyId: string | null;
+  contactId: string | null;
+  productId: string | null;
+  company: { id: string; name: string } | null;
+  contact: { id: string; name: string; companyId: string | null } | null;
+  product: { id: string; sku: string; name: string } | null;
+  name: string | null;
+  brand: string | null;
+  model: string | null;
+  serialNumber: string | null;
+  location: string | null;
+  /** AAAA-MM-DD */
+  purchaseDate: string | null;
+  /** Último dia da garantia (AAAA-MM-DD). */
+  warrantyUntil: string | null;
+  warranty: WarrantyState;
+  notes: string | null;
+  /** `false` = retirado (fora dos seletores; guarda o histórico). */
+  active: boolean;
+  serviceCaseCount: number;
+  createdBy: { id: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** Registo de tempo num item de trabalho (Fase 4b). Sem fim = a correr. */

@@ -49,6 +49,14 @@ export class ServiceCasesController {
     return this.serviceCases.update(id, dto, user.userId);
   }
 
+  /** «Criar ficha do equipamento» (Fase 9a): cria a ficha a partir da assistência e liga-a. Área «Equipamentos». */
+  @Post(":id/equipment")
+  @HttpCode(HttpStatus.OK)
+  @WriteArea("equipment")
+  createEquipment(@Param("id") id: string, @CurrentUser() user: { userId: string }) {
+    return this.serviceCases.createEquipment(id, user.userId);
+  }
+
   /** Peças usadas (Fase 4c). */
   @Get(":id/parts")
   listParts(@Param("id") id: string) {

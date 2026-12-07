@@ -62,7 +62,7 @@ describe("Módulos opcionais (e2e)", () => {
 
     it("por omissão todos os módulos estão ativos", async () => {
       const res = await api().get("/modules").set(as(admin)).expect(200);
-      expect(res.body.enabled.sort()).toEqual(["assistencias", "automations", "compras", "deals", "email", "encomendas", "leads", "produtos", "propostas", "stock", "zadarma"]);
+      expect(res.body.enabled.sort()).toEqual(["assistencias", "automations", "compras", "deals", "email", "encomendas", "equipamentos", "leads", "produtos", "propostas", "stock", "zadarma"]);
     });
 
     it("qualquer utilizador autenticado vê o que está ativo, mas só o Administrador vê o detalhe e altera", async () => {

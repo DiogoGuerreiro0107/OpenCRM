@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Carrier, CompanySummary, ContactSummary, Product, UserSummary } from "@opencrm/shared-types";
+import type { Carrier, CompanySummary, ContactSummary, Equipment, Product, UserSummary } from "@opencrm/shared-types";
 import { listCarriers } from "@/lib/orders-api";
 import { getCompany, listCompanies } from "@/lib/companies-api";
 import { getContact, listContacts } from "@/lib/contacts-api";
+import { equipmentLabel, getEquipment, listEquipment } from "@/lib/equipment-api";
 import { getProduct, listProducts } from "@/lib/products-api";
 import { formatQty } from "@/lib/stock-api";
 import { listUsers } from "@/lib/tasks-api";
@@ -85,6 +86,28 @@ export function ProductPicker({ emptyLabel = "Nenhum", showStock, ...props }: Pi
       getId={(p) => p.id}
       getLabel={(p) => p.name}
       getDetail={(p) => [p.sku, showStock && p.tracksStock ? `stock ${formatQty(p.stockOnHand)}` : null].filter(Boolean).join(" · ")}
+      pageSize={PAGE}
+    />
+  );
+}
+
+/**
+ * Equipamentos ativos dos clientes (Fase 9a), pesquisa no servidor (número, nome, marca, modelo, série). Com empresa, só
+ * os dela; só com contacto, os desse contacto; sem cliente, todos.
+ */
+export function EquipmentPicker({ emptyLabel = "Sem equipamento", companyId, contactId, ...props }: PickerBase<Equipment> & { companyId?: string | null; contactId?: string | null }) {
+  const owner = companyId ? { companyId } : contactId ? { contactId } : {};
+  return (
+    <RecordPicker<Equipment>
+      {...props}
+      emptyLabel={emptyLabel}
+      placeholder="Número, nome, marca, modelo ou série..."
+      queryKey={["equipment", "picker", companyId ?? null, contactId ?? null]}
+      search={(search) => listEquipment({ search: search || undefined, ...owner, active: "true", limit: PAGE }).then((page) => page.items)}
+      resolve={getEquipment}
+      getId={(e) => e.id}
+      getLabel={(e) => `${e.code} · ${equipmentLabel(e)}`}
+      getDetail={(e) => [e.serialNumber ? `série ${e.serialNumber}` : null, companyId || contactId ? null : e.company?.name ?? e.contact?.name].filter(Boolean).join(" · ") || null}
       pageSize={PAGE}
     />
   );

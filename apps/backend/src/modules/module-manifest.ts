@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -136,6 +136,15 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     dependsOn: [],
     defaultEnabled: true,
     permissions: ["data:proposals:write", "webhooks:emit"],
+  },
+  {
+    id: "equipamentos",
+    label: "Equipamentos",
+    description:
+      "Ficha dos equipamentos dos clientes (marca, modelo, n.º de série, compra e garantia) com o histórico das assistências. Com «Assistências» também ligado, cada assistência liga-se ao equipamento e a garantia vem da data.",
+    dependsOn: [],
+    defaultEnabled: true,
+    permissions: ["data:equipment:write"],
   },
   {
     id: "compras",

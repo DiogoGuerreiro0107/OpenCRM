@@ -19,7 +19,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   "time-entries": ["time-entries", "timeline", "automation-runs", "tasks"],
   // Assistências (Fase 4a): cada uma é uma tarefa; a ficha só recarrega o formulário quando muda de assistência.
   // As peças do catálogo gastam stock (Fase 5c).
-  "service-cases": ["service-cases", "tasks", "agenda", "dashboard-summary", "automation-runs", "timeline", "products", "stock", "orders", "purchase-suggestions"],
+  // Ligar a um equipamento (Fase 9a) muda a ficha dele.
+  "service-cases": ["service-cases", "tasks", "agenda", "dashboard-summary", "automation-runs", "timeline", "products", "stock", "orders", "purchase-suggestions", "equipment"],
   // Um administrador mudou os tipos de tarefa: formulários, filtros e listas atualizam-se.
   "work-item-types": ["work-item-types", "tasks", "custom-fields", "agenda", "automation-rules"],
   // Passos de um fluxo (tipos de tarefa ou funis) mudaram: tipos, tarefas, quadros e funis atualizam-se.
@@ -61,6 +62,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   carriers: ["carriers", "orders"],
   // Propostas internas (Fase 8a): escrevem na timeline delas e na do negócio ligado.
   proposals: ["proposals", "timeline"],
+  // Equipamentos dos clientes (Fase 9a).
+  equipment: ["equipment", "timeline"],
   // Faturação (Fase 7a): os pedidos de fatura mudam de estado (também pela tarefa agendada) e escrevem na timeline.
   billing: ["billing", "timeline"],
   // Comparação do stock com o programa de faturação (Fase 7c): começou ou acabou uma.

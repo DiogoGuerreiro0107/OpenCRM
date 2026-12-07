@@ -55,6 +55,7 @@ model User {
   stockReconciliations  StockReconciliation[] @relation("StockReconciliationRequestedBy")
   proposalsAssigned     Proposal[]            @relation("ProposalAssignee")
   proposalsCreated      Proposal[]            @relation("ProposalCreatedBy")
+  equipmentCreated      Equipment[]           @relation("EquipmentCreatedBy")
 }
 
 enum TimelineEventType {
@@ -78,6 +79,8 @@ enum TimelineEntityType {
   PURCHASE_ORDER
   /// Propostas internas (Fase 8a).
   PROPOSAL
+  /// Equipamentos dos clientes (Fase 9a).
+  EQUIPMENT
 }
 
 model TimelineEvent {
@@ -155,6 +158,8 @@ model Company {
   purchaseOrders PurchaseOrder[]
   /// Propostas internas (Fase 8a).
   proposals      Proposal[]
+  /// Equipamentos do cliente (Fase 9a).
+  equipment      Equipment[]
 
   @@index([ownerId])
   @@index([name, id])
@@ -190,6 +195,8 @@ model Contact {
   salesOrders SalesOrder[]
   /// Propostas internas (Fase 8a).
   proposals   Proposal[]
+  /// Equipamentos do cliente (Fase 9a).
+  equipment   Equipment[]
 
   @@index([companyId])
   @@index([ownerId])
@@ -867,11 +874,15 @@ model ServiceCase {
   reportedProblem String
   diagnosis       String?
   resolution      String?
+  /// Equipamento do cliente (Fase 9a); a marca, o modelo e a série acima são o registo do que entrou.
+  equipmentId     String?
+  equipment       Equipment?      @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
   parts           ServicePart[]
 
   @@index([serialNumber])
+  @@index([equipmentId])
 }
 
 /// Peça usada numa assistência (Fase 4c). Texto até existirem produtos (Fase 5); quantidade > 0 (CHECK na migração).
@@ -970,6 +981,8 @@ model Product {
   purchaseOrderLines       PurchaseOrderLine[]
   stockReconciliationLines StockReconciliationLine[]
   proposalLines            ProposalLine[]
+  /// Equipamentos de clientes deste produto (Fase 9a).
+  equipment                Equipment[]
 
   @@index([categoryId])
   @@index([belowMin])
@@ -1509,4 +1522,45 @@ model ProposalLine {
 
   @@index([proposalId, position])
   @@index([productId])
+}
+
+/// Equipamento de um cliente (Fase 9a, docs/plano-fase-9-extras.md): impressora, computador, POS... com o histórico das
+/// assistências. Cliente: empresa e/ou contacto (CHECK). O n.º de série é único quando preenchido, sem distinguir
+/// maiúsculas nem espaços nas pontas (`serialKey`, mantida por trigger com o texto de pesquisa).
+model Equipment {
+  id            String        @id @default(uuid())
+  /// Número legível (EQ-0001), sequencial.
+  number        Int           @unique @default(autoincrement())
+  companyId     String?
+  company       Company?      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  contactId     String?
+  contact       Contact?      @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  productId     String?
+  product       Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  /// Nome dado pelo cliente ou pela equipa (ex.: «Multifunções da receção»).
+  name          String?
+  brand         String?
+  model         String?
+  serialNumber  String?
+  /// Série normalizada (lower(btrim)), para a unicidade. Trigger.
+  serialKey     String?       @unique
+  location      String?
+  purchaseDate  DateTime?     @db.Date
+  warrantyUntil DateTime?     @db.Date
+  notes         String?
+  /// Retirado = false: sai dos seletores, guarda o histórico.
+  active        Boolean       @default(true)
+  createdById   String?
+  createdBy     User?         @relation("EquipmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  searchText    String        @default("")
+  serviceCases  ServiceCase[]
+
+  @@index([createdAt, id])
+  @@index([companyId])
+  @@index([contactId])
+  @@index([productId])
+  @@index([warrantyUntil])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
 }

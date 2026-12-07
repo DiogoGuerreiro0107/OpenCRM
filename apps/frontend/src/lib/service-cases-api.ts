@@ -11,6 +11,8 @@ export interface ServiceCaseFilters {
   assigneeId?: string;
   companyId?: string;
   contactId?: string;
+  /** Assistências de um equipamento (Fase 9a). */
+  equipmentId?: string;
 }
 
 export async function listServiceCases(filters: ServiceCaseFilters & PageParams) {
@@ -30,6 +32,8 @@ export interface NewServiceCase {
   model?: string;
   serialNumber?: string;
   underWarranty?: ServiceWarranty;
+  /** Equipamento (Fase 9a): a marca, o modelo e a série vêm dele; a garantia da data, se não se indicar. */
+  equipmentId?: string;
   companyId?: string;
   contactId?: string;
   assigneeId?: string;
@@ -42,10 +46,16 @@ export async function createServiceCase(input: NewServiceCase) {
   return data;
 }
 
-export type ServiceCaseChanges = Partial<Pick<ServiceCase, "brand" | "model" | "serialNumber" | "underWarranty" | "reportedProblem" | "diagnosis" | "resolution">>;
+export type ServiceCaseChanges = Partial<Pick<ServiceCase, "brand" | "model" | "serialNumber" | "underWarranty" | "reportedProblem" | "diagnosis" | "resolution" | "equipmentId">>;
 
 export async function updateServiceCase(id: string, changes: ServiceCaseChanges) {
   const { data } = await api.patch<ServiceCase>(`/service-cases/${id}`, changes);
+  return data;
+}
+
+/** «Criar ficha do equipamento» (Fase 9a): com a marca, o modelo, a série e o cliente da assistência; liga-a. */
+export async function createEquipmentFromServiceCase(id: string) {
+  const { data } = await api.post<ServiceCase>(`/service-cases/${id}/equipment`);
   return data;
 }
 

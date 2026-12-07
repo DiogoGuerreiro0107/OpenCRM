@@ -176,6 +176,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Propostas internas (o CRM não emite a proposta): linhas do catálogo ou livres, de pagamento único ou mensais, com custo, margem e total do contrato (só a quem pode ver custos); estados rascunho → preparada → enviada → aceite/rejeitada; referência do documento emitido noutro programa; cartão na empresa, no contacto e no negócio (Fase 8a)
   - [x] Catálogo em Excel: exportar tudo (produtos, campos personalizados, fornecedores com custos só a quem os vê) e importar pela referência, com pré-visualização dos erros (folha, linha e coluna) e tudo ou nada; nunca apaga nem cria empresas (Fase 8b)
   - [x] Acompanhamento das propostas: tarefa de acompanhamento ao enviar (regra do sistema, +2 dias úteis), tarefas ligadas à proposta, propostas nas automações (incluindo «validade a terminar»), webhooks da proposta e filtro da validade na lista (Fase 8c)
+  - [x] Equipamentos dos clientes: ficha com marca, modelo, série única, compra e garantia (calculada pela data); assistências ligadas ao equipamento (copiam os dados e a garantia), «Criar ficha do equipamento» a partir de uma assistência; retirar em vez de apagar; cartão na empresa e no contacto (Fase 9a)
 
 ### Por fazer (backlog)
 

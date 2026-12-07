@@ -869,3 +869,22 @@ Terceiro pacote da [Fase 8](plano-fase-8-propostas.md): a proposta enviada não 
 - **Lista das propostas:** filtro «Validade» (enviadas com a validade passada, ou a terminar nos próximos 7 dias).
 - **A validade passada não muda o estado** (continua «enviada»); não há regra do sistema para a validade.
 - **Validação:** 638 e2e e 419 unitários; 45 mutações, todas apanhadas (antes de as correr, o teste «sem responsável» passou a enviar a proposta com outra pessoa: com a mesma, tirar o recurso a quem a criou passava despercebido). Detalhes no plano, em «Execução do 8c».
+
+## Fase 9a: equipamentos e garantias (2026-12-07)
+Primeiro pacote da [Fase 9](plano-fase-9-extras.md) (extras; o utilizador escolheu todos).
+- **Ficha do equipamento do cliente** (`Equipment`, número EQ-0001): dono = empresa e/ou contacto (CHECK), produto do
+  catálogo opcional, marca, modelo, **série única** sem distinguir maiúsculas nem espaços (índice único sobre a série
+  normalizada, mantida por trigger), compra e **garantia até** (dias), local, notas, campos personalizados e timeline.
+- **Garantia calculada pela data** no fuso da empresa: em garantia (até ao último dia, inclusive), fora, ou sem data.
+- **Assistências ligadas ao equipamento** (`ServiceCase.equipmentId`, `RESTRICT`): ligar copia a marca, o modelo e a
+  série (o registo do que entrou fica na assistência) e calcula a garantia se o pedido não a disser e houver data;
+  sem cliente, a assistência fica com o do equipamento; com cliente, tem de ser o dono; retirado não se liga.
+  «Criar ficha do equipamento» a partir de uma assistência (reaproveita a do mesmo cliente com a mesma série).
+- **Retirar em vez de apagar:** só se apaga sem assistências; empresas, contactos e produtos com equipamentos não se
+  apagam (409).
+- **Módulo «Equipamentos»** (ligado por omissão, sem dependências) e **área «Equipamentos»** (Administrador,
+  Comercial, Técnico, Backoffice); ver é para todos.
+- **Fora (próximos pacotes):** contratos e contadores (9b), SLA e avisos de garantia a terminar (9c), mapa, stock de
+  equipamentos.
+- **Validação:** 646 e2e e 425 unitários; 68 mutações, todas apanhadas por testes que falham (seis só falhavam por não compilarem e foram reescritas para compilar; a corrida da série precisou de um teste que a simula, porque os pedidos simultâneos não a provocavam); ensaio da migração com reversão. Detalhes no plano, em
+  «Execução do 9a».

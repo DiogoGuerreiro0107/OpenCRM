@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from "@nestjs/common";
 import { SERVICE_CASE_TYPE } from "../work-item-types/system-types";
 import { Prisma, WorkflowStepCategory } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
@@ -8,6 +8,11 @@ import { WorkItemTypesService } from "../work-item-types/work-item-types.service
 import { AutomationsService } from "../automations/automations.service";
 import { OPEN_WORK_ITEM_STATUSES } from "../tasks/work-item-status";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
+import { monotonicNow } from "../common/monotonic-clock";
+import { dayIn } from "../common/time-zone";
+import { DEFAULT_TIME_ZONE } from "../time-entries/time-entry-rules";
+import { EquipmentService } from "../equipment/equipment.service";
+import { equipmentCode, warrantyState } from "../equipment/equipment-rules";
 import { CreateServiceCaseDto, QueryServiceCasesDto, UpdateServiceCaseDto } from "./dto/service-case.dto";
 
 /** Tipo de tarefa das assistências (tipo do sistema desde a Fase 2a). */
@@ -36,6 +41,7 @@ const INCLUDE = {
       contact: { select: { id: true, name: true } },
     },
   },
+  equipment: { select: { id: true, number: true, name: true, brand: true, model: true, serialNumber: true, warrantyUntil: true, active: true } },
 } as const;
 
 /** Mais recentes primeiro. */
@@ -65,6 +71,7 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     private readonly tasks: TasksService,
     private readonly types: WorkItemTypesService,
     private readonly automations: AutomationsService,
+    private readonly equipment: EquipmentService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -81,8 +88,32 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     });
   }
 
-  private view<T extends { number: number }>(serviceCase: T) {
-    return { ...serviceCase, code: serviceCode(serviceCase.number) };
+  private view<T extends { number: number; equipment: { number: number; warrantyUntil: Date | null } | null }>(serviceCase: T) {
+    const { equipment } = serviceCase;
+    return {
+      ...serviceCase,
+      code: serviceCode(serviceCase.number),
+      // O equipamento ligado (Fase 9a), com a garantia de hoje.
+      equipment: equipment
+        ? {
+            ...equipment,
+            code: equipmentCode(equipment.number),
+            warrantyUntil: equipment.warrantyUntil?.toISOString().slice(0, 10) ?? null,
+            warranty: warrantyState(equipment.warrantyUntil, dayIn(new Date(), DEFAULT_TIME_ZONE)),
+          }
+        : null,
+    };
+  }
+
+  /** Notas da ligação (Fase 9a): na timeline do equipamento e na da assistência. */
+  private async linkNotes(caseId: string, caseNumber: number, eq: { id: string; number: number }, linked: boolean, actorId: string) {
+    const what = linked ? "ligada" : "desligada";
+    await this.prisma.timelineEvent.createMany({
+      data: [
+        { entityType: "EQUIPMENT", entityId: eq.id, type: "SYSTEM", description: `Assistência ${serviceCode(caseNumber)} ${what}`, userId: actorId, createdAt: monotonicNow() },
+        { entityType: "TASK", entityId: caseId, type: "SYSTEM", description: `Equipamento ${equipmentCode(eq.number)} ${linked ? "ligado" : "desligado"}`, userId: actorId, createdAt: monotonicNow() },
+      ],
+    });
   }
 
   async findOne(id: string) {
@@ -100,6 +131,7 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     if (query.companyId) workItem.companyId = query.companyId;
     if (query.contactId) workItem.contactId = query.contactId;
     const where: Prisma.ServiceCaseWhereInput = { workItem };
+    if (query.equipmentId) where.equipmentId = query.equipmentId;
 
     const term = query.search?.trim();
     if (term) {
@@ -122,34 +154,50 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     return { ...page, items: page.items.map((c) => this.view(c)) };
   }
 
-  /** Cria a tarefa (tipo «Assistência») e os dados próprios; as automações do «criado» já os veem. */
+  /**
+   * Cria a tarefa (tipo «Assistência») e os dados próprios; as automações do «criado» já os veem. Com equipamento (Fase
+   * 9a), a marca, o modelo e a série vêm dele, a garantia da data (se o pedido não a disser) e, sem cliente no pedido,
+   * o cliente também.
+   */
   async create(dto: CreateServiceCaseDto, actorId: string) {
     await this.ensureSteps();
     const problem = dto.reportedProblem.trim();
     const title = dto.title?.trim() || (problem.length > 80 ? `${problem.slice(0, 77)}...` : problem);
+    const link = dto.equipmentId ? await this.equipment.linkForServiceCase(dto.equipmentId, { companyId: dto.companyId || null, contactId: dto.contactId || null }) : null;
+    const companyId = link ? link.companyId ?? undefined : dto.companyId;
+    const contactId = link ? link.contactId ?? undefined : dto.contactId;
     const task = await this.tasks.create(
-      { title, typeId: SERVICE_TYPE, companyId: dto.companyId, contactId: dto.contactId, assigneeId: dto.assigneeId, dueDate: dto.dueDate, priority: dto.priority },
+      { title, typeId: SERVICE_TYPE, companyId, contactId, assigneeId: dto.assigneeId, dueDate: dto.dueDate, priority: dto.priority },
       actorId,
       undefined,
       async (workItemId) => {
-        await this.prisma.serviceCase.create({
+        const created = await this.prisma.serviceCase.create({
           data: {
             workItemId,
             reportedProblem: problem,
-            brand: dto.brand?.trim() || null,
-            model: dto.model?.trim() || null,
-            serialNumber: dto.serialNumber?.trim() || null,
-            underWarranty: dto.underWarranty,
+            brand: link?.equipment.brand ?? (dto.brand?.trim() || null),
+            model: link?.equipment.model ?? (dto.model?.trim() || null),
+            serialNumber: link?.equipment.serialNumber ?? (dto.serialNumber?.trim() || null),
+            underWarranty: dto.underWarranty ?? link?.underWarranty ?? undefined,
+            equipmentId: link?.equipment.id ?? null,
           },
         });
+        if (link) {
+          await this.prisma.timelineEvent.create({
+            data: { entityType: "EQUIPMENT", entityId: link.equipment.id, type: "SYSTEM", description: `Assistência ${serviceCode(created.number)} ligada`, userId: actorId, createdAt: monotonicNow() },
+          });
+        }
       },
     );
     return this.findOne(task.id);
   }
 
-  /** Dados próprios. Diagnóstico e resolução ficam na timeline; garantia e marca avisam as automações. */
+  /**
+   * Dados próprios. Diagnóstico e resolução ficam na timeline; garantia e marca avisam as automações. Ligar a um
+   * equipamento (Fase 9a) copia os dados dele, como na criação; desligar (`null`) deixa os dados copiados.
+   */
   async update(id: string, dto: UpdateServiceCaseDto, actorId: string) {
-    const existing = await this.prisma.serviceCase.findUnique({ where: { workItemId: id } });
+    const existing = await this.prisma.serviceCase.findUnique({ where: { workItemId: id }, include: { workItem: { select: { companyId: true, contactId: true } } } });
     if (!existing) throw new NotFoundException("Assistência não encontrada");
     const clean = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() || null);
     const data = {
@@ -160,9 +208,30 @@ export class ServiceCasesService implements OnApplicationBootstrap {
       reportedProblem: dto.reportedProblem?.trim(),
       diagnosis: clean(dto.diagnosis),
       resolution: clean(dto.resolution),
+      equipmentId: undefined as string | null | undefined,
     };
     if (data.reportedProblem === "") throw new BadRequestException("O problema reportado não pode ficar vazio");
+
+    const relink = dto.equipmentId !== undefined && dto.equipmentId !== existing.equipmentId;
+    const link = relink && dto.equipmentId ? await this.equipment.linkForServiceCase(dto.equipmentId, existing.workItem) : null;
+    if (relink) data.equipmentId = dto.equipmentId;
+    if (link) {
+      // Os dados do equipamento por cima (os que ele tiver); a garantia pela data, se o pedido não a disser e houver data.
+      data.brand = link.equipment.brand ?? data.brand;
+      data.model = link.equipment.model ?? data.model;
+      data.serialNumber = link.equipment.serialNumber ?? data.serialNumber;
+      data.underWarranty = dto.underWarranty ?? link.underWarranty ?? undefined;
+      // Assistência sem cliente: fica com o do equipamento (pelas tarefas: timeline e automações como sempre).
+      if (!existing.workItem.companyId && !existing.workItem.contactId) {
+        await this.tasks.update(id, { companyId: link.companyId ?? undefined, contactId: link.contactId ?? undefined }, actorId);
+      }
+    }
     const updated = await this.prisma.serviceCase.update({ where: { workItemId: id }, data });
+    if (relink && existing.equipmentId) {
+      const previous = await this.prisma.equipment.findUnique({ where: { id: existing.equipmentId }, select: { id: true, number: true } });
+      if (previous) await this.linkNotes(id, existing.number, previous, false, actorId);
+    }
+    if (link) await this.linkNotes(id, existing.number, link.equipment, true, actorId);
 
     const notes = TEXT_FIELDS.filter((f) => data[f] !== undefined && data[f] !== existing[f]).map((f) =>
       updated[f] ? `${TEXT_LABELS[f].updated}: ${updated[f]}` : TEXT_LABELS[f].cleared,
@@ -172,6 +241,22 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     }
     const changedFields = (["underWarranty", "brand"] as const).filter((f) => updated[f] !== existing[f]);
     if (changedFields.length > 0) await this.automations.dispatch({ entityType: "WORK_ITEM", entityId: id, trigger: "FIELD_CHANGED", changedFields: [...changedFields], actorId });
+    return this.findOne(id);
+  }
+
+  /**
+   * «Criar ficha do equipamento» (Fase 9a): numa assistência sem equipamento, cria a ficha com a marca, o modelo, a
+   * série e o cliente dela (ou usa a do mesmo cliente com essa série) e liga-a. A garantia da assistência fica como está.
+   */
+  async createEquipment(id: string, actorId: string) {
+    const existing = await this.prisma.serviceCase.findUnique({ where: { workItemId: id }, include: { workItem: { select: { companyId: true, contactId: true } } } });
+    if (!existing) throw new NotFoundException("Assistência não encontrada");
+    if (existing.equipmentId) throw new ConflictException("A assistência já tem equipamento");
+    const { equipment } = await this.equipment.fromServiceCase({ ...existing, code: serviceCode(existing.number) }, existing.workItem, actorId);
+    // Só liga se ainda estiver sem equipamento (dois pedidos ao mesmo tempo: o segundo recebe 409).
+    const { count } = await this.prisma.serviceCase.updateMany({ where: { workItemId: id, equipmentId: null }, data: { equipmentId: equipment.id } });
+    if (count === 0) throw new ConflictException("A assistência já tem equipamento");
+    await this.linkNotes(id, existing.number, equipment, true, actorId);
     return this.findOne(id);
   }
 }
