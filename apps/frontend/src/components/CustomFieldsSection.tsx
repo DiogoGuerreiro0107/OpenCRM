@@ -25,6 +25,7 @@ const WRITE_AREA_BY_ENTITY: Record<CustomFieldEntityType, WriteArea> = {
   PRODUCT: "catalog",
   ORDER: "orders",
   PROPOSAL: "proposals",
+  EQUIPMENT: "equipment",
 };
 
 interface CustomFieldsSectionProps {

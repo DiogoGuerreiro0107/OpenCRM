@@ -35,10 +35,11 @@ describe("Permissões configuráveis (e2e)", () => {
         // `catalog` (Fase 5a): área nova, só para quem gere preços.
         // `billing` (Fase 7a): pedir faturas ao programa de faturação.
         // `proposals` (Fase 8a): propostas internas, só Administrador e Comercial.
-        ADMINISTRADOR: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals"],
-        COMERCIAL: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "orders", "proposals"],
-        TECNICO: ["dailyWork", "makeCall"],
-        BACKOFFICE: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing"],
+        // `equipment` (Fase 9a): equipamentos dos clientes, quem trabalha com eles.
+        ADMINISTRADOR: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals", "equipment"],
+        COMERCIAL: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "orders", "proposals", "equipment"],
+        TECNICO: ["dailyWork", "makeCall", "equipment"],
+        BACKOFFICE: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "equipment"],
         FINANCEIRO: ["companies", "dailyWork", "catalog", "billing"],
         LEITURA_APENAS: [],
       };

@@ -97,6 +97,11 @@ export const WRITE_AREAS = {
     description: "Criar e alterar propostas internas e as suas linhas, marcar como preparadas, enviadas, aceites ou rejeitadas. Ver as propostas é para todos; os custos e as margens só com esta área ou a «Catálogo de produtos».",
     defaultRoles: [ADMIN, COMERCIAL],
   },
+  equipment: {
+    label: "Equipamentos",
+    description: "Criar, alterar, retirar e apagar as fichas dos equipamentos dos clientes (Fase 9a) e criá-las a partir de uma assistência. Ver os equipamentos é para todos.",
+    defaultRoles: [ADMIN, COMERCIAL, TECNICO, BACKOFFICE],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;

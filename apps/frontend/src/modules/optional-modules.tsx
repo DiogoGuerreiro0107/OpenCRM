@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileSignature, FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { FileSignature, FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -94,6 +94,25 @@ export const servicesModule: FrontendModule = {
       entities: ["company", "contact"],
       order: 15,
       component: lazy(() => import("@/pages/service-cases/ServiceCasesPanel").then((m) => ({ default: m.ServiceCasesPanel }))),
+    },
+  ],
+};
+
+/** Equipamentos dos clientes (Fase 9a): menu, lista, ficha e o cartão nas fichas de empresa e contacto. */
+export const equipmentModule: FrontendModule = {
+  id: "equipamentos",
+  nav: [{ id: "equipamentos:list", label: "Equipamentos", icon: Printer, to: "/equipamentos", section: "main", order: 36 }],
+  routes: [
+    { path: "/equipamentos", page: lazy(() => import("@/pages/equipment/EquipmentListPage").then((m) => ({ default: m.EquipmentListPage }))) },
+    { path: "/equipamentos/:id", page: lazy(() => import("@/pages/equipment/EquipmentDetailPage").then((m) => ({ default: m.EquipmentDetailPage }))) },
+  ],
+  recordPanels: [
+    {
+      id: "equipamentos:equipment",
+      title: "Equipamentos",
+      entities: ["company", "contact"],
+      order: 16,
+      component: lazy(() => import("@/pages/equipment/EquipmentPanel").then((m) => ({ default: m.EquipmentPanel }))),
     },
   ],
 };

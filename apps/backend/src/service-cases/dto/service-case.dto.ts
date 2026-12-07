@@ -30,9 +30,18 @@ export class CreateServiceCaseDto {
   @MaxLength(120)
   serialNumber?: string;
 
+  /** Sem ela e com equipamento com data de garantia, calcula-se pela data (Fase 9a). */
   @IsOptional()
   @IsEnum(ServiceWarranty)
   underWarranty?: ServiceWarranty;
+
+  /**
+   * Equipamento do cliente (Fase 9a): copia a marca, o modelo e a série; sem cliente no pedido, a assistência fica com o
+   * do equipamento.
+   */
+  @IsOptional()
+  @IsString()
+  equipmentId?: string;
 
   @IsOptional()
   @IsString()
@@ -78,6 +87,12 @@ export class UpdateServiceCaseDto {
   @IsOptional()
   @IsEnum(ServiceWarranty)
   underWarranty?: ServiceWarranty;
+
+  /** Ligar a um equipamento (Fase 9a; as mesmas regras da criação) ou, com `null`, desligar. */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  equipmentId?: string | null;
 
   @IsOptional()
   @IsString()
@@ -126,4 +141,9 @@ export class QueryServiceCasesDto extends PageQueryDto {
   @IsOptional()
   @IsString()
   contactId?: string;
+
+  /** Assistências de um equipamento (Fase 9a). */
+  @IsOptional()
+  @IsString()
+  equipmentId?: string;
 }

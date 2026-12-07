@@ -47,6 +47,7 @@ const ACTION_LABELS: Record<string, string> = {
   "proposal.accepted": "Proposta aceite",
   "proposal.rejected": "Proposta rejeitada",
   "proposal.deleted": "Rascunho de proposta apagado",
+  "equipment.deleted": "Equipamento apagado",
   "purchase.sent": "Compra enviada ao fornecedor",
   "purchase.received": "Receção de compra",
   "purchase.closed": "Compra fechada com falta",
