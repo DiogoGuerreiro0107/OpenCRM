@@ -189,6 +189,8 @@ describe("predefinições das permissões (Fase 0d)", () => {
       proposals: ["ADMINISTRADOR", "COMERCIAL"],
       // Área nova (Fase 9a).
       equipment: ["ADMINISTRADOR", "BACKOFFICE", "COMERCIAL", "TECNICO"],
+      // Área nova (Fase 9b).
+      contracts: ["ADMINISTRADOR", "BACKOFFICE", "COMERCIAL", "FINANCEIRO"],
     });
   });
 });

@@ -82,6 +82,10 @@ export class CompaniesService {
     if ((await this.prisma.equipment.count({ where: { companyId: id } })) > 0) {
       throw new ConflictException("A empresa tem equipamentos: não se pode eliminar");
     }
+    // Contratos (Fase 9b): o contrato não fica sem cliente.
+    if ((await this.prisma.contract.count({ where: { companyId: id } })) > 0) {
+      throw new ConflictException("A empresa tem contratos: não se pode eliminar");
+    }
     // Compras (Fase 6c): o fornecedor não desaparece de uma compra.
     if ((await this.prisma.purchaseOrder.count({ where: { supplierId: id } })) > 0) {
       throw new ConflictException("A empresa tem compras como fornecedor: não se pode eliminar");

@@ -68,6 +68,10 @@ export class ContactsService {
     if ((await this.prisma.equipment.count({ where: { contactId: id } })) > 0) {
       throw new ConflictException("O contacto tem equipamentos: não se pode eliminar");
     }
+    // Contratos (Fase 9b): o contrato não fica sem cliente.
+    if ((await this.prisma.contract.count({ where: { contactId: id } })) > 0) {
+      throw new ConflictException("O contacto tem contratos: não se pode eliminar");
+    }
     // Os valores dos campos personalizados não têm chave estrangeira (polimórficos): apagam-se juntamente.
     await this.prisma.$transaction([
       this.prisma.customFieldValue.deleteMany({ where: { entityType: "CONTACT", entityId: id } }),

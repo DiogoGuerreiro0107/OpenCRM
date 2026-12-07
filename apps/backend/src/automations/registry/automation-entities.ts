@@ -3,6 +3,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { WorkflowEntityType } from "../../workflows/workflow-registry";
 import { AutomationField } from "./conditions";
 import { proposalCode } from "../../proposals/proposal-math";
+import { contractCode } from "../../contracts/contract-rules";
 
 /**
  * Tipos de registo com automações (Fase 3a; tarefas e leads na 3b; docs/plano-fase-3-automacoes.md). Um módulo novo
@@ -229,6 +230,44 @@ export const AUTOMATION_ENTITIES = {
     },
     labels: async (prisma, ids) =>
       new Map((await prisma.proposal.findMany({ where: { id: { in: ids } }, select: { id: true, number: true, title: true } })).map((p) => [p.id, `${proposalCode(p.number)} ${p.title}`])),
+  },
+  /**
+   * Contratos de impressão gerida (módulo contratos, Fase 9b): sem fluxo. Sem valores nas condições (são do contrato,
+   * não do período). A tarefa criada liga-se ao cliente.
+   */
+  CONTRACT: {
+    label: "Contratos",
+    module: "contratos",
+    workflowEntity: null,
+    customFieldEntity: "CONTRACT",
+    fields: [
+      { name: "assigneeId", label: "Responsável", kind: "user" },
+      {
+        name: "billingPeriod", label: "Periodicidade", kind: "option",
+        options: [{ value: "MONTHLY", label: "Mensal" }, { value: "QUARTERLY", label: "Trimestral" }, { value: "SEMIANNUAL", label: "Semestral" }, { value: "ANNUAL", label: "Anual" }],
+      },
+    ],
+    changeTracked: [],
+    ownerField: "assigneeId",
+    variables: { numero: "Número (CT-0001)", titulo: "Título do contrato", empresa: "Empresa", contacto: "Contacto" },
+    load: async (prisma, id) => {
+      const c = await prisma.contract.findUnique({ where: { id }, include: { company: { select: { name: true } }, contact: { select: { name: true } } } });
+      if (!c) return null;
+      return {
+        values: { assigneeId: c.assigneeId, billingPeriod: c.billingPeriod },
+        workflowId: null,
+        stepId: null,
+        // Sem responsável, quem o criou (a tarefa de pedir as leituras vai para alguém).
+        ownerId: c.assigneeId ?? c.createdById,
+        links: { companyId: c.companyId, contactId: c.contactId },
+        variables: { numero: contractCode(c.number), titulo: c.title, empresa: c.company?.name ?? null, contacto: c.contact?.name ?? null },
+      };
+    },
+    setOwner: async (prisma, id, userId) => {
+      await prisma.contract.update({ where: { id }, data: { assigneeId: userId } });
+    },
+    labels: async (prisma, ids) =>
+      new Map((await prisma.contract.findMany({ where: { id: { in: ids } }, select: { id: true, number: true, title: true } })).map((c) => [c.id, `${contractCode(c.number)} ${c.title}`])),
   },
 } satisfies Record<string, AutomationEntity>;
 

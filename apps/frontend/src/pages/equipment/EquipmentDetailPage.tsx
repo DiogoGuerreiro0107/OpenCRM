@@ -14,6 +14,7 @@ import { ReadOnlyFieldset } from "@/components/ReadOnly";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { NewServiceCaseDialog } from "@/pages/service-cases/NewServiceCaseDialog";
+import { MeterReadingsCard } from "@/pages/contracts/MeterReadingsCard";
 import { EquipmentFields, equipmentFormOf, equipmentInputOf, hasCustomer, RetiredBadge, WarrantyBadge, type EquipmentForm } from "./EquipmentListPage";
 
 /** Assistências do equipamento (paginadas, mais recentes primeiro) e «Nova assistência» já com ele. */
@@ -70,6 +71,7 @@ export function EquipmentDetailPage() {
   const queryClient = useQueryClient();
   const canEdit = useCanWrite("equipment");
   const servicesOn = useModuleEnabled("assistencias");
+  const contractsOn = useModuleEnabled("contratos");
   const { data: equipment, isLoading, isError } = useQuery({ queryKey: ["equipment", "one", id], queryFn: () => getEquipment(id) });
   const [form, setForm] = useState<EquipmentForm>(() => equipmentFormOf(null));
   // O formulário copia a ficha só ao abri-la (ou ao gravar): o tempo real atualiza o resto sem apagar o que se escreve.
@@ -223,6 +225,7 @@ export function EquipmentDetailPage() {
         </div>
         <div className="space-y-4">
           {servicesOn && <ServiceCasesCard equipment={e} />}
+          {contractsOn && <MeterReadingsCard equipmentId={e.id} />}
           <Card>
             <CardHeader>
               <CardTitle>Atividade</CardTitle>

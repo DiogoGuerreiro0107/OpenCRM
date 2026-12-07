@@ -56,6 +56,11 @@ model User {
   proposalsAssigned     Proposal[]            @relation("ProposalAssignee")
   proposalsCreated      Proposal[]            @relation("ProposalCreatedBy")
   equipmentCreated      Equipment[]           @relation("EquipmentCreatedBy")
+  contractsCreated      Contract[]            @relation("ContractCreatedBy")
+  contractsAssigned     Contract[]            @relation("ContractAssignee")
+  meterReadings         MeterReading[]        @relation("MeterReadingCreatedBy")
+  contractPeriodsClosed ContractPeriod[]      @relation("ContractPeriodClosedBy")
+  contractPeriodsBilled ContractPeriod[]      @relation("ContractPeriodInvoicedBy")
 }
 
 enum TimelineEventType {
@@ -81,6 +86,8 @@ enum TimelineEntityType {
   PROPOSAL
   /// Equipamentos dos clientes (Fase 9a).
   EQUIPMENT
+  /// Contratos de impressão gerida (Fase 9b).
+  CONTRACT
 }
 
 model TimelineEvent {
@@ -160,6 +167,7 @@ model Company {
   proposals      Proposal[]
   /// Equipamentos do cliente (Fase 9a).
   equipment      Equipment[]
+  contracts      Contract[]
 
   @@index([ownerId])
   @@index([name, id])
@@ -197,6 +205,7 @@ model Contact {
   proposals   Proposal[]
   /// Equipamentos do cliente (Fase 9a).
   equipment   Equipment[]
+  contracts   Contract[]
 
   @@index([companyId])
   @@index([ownerId])
@@ -1528,34 +1537,37 @@ model ProposalLine {
 /// assistências. Cliente: empresa e/ou contacto (CHECK). O n.º de série é único quando preenchido, sem distinguir
 /// maiúsculas nem espaços nas pontas (`serialKey`, mantida por trigger com o texto de pesquisa).
 model Equipment {
-  id            String        @id @default(uuid())
+  id            String               @id @default(uuid())
   /// Número legível (EQ-0001), sequencial.
-  number        Int           @unique @default(autoincrement())
+  number        Int                  @unique @default(autoincrement())
   companyId     String?
-  company       Company?      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company       Company?             @relation(fields: [companyId], references: [id], onDelete: Restrict)
   contactId     String?
-  contact       Contact?      @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  contact       Contact?             @relation(fields: [contactId], references: [id], onDelete: Restrict)
   productId     String?
-  product       Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product       Product?             @relation(fields: [productId], references: [id], onDelete: Restrict)
   /// Nome dado pelo cliente ou pela equipa (ex.: «Multifunções da receção»).
   name          String?
   brand         String?
   model         String?
   serialNumber  String?
   /// Série normalizada (lower(btrim)), para a unicidade. Trigger.
-  serialKey     String?       @unique
+  serialKey     String?              @unique
   location      String?
-  purchaseDate  DateTime?     @db.Date
-  warrantyUntil DateTime?     @db.Date
+  purchaseDate  DateTime?            @db.Date
+  warrantyUntil DateTime?            @db.Date
   notes         String?
   /// Retirado = false: sai dos seletores, guarda o histórico.
-  active        Boolean       @default(true)
+  active        Boolean              @default(true)
   createdById   String?
-  createdBy     User?         @relation("EquipmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  searchText    String        @default("")
+  createdBy     User?                @relation("EquipmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  searchText    String               @default("")
   serviceCases  ServiceCase[]
+  contracts     ContractEquipment[]
+  readings      MeterReading[]
+  periodLines   ContractPeriodLine[]
 
   @@index([createdAt, id])
   @@index([companyId])
@@ -1563,4 +1575,145 @@ model Equipment {
   @@index([productId])
   @@index([warrantyUntil])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+enum ContractBillingPeriod {
+  MONTHLY
+  QUARTERLY
+  SEMIANNUAL
+  ANNUAL
+}
+
+/// Contrato de impressão gerida (Fase 9b, docs/plano-fase-9-extras.md): equipamentos cobertos, renda e páginas incluídas
+/// por período (do contrato todo) e preço de cada página a mais. O estado (por começar, ativo, terminado) vem das datas.
+model Contract {
+  id            String                @id @default(uuid())
+  /// Número legível (CT-0001), sequencial.
+  number        Int                   @unique @default(autoincrement())
+  companyId     String?
+  company       Company?              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  contactId     String?
+  contact       Contact?              @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  title         String
+  assigneeId    String?
+  assignee      User?                 @relation("ContractAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  startDate     DateTime              @db.Date
+  endDate       DateTime?             @db.Date
+  billingPeriod ContractBillingPeriod @default(MONTHLY)
+  /// Renda de cada período, sem IVA.
+  fee           Decimal               @default(0) @db.Decimal(12, 2)
+  includedMono  Int                   @default(0)
+  includedColor Int                   @default(0)
+  /// Preço de cada página a mais, sem IVA.
+  priceMono     Decimal               @default(0) @db.Decimal(12, 5)
+  priceColor    Decimal               @default(0) @db.Decimal(12, 5)
+  notes         String?
+  createdById   String?
+  createdBy     User?                 @relation("ContractCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  /// Número («ct-0001») e título, sem acentos. Trigger.
+  searchText    String                @default("")
+  equipment     ContractEquipment[]
+  periods       ContractPeriod[]
+
+  @@index([createdAt, id])
+  @@index([companyId])
+  @@index([contactId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+/// Equipamento coberto por um contrato. Um equipamento não está em dois contratos com datas sobrepostas (serviço).
+model ContractEquipment {
+  id          String    @id @default(uuid())
+  contractId  String
+  contract    Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  equipmentId String
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now())
+
+  @@unique([contractId, equipmentId])
+  @@index([equipmentId])
+}
+
+/// Leitura do contador de um equipamento (Fase 9b): uma por dia; os contadores nunca descem (serviço).
+model MeterReading {
+  id          String               @id @default(uuid())
+  equipmentId String
+  equipment   Equipment            @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  readingDate DateTime             @db.Date
+  /// Contador a preto.
+  mono        Int
+  /// Contador a cores (as monocromáticas não têm).
+  color       Int?
+  notes       String?
+  createdById String?
+  createdBy   User?                @relation("MeterReadingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime             @default(now())
+  startOf     ContractPeriodLine[] @relation("PeriodLineStart")
+  endOf       ContractPeriodLine[] @relation("PeriodLineEnd")
+
+  @@unique([equipmentId, readingDate])
+}
+
+enum ContractPeriodStatus {
+  CLOSED
+  INVOICED
+}
+
+/// Período fechado de um contrato (Fase 9b): a fotografia das condições, das páginas e dos valores, que já não muda.
+model ContractPeriod {
+  id             String               @id @default(uuid())
+  contractId     String
+  contract       Contract             @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  periodStart    DateTime             @db.Date
+  periodEnd      DateTime             @db.Date
+  status         ContractPeriodStatus @default(CLOSED)
+  fee            Decimal              @db.Decimal(12, 2)
+  includedMono   Int
+  includedColor  Int
+  priceMono      Decimal              @db.Decimal(12, 5)
+  priceColor     Decimal              @db.Decimal(12, 5)
+  monoPages      Int
+  colorPages     Int
+  excessMono     Int
+  excessColor    Int
+  /// Valor das páginas a mais (cêntimos arredondados por cor) e total com a renda, sem IVA.
+  excessAmount   Decimal              @db.Decimal(12, 2)
+  total          Decimal              @db.Decimal(12, 2)
+  closedAt       DateTime             @default(now())
+  closedById     String?
+  closedBy       User?                @relation("ContractPeriodClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  invoicedAt     DateTime?
+  invoicedById   String?
+  invoicedBy     User?                @relation("ContractPeriodInvoicedBy", fields: [invoicedById], references: [id], onDelete: SetNull)
+  documentNumber String?
+  lines          ContractPeriodLine[]
+
+  @@unique([contractId, periodStart])
+  @@index([status, periodEnd, id])
+}
+
+/// Páginas de um equipamento num período fechado: as leituras usadas (que deixam de se poder alterar) e os valores.
+model ContractPeriodLine {
+  id             String         @id @default(uuid())
+  periodId       String
+  period         ContractPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  equipmentId    String
+  equipment      Equipment      @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  startReadingId String
+  startReading   MeterReading   @relation("PeriodLineStart", fields: [startReadingId], references: [id], onDelete: Restrict)
+  endReadingId   String
+  endReading     MeterReading   @relation("PeriodLineEnd", fields: [endReadingId], references: [id], onDelete: Restrict)
+  startMono      Int
+  endMono        Int
+  startColor     Int?
+  endColor       Int?
+  monoPages      Int
+  colorPages     Int
+
+  @@unique([periodId, equipmentId])
+  @@index([equipmentId])
+  @@index([startReadingId])
+  @@index([endReadingId])
 }

@@ -272,7 +272,7 @@ describe("Automações: gatilhos e ações novos (e2e)", () => {
 
       await api().patch("/modules/leads").set("Authorization", admin).send({ enabled: false }).expect(200);
       const catalog = (await api().get("/automation-rules/catalog").set("Authorization", admin).expect(200)).body;
-      expect(catalog.entities.map((e: { id: string }) => e.id)).toEqual(["DEAL", "WORK_ITEM", "PROPOSAL"]);
+      expect(catalog.entities.map((e: { id: string }) => e.id)).toEqual(["DEAL", "WORK_ITEM", "PROPOSAL", "CONTRACT"]);
       await rule({ entityType: "LEAD", trigger: "CREATED", action: "WEBHOOK" }).expect(400);
       await api().patch("/modules/leads").set("Authorization", admin).send({ enabled: true }).expect(200);
     });

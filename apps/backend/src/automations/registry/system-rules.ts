@@ -35,6 +35,20 @@ export const SYSTEM_AUTOMATION_RULES: Array<{ systemKey: string; data: Omit<Pris
       actionConfig: { typeId: DEFAULT_WORK_ITEM_TYPE, title: "Acompanhar proposta {numero}: {titulo}", assignee: { mode: "OWNER" }, due: { amount: 2, unit: "business_days" } },
     },
   },
+  {
+    // Fase 9b: o período acabou e falta a leitura de algum equipamento: tarefa para o responsável do contrato (senão
+    // quem o criou), dois dias depois do fim do período, para o dia seguinte.
+    systemKey: "contract.missing_reading",
+    data: {
+      name: "Pedir leituras em falta",
+      entityType: "CONTRACT",
+      trigger: "READING_MISSING",
+      triggerConfig: { days: 2 },
+      conditions: [],
+      action: "CREATE_WORK_ITEM",
+      actionConfig: { typeId: DEFAULT_WORK_ITEM_TYPE, title: "Registar leituras do contrato {numero}: {titulo}", assignee: { mode: "OWNER" }, due: { amount: 1, unit: "days" } },
+    },
+  },
 ];
 
 /** Cria as regras do sistema que faltem. Corre no arranque e depois de limpar a base de testes. */

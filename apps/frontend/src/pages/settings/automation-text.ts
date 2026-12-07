@@ -21,6 +21,7 @@ const SUBJECT: Record<string, { article: string; noun: string; feminine: boolean
   WORK_ITEM: { article: "uma", noun: "tarefa", feminine: true },
   LEAD: { article: "uma", noun: "lead", feminine: true },
   PROPOSAL: { article: "uma", noun: "proposta", feminine: true },
+  CONTRACT: { article: "um", noun: "contrato", feminine: false },
 };
 
 const DUE_UNITS: Record<string, [string, string]> = { hours: ["hora", "horas"], days: ["dia", "dias"], business_days: ["dia útil", "dias úteis"] };
@@ -57,6 +58,10 @@ function triggerText(rule: RuleLike, lookups: AutomationLookups) {
     case "VALIDITY_ENDING": {
       const days = rule.triggerConfig.days;
       return days === 0 ? "está no último dia da validade" : `tem a validade a terminar (${days ?? "?"} ${days === 1 ? "dia" : "dias"} ou menos)`;
+    }
+    case "READING_MISSING": {
+      const days = rule.triggerConfig.days;
+      return `tem leituras em falta ${days ?? "?"} ${days === 1 ? "dia" : "dias"} depois do fim do período`;
     }
     case "TIMER_STOPPED":
       return "tem um cronómetro parado";

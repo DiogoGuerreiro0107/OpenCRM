@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileSignature, FileText, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { FileSignature, FileText, Gauge, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -113,6 +113,25 @@ export const equipmentModule: FrontendModule = {
       entities: ["company", "contact"],
       order: 16,
       component: lazy(() => import("@/pages/equipment/EquipmentPanel").then((m) => ({ default: m.EquipmentPanel }))),
+    },
+  ],
+};
+
+/** Contratos e contadores (Fase 9b): menu, lista (com «Por faturar»), ficha e o cartão nas fichas de empresa e contacto. */
+export const contractsModule: FrontendModule = {
+  id: "contratos",
+  nav: [{ id: "contratos:list", label: "Contratos", icon: Gauge, to: "/contratos", section: "main", order: 36.5 }],
+  routes: [
+    { path: "/contratos", page: lazy(() => import("@/pages/contracts/ContractsListPage").then((m) => ({ default: m.ContractsListPage }))) },
+    { path: "/contratos/:id", page: lazy(() => import("@/pages/contracts/ContractDetailPage").then((m) => ({ default: m.ContractDetailPage }))) },
+  ],
+  recordPanels: [
+    {
+      id: "contratos:contracts",
+      title: "Contratos",
+      entities: ["company", "contact"],
+      order: 17,
+      component: lazy(() => import("@/pages/contracts/ContractsPanel").then((m) => ({ default: m.ContractsPanel }))),
     },
   ],
 };

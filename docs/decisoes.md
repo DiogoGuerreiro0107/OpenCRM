@@ -888,3 +888,29 @@ Primeiro pacote da [Fase 9](plano-fase-9-extras.md) (extras; o utilizador escolh
   equipamentos.
 - **Validação:** 646 e2e e 425 unitários; 68 mutações, todas apanhadas por testes que falham (seis só falhavam por não compilarem e foram reescritas para compilar; a corrida da série precisou de um teste que a simula, porque os pedidos simultâneos não a provocavam); ensaio da migração com reversão. Detalhes no plano, em
   «Execução do 9a».
+
+## Fase 9b: contratos e contadores (2026-12-07)
+Segundo pacote da [Fase 9](plano-fase-9-extras.md).
+- **Contrato de impressão gerida** (`Contract`, CT-0001): cliente (empresa e/ou contacto), equipamentos cobertos,
+  início/fim, periodicidade (mensal, trimestral, semestral, anual), renda e páginas incluídas por período, preço por
+  página a mais (até 5 casas decimais). Sem IVA.
+- **Páginas incluídas do contrato todo** (somam-se os equipamentos), não por equipamento.
+- **Períodos contados a partir do início** (dia 31 → último dia dos meses curtos); o último acaba no fim do contrato,
+  **sem proporcionalidade**.
+- **Leituras dos contadores** (`MeterReading`): uma por equipamento e dia, os contadores nunca descem; cores opcionais.
+  Registam-se com a área **«Equipamentos»** (os técnicos).
+- **Páginas de um período:** a última leitura do período menos a inicial = a final do **período anterior fechado**
+  (encadeado: nada se perde nem se conta duas vezes), senão a última antes; sem nenhuma, desde a primeira do período.
+- **Fechar o período** guarda uma fotografia (condições, leituras, páginas, total); só depois de acabar, sem leituras
+  em falta, **sempre para a frente** (os mais antigos podem ficar por fechar). As leituras usadas ficam **presas**;
+  reabre-se só o último e só se não estiver faturado.
+- **Faturado marca-se à mão** (n.º do documento opcional): a fila da faturação (Fase 7) é por encomenda; pedir a fatura
+  do período por ela fica para um pacote próprio.
+- **Um equipamento não está em dois contratos com datas sobrepostas**; o cliente só muda sem equipamentos; o início e
+  a periodicidade não mudam depois de um fecho.
+- **Automações:** contratos com «criado» e o gatilho agendado **«leitura em falta»** (1–60 dias depois do fim do
+  período); regra do sistema **«Pedir leituras em falta»** ativa por omissão (2 dias, tarefa para o responsável).
+- **Módulo «Contratos e contadores»** (ligado por omissão, depende de «Equipamentos») e **área «Contratos»**
+  (Administrador, Comercial, Backoffice, Financeiro).
+- **Validação:** 653 e2e e 432 unitários; 105 de 107 mutações apanhadas por falhas reais dos testes (as 2 restantes são equivalentes: a segunda guarda contra dois fechos ao mesmo tempo, inalcançável com o trinco do contrato, e o filtro «sem equipamentos» do gatilho, que só poupa trabalho); ensaio da migração com reversão. Detalhes no plano, em
+  «Execução do 9b».

@@ -102,6 +102,11 @@ export const WRITE_AREAS = {
     description: "Criar, alterar, retirar e apagar as fichas dos equipamentos dos clientes (Fase 9a) e criá-las a partir de uma assistência. Ver os equipamentos é para todos.",
     defaultRoles: [ADMIN, COMERCIAL, TECNICO, BACKOFFICE],
   },
+  contracts: {
+    label: "Contratos",
+    description: "Criar e alterar os contratos de impressão gerida e os seus equipamentos, fechar e reabrir períodos e marcá-los como faturados (Fase 9b). As leituras dos contadores usam a área «Equipamentos». Ver os contratos é para todos.",
+    defaultRoles: [ADMIN, COMERCIAL, BACKOFFICE, FINANCEIRO],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;
