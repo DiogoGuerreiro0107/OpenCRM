@@ -920,3 +920,27 @@ Segundo pacote da [Fase 9](plano-fase-9-extras.md).
   entre processos) e, no mesmo processo, em fila por módulo (para muitas mudanças não ocuparem as ligações todas).
   `setState` usa o mesmo caminho, por isso duas chaves mudadas ao mesmo tempo também já não se apagam uma à outra.
   Teste novo com emissões e aceites simultâneos diretamente no simulado, e o trinco sozinho (sem a fila).
+
+## Fase 9c: SLA das assistências (2026-12-07)
+Terceiro pacote da [Fase 9](plano-fase-9-extras.md).
+- **Políticas de SLA** (`SlaPolicy` + `SlaTarget`): por prioridade, minutos até **responder** e até **resolver**
+  (1 minuto a 60 dias; responder ≤ resolver); **só o horário de trabalho** ou 24 horas; no máximo uma **geral**.
+- **Que política:** decide-se **uma vez, ao criar a assistência**: a do contrato **ativo nesse dia** do equipamento (se
+  a política estiver ativa), senão a geral ativa, senão sem SLA. Mudar depois o contrato, o equipamento ou a geral não
+  mexe nas assistências já criadas (as políticas mudam sem reescrever o passado).
+- **Prazos** contados desde a criação; **mudar a prioridade** de uma assistência em aberto recalcula-os com a mesma
+  política (os objetivos de agora). Fechada, não.
+- **Horário de trabalho** nas definições do módulo (dias, início, fim; por omissão segunda a sexta, 9h–18h, no fuso da
+  empresa) e o **«em risco»** a uma percentagem do prazo (75 %). Feriados e horário por política ficam para depois.
+- **Resposta** = a primeira vez que sai de «por fazer»; **resolução** = fechar (resolvida ou sem reparação). Ambas
+  mantidas pela base (triggers), por qualquer caminho. O relógio **não para** à espera de peças (fica para depois).
+- **Estados:** a cumprir, em risco, falhado (em aberto); cumprido (até ao prazo, inclusive) ou falhado (depois).
+- **Avisos pelas automações:** gatilhos «SLA em risco» e «SLA falhado» (resposta ou resolução), uma vez por prazo
+  (mudar a prioridade rearma), verificados **de 5 em 5 minutos** numa tarefa agendada própria; «falhado» só até 7 dias
+  depois. Regra do sistema **«Avisar SLA falhado»** (resolução → tarefa urgente para o responsável), ativa por omissão.
+- **Indicadores:** resposta e resolução no prazo (percentagem e contagens no período) e as em aberto em risco/falhadas.
+- **Módulo «SLA das assistências»** (ligado por omissão, depende de «Assistências»; sem políticas, nada muda). As
+  políticas são do **Administrador**; a do contrato muda-se com a área «Contratos».
+- **Validação:** 664 e2e e 443 unitários; 82 de 83 mutações apanhadas por falhas reais dos testes (a que escapa é
+  equivalente: o filtro do passo da regra na pesquisa dos prazos, que o motor volta a verificar); ensaio da migração
+  com reversão. Detalhes no plano, em «Execução do 9c».

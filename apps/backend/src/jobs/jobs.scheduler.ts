@@ -26,6 +26,11 @@ export class JobsScheduler {
     return this.jobs.trigger("automations.scheduled");
   }
 
+  @Cron(JOBS["automations.sla"].cron)
+  automationsSla() {
+    return this.jobs.trigger("automations.sla");
+  }
+
   @Cron(JOBS["automations.purge-runs"].cron)
   automationsPurgeRuns() {
     return this.jobs.trigger("automations.purge-runs");

@@ -24,6 +24,8 @@ const TRIGGERS: Record<string, string> = {
   TIMER_STOPPED: "cronómetro parado",
   VALIDITY_ENDING: "validade a terminar",
   READING_MISSING: "leitura em falta",
+  SLA_AT_RISK: "SLA em risco",
+  SLA_BREACHED: "SLA falhado",
 };
 
 /**

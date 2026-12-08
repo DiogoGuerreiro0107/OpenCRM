@@ -63,6 +63,12 @@ function triggerText(rule: RuleLike, lookups: AutomationLookups) {
       const days = rule.triggerConfig.days;
       return `tem leituras em falta ${days ?? "?"} ${days === 1 ? "dia" : "dias"} depois do fim do período`;
     }
+    case "SLA_AT_RISK":
+    case "SLA_BREACHED": {
+      const measure = rule.triggerConfig.measure === "response" ? "de resposta" : rule.triggerConfig.measure === "resolution" ? "de resolução" : "?";
+      const where = rule.stepId ? ` em ${step}` : "";
+      return rule.trigger === "SLA_AT_RISK" ? `tem o prazo ${measure} do SLA em risco${where}` : `falhou o prazo ${measure} do SLA${where}`;
+    }
     case "TIMER_STOPPED":
       return "tem um cronómetro parado";
     case "ALL_TASKS_CLOSED":

@@ -42,6 +42,19 @@ export const CALENDAR_MAX_DAYS = 62;
 /** Tarefas por dia que a grelha do mês mostra (o resto aparece como «+N»). */
 export const CALENDAR_PER_DAY = 3;
 
+/** O que mudou numa tarefa, para os ganchos (`registerWriteHook`). */
+export interface TaskWriteChange {
+  created: boolean;
+  /** Campos seguidos que mudaram (tipo, estado, prioridade, responsável). */
+  changedFields: readonly string[];
+  /**
+   * Campos que vieram no pedido, mesmo sem mudar: com duas mudanças ao mesmo tempo, a que fica pode achar que não mudou
+   * nada (leu o valor antes da outra gravar), e quem depende do valor tem de o ler outra vez.
+   */
+  requestedFields: readonly string[];
+}
+export type TaskWriteHook = (taskId: string, change: TaskWriteChange) => Promise<void>;
+
 /** Horário marcado de uma escrita: `undefined` = não mexer, `null` = limpar. */
 function toDate(value: string | null | undefined) {
   return value === undefined ? undefined : value ? new Date(value) : null;
@@ -187,6 +200,20 @@ export class TasksService implements OnModuleInit {
   /** Campos cuja mudança se comunica às automações («campo alterado»). */
   private static readonly TRACKED = ["typeId", "status", "priority", "assigneeId"] as const;
 
+  private readonly writeHooks: TaskWriteHook[] = [];
+
+  /**
+   * Corre depois de criar ou mudar uma tarefa, venha de onde vier, e antes das automações (que já veem o resultado).
+   * Ex.: os prazos do SLA das assistências (Fase 9c).
+   */
+  registerWriteHook(hook: TaskWriteHook) {
+    this.writeHooks.push(hook);
+  }
+
+  private async runWriteHooks(taskId: string, change: TaskWriteChange) {
+    for (const hook of this.writeHooks) await hook(taskId, change);
+  }
+
   /**
    * `chain`: cadeia de automações quando a tarefa é criada por uma automação (proteção contra ciclos); sem ela, é uma
    * pessoa (ou a API) e começa uma cadeia nova.
@@ -222,6 +249,7 @@ export class TasksService implements OnModuleInit {
     });
     if (beforeEvents) await beforeEvents(task.id);
     await this.ensureServiceCase(task);
+    await this.runWriteHooks(task.id, { created: true, changedFields: [], requestedFields: [] });
     await this.automations.dispatch({ entityType: "WORK_ITEM", entityId: task.id, trigger: "CREATED", actorId: creatorId }, chain ?? newChain());
     return task;
   }
@@ -301,6 +329,7 @@ export class TasksService implements OnModuleInit {
     // Automações das tarefas (Fase 3b): campo alterado, entrou no passo, fechada — na mesma cadeia.
     const actor = { entityType: "WORK_ITEM" as const, entityId: task.id, actorId: actingUserId };
     const changedFields = TasksService.TRACKED.filter((field) => task[field] !== existing[field]);
+    await this.runWriteHooks(task.id, { created: false, changedFields, requestedFields: Object.keys(dto).filter((k) => dto[k as keyof UpdateTaskDto] !== undefined) });
     if (changedFields.length > 0) await this.automations.dispatch({ ...actor, trigger: "FIELD_CHANGED", changedFields: [...changedFields] }, chain);
     if (task.stepId && task.stepId !== existing.stepId) await this.automations.dispatch({ ...actor, trigger: "ENTERED_STEP" }, chain);
     if (timersStopped) await this.automations.dispatch({ ...actor, trigger: "TIMER_STOPPED" }, chain);

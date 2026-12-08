@@ -436,7 +436,7 @@ export interface EmailTemplate {
 }
 
 /** Gatilhos e ações das automações (Fase 3a): códigos dos registos do servidor (src/automations/registry/). */
-export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED" | "VALIDITY_ENDING" | "READING_MISSING";
+export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED" | "VALIDITY_ENDING" | "READING_MISSING" | "SLA_AT_RISK" | "SLA_BREACHED";
 
 export type AutomationActionType = "MOVE_TO_STEP" | "WEBHOOK" | "CREATE_WORK_ITEM" | "ASSIGN";
 
@@ -671,6 +671,8 @@ export interface ServiceCase {
   /** Equipamento do cliente (Fase 9a), com a garantia de hoje. */
   equipmentId: string | null;
   equipment: ServiceCaseEquipment | null;
+  /** SLA (Fase 9c); null com o módulo «sla» desligado. */
+  sla: ServiceCaseSla | null;
   createdAt: string;
   updatedAt: string;
   workItem: {
@@ -688,6 +690,52 @@ export interface ServiceCase {
     company: { id: string; name: string } | null;
     contact: { id: string; name: string } | null;
   };
+}
+
+/** Estado de um prazo do SLA (Fase 9c): sem prazo; em aberto (a cumprir, em risco, falhado); feito (cumprido, falhado). */
+export type SlaState = "NONE" | "ON_TRACK" | "AT_RISK" | "BREACHED" | "MET" | "MISSED";
+export type SlaOpenState = "ON_TRACK" | "AT_RISK" | "BREACHED";
+
+export interface SlaMeasureView {
+  dueAt: string | null;
+  riskAt: string | null;
+  /** A resposta (ou o fecho, na resolução). */
+  doneAt: string | null;
+  state: SlaState;
+}
+
+/** SLA de uma assistência (Fase 9c): a política e os prazos de resposta e de resolução. */
+export interface ServiceCaseSla {
+  policy: { id: string; name: string } | null;
+  response: SlaMeasureView;
+  resolution: SlaMeasureView;
+  /** O pior dos dois em aberto; sem nenhum em aberto, null. */
+  open: SlaOpenState | null;
+}
+
+/** Prazos de uma prioridade, em minutos (de trabalho, se a política só conta o horário). */
+export interface SlaTarget {
+  priority: TaskPriority;
+  responseMinutes: number | null;
+  resolutionMinutes: number | null;
+}
+
+/** Política de SLA das assistências (Fase 9c, módulo sla). No máximo uma é a geral. */
+export interface SlaPolicy {
+  id: string;
+  name: string;
+  /** Contar só o horário de trabalho (as definições do módulo); senão 24 horas por dia. */
+  businessHours: boolean;
+  isDefault: boolean;
+  active: boolean;
+  /** Sempre as quatro prioridades, da mais baixa para a mais alta. */
+  targets: SlaTarget[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SlaPolicyDetail extends SlaPolicy {
+  usage: { contracts: number; serviceCases: number };
 }
 
 /** Garantia de um equipamento pela data de hoje (Fase 9a): em garantia, fora de garantia, sem data. */
@@ -784,6 +832,9 @@ export interface Contract {
   priceColor: number;
   notes: string | null;
   equipmentCount: number;
+  /** Política de SLA das assistências dos equipamentos do contrato (Fase 9c). */
+  slaPolicyId: string | null;
+  slaPolicy: { id: string; name: string; active: boolean } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -954,6 +1005,20 @@ export interface ServiceIndicators {
   timeByTechnician: Array<{ user: { id: string; name: string }; totalSeconds: number; billableSeconds: number }>;
   /** As do catálogo agrupadas pelo produto (`productId`, Fase 5c); as avulsas pela descrição. */
   topParts: Array<{ productId: string | null; description: string; reference: string | null; quantity: number; cases: number }>;
+  /** SLA (Fase 9c), null com o módulo desligado: cumpridos e falhados no período; em aberto em risco e falhados agora. */
+  sla: {
+    response: ServiceSlaMeasure;
+    resolution: ServiceSlaMeasure;
+    openAtRisk: number;
+    openBreached: number;
+  } | null;
+}
+
+export interface ServiceSlaMeasure {
+  met: number;
+  missed: number;
+  /** Percentagem dos cumpridos (uma casa); sem nenhum, null. */
+  percent: number | null;
 }
 
 /** Catálogo de produtos (Fase 5a). */

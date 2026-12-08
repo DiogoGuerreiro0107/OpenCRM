@@ -251,6 +251,22 @@ export function AutomationRuleDialog({ open, onClose, rule }: AutomationRuleDial
               </p>
             </div>
           )}
+          {(draft.trigger === "SLA_AT_RISK" || draft.trigger === "SLA_BREACHED") && (
+            <div className="space-y-1">
+              <Label htmlFor="rule-measure" className="text-xs">Prazo do SLA</Label>
+              <Select id="rule-measure" className="w-56" value={String(draft.triggerConfig.measure ?? "")} onChange={(e) => setTriggerConfig({ measure: e.target.value || undefined })}>
+                <option value="">Escolher...</option>
+                <option value="response">Resposta</option>
+                <option value="resolution">Resolução</option>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {draft.trigger === "SLA_AT_RISK"
+                  ? "Assistências em aberto que passaram o momento de risco (nas definições do SLA) sem chegar ao prazo."
+                  : "Assistências em aberto que passaram o prazo (até 7 dias depois)."}{" "}
+                Verifica-se de 5 em 5 minutos; corre uma vez por assistência e prazo (se a prioridade mudar o prazo, volta a correr).
+              </p>
+            </div>
+          )}
           {draft.trigger === "FIELD_CHANGED" && (
             <div className="w-64 space-y-1">
               <Label htmlFor="rule-field" className="text-xs">Campo que muda</Label>

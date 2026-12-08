@@ -76,6 +76,11 @@ export class CreateContractDto {
   @Max(1000)
   priceColor?: number;
 
+  /** Política de SLA das assistências dos equipamentos do contrato (Fase 9c). */
+  @IsOptional()
+  @IsString()
+  slaPolicyId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(5000)
@@ -155,6 +160,12 @@ export class UpdateContractDto {
   @IsString()
   @MaxLength(5000)
   notes?: string | null;
+
+  /** `null` tira a política (Fase 9c). */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  slaPolicyId?: string | null;
 }
 
 export type ContractStateFilter = "future" | "active" | "ended";

@@ -46,7 +46,7 @@ describe("Definições das extensões (e2e)", () => {
     expect((await patch("deals", {}).expect(400)).body.message).toBe("Esta extensão não tem definições");
     // A lista diz quem tem definições.
     const list = (await api().get("/extensions").set("Authorization", admin).expect(200)).body as Array<{ id: string; hasSettings: boolean }>;
-    expect(list.filter((e) => e.hasSettings).map((e) => e.id).sort()).toEqual(["faturacao", "leads", "zadarma"]);
+    expect(list.filter((e) => e.hasSettings).map((e) => e.id).sort()).toEqual(["faturacao", "leads", "sla", "zadarma"]);
   });
 
   it("leads: o modo pelo formulário gerado é o mesmo das leads (mesma gravação)", async () => {

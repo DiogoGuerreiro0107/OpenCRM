@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileSignature, FileText, Gauge, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { FileSignature, FileText, Gauge, Timer, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -134,6 +134,13 @@ export const contractsModule: FrontendModule = {
       component: lazy(() => import("@/pages/contracts/ContractsPanel").then((m) => ({ default: m.ContractsPanel }))),
     },
   ],
+};
+
+/** SLA das assistências (Fase 9c): as políticas em Configurações; o resto aparece nas páginas das assistências. */
+export const slaModule: FrontendModule = {
+  id: "sla",
+  nav: [{ id: "sla:policies", label: "SLA das assistências", icon: Timer, to: "/configuracoes/sla", section: "settings", order: 27, roles: ADMIN_ONLY }],
+  routes: [{ path: "/configuracoes/sla", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/SlaSettingsPage").then((m) => ({ default: m.SlaSettingsPage }))) }],
 };
 
 export const productsModule: FrontendModule = {
