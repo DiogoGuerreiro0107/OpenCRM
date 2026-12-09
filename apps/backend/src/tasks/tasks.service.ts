@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { Prisma, WorkItemStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { AutomationsService } from "../automations/automations.service";
@@ -15,6 +15,7 @@ import { QueryTaskBoardDto, QueryTaskCalendarDto, QueryTasksDto, TaskFiltersDto 
 import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { foldSearch } from "../common/search-text";
 import { isTimeZone, isUnknownTimeZoneError } from "../common/time-zone";
+import { lockedTransaction } from "../common/locked-transaction";
 
 const TASK_INCLUDE = {
   type: { select: { id: true, name: true, icon: true, color: true } },
@@ -30,7 +31,15 @@ const TASK_INCLUDE = {
   recurrence: {
     select: { id: true, frequency: true, interval: true, mode: true, leadDays: true, endDate: true, maxOccurrences: true, status: true, occurrences: true, nextDueAt: true },
   },
+  /** Só para o resumo da checklist (Fase 9e), que `present` calcula. */
+  checklistItems: { select: { checkedAt: true } },
 };
+
+/** A tarefa como a API a devolve: a checklist vem resumida (quantos itens e quantos marcados). */
+function present<T extends { checklistItems: Array<{ checkedAt: Date | null }> }>(task: T) {
+  const { checklistItems, ...rest } = task;
+  return { ...rest, checklist: { total: checklistItems.length, done: checklistItems.filter((i) => i.checkedAt).length } };
+}
 
 /**
  * Chave da lista de tarefas: prazo (as sem prazo no fim — `dueSort` é o prazo ou 9999-12-31, mantido por trigger),
@@ -56,8 +65,22 @@ export interface TaskWriteChange {
    * nada (leu o valor antes da outra gravar), e quem depende do valor tem de o ler outra vez.
    */
   requestedFields: readonly string[];
+  /** O estado antes da escrita (vazio ao criar). */
+  previousStatus?: WorkItemStatus;
 }
 export type TaskWriteHook = (taskId: string, change: TaskWriteChange) => Promise<void>;
+
+/** O que se vai concluir, para os portões (`registerDoneGuard`). */
+export interface TaskDoneContext {
+  /** Vazio ao criar uma tarefa já concluída. */
+  taskId: string | null;
+  /** O tipo com que a tarefa fica. */
+  typeId: string;
+  /** O tipo muda nesta mesma escrita. */
+  typeChanged: boolean;
+}
+/** Lança para recusar a conclusão. Corre com a linha da tarefa trancada, na transação da escrita. */
+export type TaskDoneGuard = (tx: Prisma.TransactionClient, context: TaskDoneContext) => Promise<void>;
 
 /** Horário marcado de uma escrita: `undefined` = não mexer, `null` = limpar. */
 function toDate(value: string | null | undefined) {
@@ -127,7 +150,7 @@ export class TasksService implements OnModuleInit {
       TASK_KEY,
       query,
       (after, take) =>
-        this.prisma.workItem.findMany({ where: after ? { AND: [where, after] } : where, orderBy: orderByKey(TASK_KEY), take, include: TASK_INCLUDE }),
+        this.prisma.workItem.findMany({ where: after ? { AND: [where, after] } : where, orderBy: orderByKey(TASK_KEY), take, include: TASK_INCLUDE }).then((rows) => rows.map(present)),
       // dueSort não sai nas respostas (coluna interna): calcula-se do prazo, como no trigger.
       (task) => [task.dueDate ?? NO_DUE_DATE, task.createdAt, task.id],
     );
@@ -173,7 +196,7 @@ export class TasksService implements OnModuleInit {
       include: TASK_INCLUDE,
     });
     const countsByDay = Object.fromEntries(rows.map((r) => [r.day, Number(r.n)]));
-    return { items, countsByDay };
+    return { items: items.map(present), countsByDay };
   }
 
   /** Quadro de um tipo com passos: quantas tarefas há em cada passo, com os mesmos filtros da lista. */
@@ -185,7 +208,7 @@ export class TasksService implements OnModuleInit {
   async findOne(id: string) {
     const task = await this.prisma.workItem.findUnique({ where: { id }, include: TASK_INCLUDE });
     if (!task) throw new NotFoundException("Tarefa não encontrada");
-    return task;
+    return present(task);
   }
 
   /**
@@ -218,6 +241,20 @@ export class TasksService implements OnModuleInit {
     for (const hook of this.writeHooks) await hook(taskId, change);
   }
 
+  private readonly doneGuards: TaskDoneGuard[] = [];
+
+  /**
+   * Portões da conclusão: correm quando uma tarefa fica concluída (criada assim, ou a passar a concluída pelo estado ou
+   * pelo passo), antes de gravar. Ex.: a checklist obrigatória (Fase 9e).
+   */
+  registerDoneGuard(guard: TaskDoneGuard) {
+    this.doneGuards.push(guard);
+  }
+
+  private async runDoneGuards(tx: Prisma.TransactionClient, context: TaskDoneContext) {
+    for (const guard of this.doneGuards) await guard(tx, context);
+  }
+
   /**
    * `chain`: cadeia de automações quando a tarefa é criada por uma automação (proteção contra ciclos); sem ela, é uma
    * pessoa (ou a API) e começa uma cadeia nova.
@@ -237,6 +274,7 @@ export class TasksService implements OnModuleInit {
     assertSchedule(schedule.scheduledStart, schedule.scheduledEnd);
     // Num tipo com passos, o passo decide o estado (docs/plano-fase-2-itens-de-trabalho.md, pacote 2b).
     const step = await resolveWorkItemStep(this.prisma, { typeId: dto.typeId ?? DEFAULT_WORK_ITEM_TYPE, stepId: dto.stepId, status: dto.status });
+    if (step.status === "DONE") await this.runDoneGuards(this.prisma, { taskId: null, typeId: dto.typeId ?? DEFAULT_WORK_ITEM_TYPE, typeChanged: false });
     const task = await this.prisma.workItem.create({
       data: {
         ...rest,
@@ -255,7 +293,7 @@ export class TasksService implements OnModuleInit {
     await this.ensureServiceCase(task);
     await this.runWriteHooks(task.id, { created: true, changedFields: [], requestedFields: [] });
     await this.automations.dispatch({ entityType: "WORK_ITEM", entityId: task.id, trigger: "CREATED", actorId: creatorId }, chain ?? newChain());
-    return task;
+    return this.presentFresh(task);
   }
 
   async update(id: string, dto: UpdateTaskDto, actingUserId: string, chain: Chain = newChain()) {
@@ -283,7 +321,7 @@ export class TasksService implements OnModuleInit {
       : null;
     const nextStatus = step?.status ?? existing.status;
 
-    const task = await this.prisma.workItem.update({
+    const write = (db: Prisma.TransactionClient) => db.workItem.update({
       where: { id },
       data: {
         ...rest,
@@ -300,6 +338,15 @@ export class TasksService implements OnModuleInit {
       },
       include: TASK_INCLUDE,
     });
+    // Concluir passa pelos portões com a linha trancada: o que eles verificam não muda até a escrita ficar gravada.
+    const concluding = nextStatus === "DONE" && existing.status !== "DONE" && this.doneGuards.length > 0;
+    const task = concluding
+      ? await lockedTransaction(this.prisma, async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "WorkItem" WHERE id = ${id} FOR UPDATE`;
+          await this.runDoneGuards(tx, { taskId: id, typeId, typeChanged: typeId !== existing.typeId });
+          return write(tx);
+        })
+      : await write(this.prisma);
 
     if (task.typeId !== existing.typeId) await this.ensureServiceCase(task);
 
@@ -333,13 +380,24 @@ export class TasksService implements OnModuleInit {
     // Automações das tarefas (Fase 3b): campo alterado, entrou no passo, fechada — na mesma cadeia.
     const actor = { entityType: "WORK_ITEM" as const, entityId: task.id, actorId: actingUserId };
     const changedFields = TasksService.TRACKED.filter((field) => task[field] !== existing[field]);
-    await this.runWriteHooks(task.id, { created: false, changedFields, requestedFields: Object.keys(dto).filter((k) => dto[k as keyof UpdateTaskDto] !== undefined) });
+    await this.runWriteHooks(task.id, {
+      created: false,
+      changedFields,
+      requestedFields: Object.keys(dto).filter((k) => dto[k as keyof UpdateTaskDto] !== undefined),
+      previousStatus: existing.status,
+    });
     if (changedFields.length > 0) await this.automations.dispatch({ ...actor, trigger: "FIELD_CHANGED", changedFields: [...changedFields] }, chain);
     if (task.stepId && task.stepId !== existing.stepId) await this.automations.dispatch({ ...actor, trigger: "ENTERED_STEP" }, chain);
     if (timersStopped) await this.automations.dispatch({ ...actor, trigger: "TIMER_STOPPED" }, chain);
     if (closedAs) await this.automations.dispatch({ ...actor, trigger: "CLOSED" }, chain);
 
-    return task;
+    return this.presentFresh(task);
+  }
+
+  /** Depois dos ganchos (ex.: a checklist copiada do modelo, Fase 9e), o resumo da checklist lê-se outra vez. */
+  private async presentFresh<T extends { id: string; checklistItems: Array<{ checkedAt: Date | null }> }>(task: T) {
+    const checklistItems = await this.prisma.taskChecklistItem.findMany({ where: { workItemId: task.id }, select: { checkedAt: true } });
+    return present({ ...task, checklistItems });
   }
 
   /**

@@ -19,6 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { WorkItemStepsSection } from "./WorkItemStepsSection";
+import { ChecklistTemplateSection } from "./ChecklistTemplateSection";
+import { useModuleEnabled } from "@/lib/useModules";
 
 /**
  * Configurações > Tipos de tarefa (Fase 2a, docs/plano-fase-2-itens-de-trabalho.md). Só o Administrador.
@@ -116,6 +118,7 @@ export function WorkItemTypesSettingsPage() {
 
 function WorkItemTypeDialog({ type, onClose }: { type: WorkItemType | null; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const checklistsOn = useModuleEnabled("checklists");
   const [form, setForm] = useState({ name: "", icon: "check-square", color: "blue", active: true, showInMenu: false });
   useEffect(() => {
     setForm({ name: type?.name ?? "", icon: type?.icon ?? "check-square", color: type?.color ?? "blue", active: type?.active ?? true, showInMenu: type?.showInMenu ?? false });
@@ -239,6 +242,7 @@ function WorkItemTypeDialog({ type, onClose }: { type: WorkItemType | null; onCl
       {type && (
         <div className="mt-4 max-h-[45vh] overflow-y-auto pr-1">
           <WorkItemStepsSection type={type} />
+          {checklistsOn && <ChecklistTemplateSection type={type} />}
         </div>
       )}
     </Dialog>

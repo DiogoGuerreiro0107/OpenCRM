@@ -970,3 +970,27 @@ Quarto pacote da [Fase 9](plano-fase-9-extras.md).
   quem escreve tarefas (área «Trabalho diário»).
 - **Validação:** 671 e2e e 453 unitários; 62 de 64 mutações apanhadas por falhas reais dos testes (as duas que escapam são
   equivalentes); ensaio da migração com reversão. Detalhes no plano, em «Execução do 9d».
+
+## Fase 9e: checklists (2026-12-09)
+Quinto pacote da [Fase 9](plano-fase-9-extras.md).
+- **Modelo por tipo de tarefa** (`ChecklistTemplate` + itens, até 50): configura-se no diálogo do tipo (Configurações ›
+  Tipos de tarefa), só pelo Administrador. **Copia-se** para cada tarefa nova do tipo, venha de onde vier (diálogo,
+  automações, repetição do 9d, encomendas, assistências). Mudar o modelo **não mexe** nas tarefas que já existem.
+- **Na tarefa** (`TaskChecklistItem`, até 100): marcar e desmarcar guarda **quem e quando**; acrescentar, mudar o texto
+  e apagar itens. Só com a tarefa **em aberto**: fechada, a checklist fica como registo (reabre-se para mexer).
+- **Mudar o tipo** de uma tarefa em aberto: saem os itens do modelo antigo por marcar; os marcados e os acrescentados à
+  mão ficam; entram os do modelo novo.
+- **Portão opcional** («Não deixa concluir as tarefas sem a checklist completa»): a tarefa só fica **concluída** com
+  **todos** os itens marcados (também os acrescentados à mão); **cancelar** passa sempre. Os itens que vieram do modelo
+  não se apagam (marcam-se). Criar uma tarefa já concluída de um tipo com portão e itens no modelo é recusado. O portão
+  vê a checklist como fica (concluir pelo estado, pelo passo do quadro ou mudando o tipo na mesma escrita).
+- **Ao mesmo tempo:** concluir e mexer na checklist trancam a linha da tarefa (`FOR UPDATE`) e verificam sob o trinco
+  (`TasksService.registerDoneGuard`, um portão genérico antes de concluir que outros módulos podem usar).
+- **Sem timeline por item** (quem e quando ficam no item; a timeline já regista o fecho). A tarefa seguinte da
+  repetição recebe o modelo do tipo, não os itens acrescentados à mão na anterior.
+- **Fora:** itens obrigatórios um a um, «não aplicável», respostas (texto, número, foto), gatilho «checklist completa»,
+  checklists noutras entidades, o portão ao apagar um passo de um tipo (o Administrador move as tarefas sem portão).
+- **Módulo «Checklists»** (sem dependências, ligado por omissão: sem modelos, nada muda). Desligado: sem API, as tarefas
+  novas não recebem checklist e o portão não se aplica; as checklists que existem ficam guardadas.
+- **Validação:** 680 e2e e 457 unitários; 62 de 63 mutações apanhadas por falhas reais dos testes (a que escapa é
+  equivalente); ensaio da migração com reversão. Detalhes no plano, em «Execução do 9e».

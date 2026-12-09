@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useModuleEnabled } from "@/lib/useModules";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { MonthCalendar, monthGridRange } from "@/components/calendar/MonthCalendar";
 import { UserPicker } from "@/components/pickers";
@@ -18,7 +19,7 @@ import { TaskDialog } from "./TaskDialog";
 import { useServiceCaseRoute } from "@/lib/useServiceCaseRoute";
 import { WorkItemBoard } from "./WorkItemBoard";
 import { TASK_STATUS_LABELS } from "./task-labels";
-import { Repeat } from "lucide-react";
+import { ListChecks, Repeat } from "lucide-react";
 import { recurrenceSummary } from "@/lib/recurrences-api";
 
 type TabValue = TaskStatus | "ALL" | "OVERDUE" | "TODAY";
@@ -65,6 +66,7 @@ function formatDate(iso: string | null) {
  */
 export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) {
   const canCreate = useCanWrite("dailyWork");
+  const checklistsOn = useModuleEnabled("checklists");
   const hasBoard = !!fixedType && fixedType.steps.length > 0;
   const [statusFilter, setStatusFilter] = useState<TabValue>("ALL");
   const [view, setView] = useState<"list" | "calendar" | "board">(hasBoard ? "board" : "list");
@@ -246,6 +248,15 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
                     {task.recurrence?.status === "ACTIVE" && (
                       <span title={recurrenceSummary(task.recurrence)} className="ml-1.5 inline-flex align-middle text-muted-foreground">
                         <Repeat className="h-3.5 w-3.5" aria-label={recurrenceSummary(task.recurrence)} />
+                      </span>
+                    )}
+                    {checklistsOn && task.checklist && task.checklist.total > 0 && (
+                      <span
+                        title={`Checklist: ${task.checklist.done} de ${task.checklist.total} marcados`}
+                        className={cn("ml-1.5 inline-flex items-center gap-0.5 align-middle text-xs font-normal", task.checklist.done === task.checklist.total ? "text-green-700" : "text-muted-foreground")}
+                      >
+                        <ListChecks className="h-3.5 w-3.5" aria-hidden />
+                        {task.checklist.done}/{task.checklist.total}
                       </span>
                     )}
                   </td>

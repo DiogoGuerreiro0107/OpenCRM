@@ -32,6 +32,7 @@ import { EquipmentModule } from "./equipment/equipment.module";
 import { ContractsModule } from "./contracts/contracts.module";
 import { SlaModule } from "./sla/sla.module";
 import { RecurrencesModule } from "./recurrences/recurrences.module";
+import { ChecklistsModule } from "./checklists/checklists.module";
 import { EmailModule } from "./email/email.module";
 import { EmailTemplatesModule } from "./email-templates/email-templates.module";
 import { LeadsModule } from "./leads/leads.module";
@@ -84,6 +85,7 @@ import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
     ContractsModule,
     SlaModule,
     RecurrencesModule,
+    ChecklistsModule,
     EmailModule,
     EmailTemplatesModule,
     LeadsModule,

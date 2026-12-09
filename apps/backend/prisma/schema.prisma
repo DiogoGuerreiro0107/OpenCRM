@@ -62,6 +62,7 @@ model User {
   contractPeriodsClosed ContractPeriod[]      @relation("ContractPeriodClosedBy")
   contractPeriodsBilled ContractPeriod[]      @relation("ContractPeriodInvoicedBy")
   taskRecurrences       TaskRecurrence[]      @relation("TaskRecurrenceCreatedBy")
+  checklistItemsChecked TaskChecklistItem[]   @relation("TaskChecklistItemCheckedBy")
 }
 
 enum TimelineEventType {
@@ -375,37 +376,39 @@ enum WorkItemPriority {
 // Configurável pelo Administrador. O id é o código estável (não muda depois de criado). Os tipos de sistema estão
 // também em código (src/work-item-types/system-types.ts) e o arranque repõe os que faltem.
 model WorkItemType {
-  id         String     @id
+  id         String             @id
   name       String
   /// Nome de um ícone da lista fechada do frontend (nunca SVG vindo da base de dados).
   icon       String
   /// Nome de uma cor da paleta fechada.
   color      String
-  isSystem   Boolean    @default(false)
-  active     Boolean    @default(true)
-  sortOrder  Int        @default(0)
+  isSystem   Boolean            @default(false)
+  active     Boolean            @default(true)
+  sortOrder  Int                @default(0)
   /// Tem item próprio no menu principal, com a página do tipo (Fase 2c).
-  showInMenu Boolean    @default(false)
+  showInMenu Boolean            @default(false)
   /// Fluxo de passos do tipo (Fase 2b), `entityType` WORK_ITEM. Sem fluxo, os itens só têm estado.
-  workflowId String?    @unique
-  workflow   Workflow?  @relation(fields: [workflowId], references: [id], onDelete: Restrict)
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  workflowId String?            @unique
+  workflow   Workflow?          @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
   items      WorkItem[]
+  /// Checklist modelo do tipo (módulo checklists, Fase 9e).
+  checklist  ChecklistTemplate?
 }
 
 // Item de trabalho (era a «tarefa», Task): o que a agenda e as listas veem. A API continua em /tasks.
 model WorkItem {
-  id             String           @id @default(uuid())
+  id             String              @id @default(uuid())
   title          String
   description    String?
-  status         WorkItemStatus   @default(PENDING)
-  typeId         String           @default("TAREFA")
-  type           WorkItemType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  status         WorkItemStatus      @default(PENDING)
+  typeId         String              @default("TAREFA")
+  type           WorkItemType        @relation(fields: [typeId], references: [id], onDelete: Restrict)
   /// Passo do fluxo do tipo (só em tipos com passos). O estado deriva da categoria do passo (trigger confirma).
   stepId         String?
-  step           WorkflowStep?    @relation(fields: [stepId], references: [id], onDelete: Restrict)
-  priority       WorkItemPriority @default(NORMAL)
+  step           WorkflowStep?       @relation(fields: [stepId], references: [id], onDelete: Restrict)
+  priority       WorkItemPriority    @default(NORMAL)
   result         String?
   dueDate        DateTime?
   /// Horário marcado (Fase 2d), opcional e além do prazo. O fim exige início e não é antes dele (CHECK).
@@ -416,35 +419,37 @@ model WorkItem {
   /// Quando fechou (concluída ou cancelada); vazio se está em aberto. Mantido por trigger (Fase 4c).
   closedAt       DateTime?
   assigneeId     String
-  assignee       User             @relation(fields: [assigneeId], references: [id])
+  assignee       User                @relation(fields: [assigneeId], references: [id])
   contactId      String?
-  contact        Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contact        Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
   companyId      String?
-  company        Company?         @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  company        Company?            @relation(fields: [companyId], references: [id], onDelete: SetNull)
   dealId         String?
-  deal           Deal?            @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  deal           Deal?               @relation(fields: [dealId], references: [id], onDelete: SetNull)
   leadId         String?
-  lead           Lead?            @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  lead           Lead?               @relation(fields: [leadId], references: [id], onDelete: SetNull)
   /// Encomenda a que a tarefa diz respeito (Fase 6c: «Preparar encomenda»).
   salesOrderId   String?
-  salesOrder     SalesOrder?      @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  salesOrder     SalesOrder?         @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
   /// Proposta que a tarefa acompanha (Fase 8c). Apagar a proposta (só rascunhos) desliga a tarefa.
   proposalId     String?
-  proposal       Proposal?        @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  proposal       Proposal?           @relation(fields: [proposalId], references: [id], onDelete: SetNull)
   /// Série de repetição (Fase 9d) e o n.º da tarefa nela: os dois ou nenhum (CHECK); únicos juntos (cada n.º nasce uma vez).
   recurrenceId   String?
-  recurrence     TaskRecurrence?  @relation(fields: [recurrenceId], references: [id], onDelete: Restrict)
+  recurrence     TaskRecurrence?     @relation(fields: [recurrenceId], references: [id], onDelete: Restrict)
   occurrence     Int?
   reminders      Reminder[]
+  /// Checklist da tarefa (Fase 9e): cópia do modelo do tipo, mais o que se acrescentar.
+  checklistItems TaskChecklistItem[]
   /// Dados próprios quando o item é uma assistência (módulo assistencias, Fase 4a).
   serviceCase    ServiceCase?
   timeEntries    TimeEntry[]
   /// Coluna interna mantida por trigger (prazo, ou 9999-12-31 sem prazo).
-  dueSort        DateTime         @default(dbgenerated("'9999-12-31 00:00:00'::timestamp without time zone"))
+  dueSort        DateTime            @default(dbgenerated("'9999-12-31 00:00:00'::timestamp without time zone"))
   /// Coluna interna de pesquisa (título e descrição sem acentos), mantida por trigger.
-  searchText     String           @default("")
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  searchText     String              @default("")
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
 
   @@unique([recurrenceId, occurrence])
   @@index([assigneeId])
@@ -1819,4 +1824,43 @@ model TaskRecurrence {
   tasks          WorkItem[]
 
   @@index([status, mode, nextDueAt])
+}
+
+// Checklists (Fase 9e, docs/plano-fase-9-extras.md). O modelo de um tipo copia-se para cada tarefa nova desse tipo.
+model ChecklistTemplate {
+  typeId    String                  @id
+  type      WorkItemType            @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  /// Portão: as tarefas do tipo só se concluem com todos os itens da checklist marcados.
+  required  Boolean                 @default(false)
+  updatedAt DateTime                @updatedAt
+  items     ChecklistTemplateItem[]
+}
+
+model ChecklistTemplateItem {
+  id        String            @id @default(uuid())
+  typeId    String
+  template  ChecklistTemplate @relation(fields: [typeId], references: [typeId], onDelete: Cascade)
+  /// Texto de 1 a 200 caracteres (CHECK).
+  label     String
+  sortOrder Int
+
+  @@index([typeId, sortOrder])
+}
+
+model TaskChecklistItem {
+  id           String    @id @default(uuid())
+  workItemId   String
+  workItem     WorkItem  @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  /// Texto de 1 a 200 caracteres (CHECK).
+  label        String
+  sortOrder    Int
+  /// Veio do modelo do tipo (com o portão não se apaga; ao mudar o tipo, sai se estiver por marcar).
+  fromTemplate Boolean   @default(false)
+  /// Quando e por quem foi marcado: os dois ou nenhum (CHECK).
+  checkedAt    DateTime?
+  checkedById  String?
+  checkedBy    User?     @relation("TaskChecklistItemCheckedBy", fields: [checkedById], references: [id], onDelete: Restrict)
+  createdAt    DateTime  @default(now())
+
+  @@index([workItemId, sortOrder])
 }
