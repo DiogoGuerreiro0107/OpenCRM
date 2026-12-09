@@ -13,6 +13,8 @@ export interface ServiceCaseFilters {
   contactId?: string;
   /** Assistências de um equipamento (Fase 9a). */
   equipmentId?: string;
+  /** Só as em aberto com o SLA em risco ou falhado (Fase 9c). */
+  sla?: "AT_RISK" | "BREACHED";
 }
 
 export async function listServiceCases(filters: ServiceCaseFilters & PageParams) {

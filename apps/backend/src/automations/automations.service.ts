@@ -10,7 +10,7 @@ import { KeyField, PageQueryDto, orderByKey, readPage } from "../common/paginati
 import { CreateAutomationRuleDto, QueryAutomationRunsDto } from "./dto/create-automation-rule.dto";
 import { UpdateAutomationRuleDto } from "./dto/update-automation-rule.dto";
 import { AUTOMATION_ENTITIES, AUTOMATION_ENTITY_TYPES, AutomationEntityType, automationEntity, isAutomationEntityType } from "./registry/automation-entities";
-import { AUTOMATION_TRIGGERS, AUTOMATION_TRIGGER_IDS, AutomationEvent, automationTrigger, isAutomationTriggerId } from "./registry/automation-triggers";
+import { AUTOMATION_TRIGGERS, AUTOMATION_TRIGGER_IDS, AutomationEvent, AutomationTriggerId, automationTrigger, isAutomationTriggerId } from "./registry/automation-triggers";
 import { AUTOMATION_ACTIONS, AUTOMATION_ACTION_IDS, TaskWriter, actionApplies, automationAction, isAutomationActionId } from "./registry/automation-actions";
 import { AutomationField, Condition, OPERATORS, OPERATORS_BY_KIND, normalizeConditions } from "./registry/conditions";
 import { customAutomationFields, customAutomationValues } from "./registry/helpers";
@@ -53,7 +53,8 @@ export class AutomationsService implements OnApplicationBootstrap {
     private readonly modules: ModulesService,
     jobs: JobsService,
   ) {
-    jobs.handle("automations.scheduled", () => this.runScheduled());
+    jobs.handle("automations.scheduled", () => this.runScheduled("hourly"));
+    jobs.handle("automations.sla", () => this.runScheduled("frequent"));
     jobs.handle("automations.purge-runs", () => this.purgeOldRuns());
   }
 
@@ -90,6 +91,12 @@ export class AutomationsService implements OnApplicationBootstrap {
   private active(entityType: AutomationEntityType) {
     const module = automationEntity(entityType).module;
     return this.modules.isEnabled("automations") && (!module || this.modules.isEnabled(module));
+  }
+
+  /** Gatilhos de um módulo (ex.: os do SLA, Fase 9c): com ele desligado não aparecem, não se escolhem nem disparam. */
+  private triggerOn(id: AutomationTriggerId) {
+    const module = automationTrigger(id).module;
+    return !module || this.modules.isEnabled(module);
   }
 
   // ---------------------------------------------------------------------------------------------------------- regras
@@ -159,7 +166,9 @@ export class AutomationsService implements OnApplicationBootstrap {
     if (!isAutomationEntityType(input.entityType) || !this.active(input.entityType)) fail("Tipo de registo desconhecido ou com o módulo desligado");
     const entityType = input.entityType as AutomationEntityType;
     const entity = automationEntity(entityType);
-    if (!isAutomationTriggerId(input.trigger) || !automationTrigger(input.trigger).entities.includes(entityType)) fail("Gatilho desconhecido para este tipo de registo");
+    if (!isAutomationTriggerId(input.trigger) || !automationTrigger(input.trigger).entities.includes(entityType) || !this.triggerOn(input.trigger)) {
+      fail("Gatilho desconhecido para este tipo de registo");
+    }
     const trigger = automationTrigger(input.trigger as never);
     if (!isAutomationActionId(input.action) || !actionApplies(automationAction(input.action), entityType)) fail("Ação desconhecida para este tipo de registo");
     const action = automationAction(input.action as never);
@@ -214,7 +223,7 @@ export class AutomationsService implements OnApplicationBootstrap {
         fields: fields[i],
         changeTracked: entity.changeTracked,
         variables: entity.variables,
-        triggers: AUTOMATION_TRIGGER_IDS.filter((id) => automationTrigger(id).entities.includes(type)).map((id) => ({
+        triggers: AUTOMATION_TRIGGER_IDS.filter((id) => automationTrigger(id).entities.includes(type) && this.triggerOn(id)).map((id) => ({
           id,
           label: AUTOMATION_TRIGGERS[id].label,
           step: AUTOMATION_TRIGGERS[id].step,
@@ -325,11 +334,14 @@ export class AutomationsService implements OnApplicationBootstrap {
    * De hora a hora (tarefa «automations.scheduled»): gatilhos agendados (ex.: parado há X dias no passo). Condições não
    * cumpridas não vão ao histórico; a falha de uma regra fica no histórico das automações e não para as outras.
    */
-  async runScheduled(): Promise<JobOutcome> {
+  async runScheduled(cadence: "hourly" | "frequent" = "hourly"): Promise<JobOutcome> {
     if (!this.modules.isEnabled("automations")) return { summary: "Módulo desligado", idle: true };
     const deps = this.engine();
     let checked = 0;
-    const scheduled = AUTOMATION_TRIGGER_IDS.filter((id) => AUTOMATION_TRIGGERS[id].scheduled);
+    const scheduled = AUTOMATION_TRIGGER_IDS.filter((id) => {
+      const trigger = automationTrigger(id);
+      return trigger.scheduled && (trigger.cadence ?? "hourly") === cadence && this.triggerOn(id);
+    });
     const rules = await this.prisma.automationRule.findMany({ where: { active: true, trigger: { in: scheduled } } });
     for (const raw of rules) {
       const rule = toEngineRule(raw);

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { AutomationsService } from "../automations/automations.service";
+import { ModulesService } from "../modules/modules.service";
 import { foldSearch } from "../common/search-text";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { monotonicNow } from "../common/monotonic-clock";
@@ -31,6 +32,7 @@ const LIST_INCLUDE = {
   company: { select: { id: true, name: true } },
   contact: { select: { id: true, name: true } },
   assignee: { select: { id: true, name: true } },
+  slaPolicy: { select: { id: true, name: true, active: true } },
   _count: { select: { equipment: true } },
 } satisfies Prisma.ContractInclude;
 
@@ -100,6 +102,7 @@ export class ContractsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly automations: AutomationsService,
+    private readonly modules: ModulesService,
   ) {}
 
   private equipmentView(e: EquipmentLite) {
@@ -195,6 +198,16 @@ export class ContractsService {
     if (!(await this.prisma.user.count({ where: { id: assigneeId, active: true } }))) throw new BadRequestException("Responsável não encontrado ou inativo");
   }
 
+  /**
+   * A política de SLA (Fase 9c) existe e está ativa; fica trancada (partilhada) até ao fim da transação, para não ser
+   * apagada entretanto.
+   */
+  private async assertSlaPolicy(tx: Tx, slaPolicyId: string) {
+    if (!this.modules.isEnabled("sla")) throw new BadRequestException("O SLA das assistências está desligado");
+    const [policy] = await tx.$queryRaw<Array<{ active: boolean }>>`SELECT "active" FROM "SlaPolicy" WHERE "id" = ${slaPolicyId} FOR SHARE`;
+    if (!policy?.active) throw new BadRequestException("Política de SLA não encontrada ou desativada");
+  }
+
   private assertDates(startDate: string, endDate: string | null) {
     if (endDate && endDate < startDate) throw new BadRequestException("O fim do contrato não pode ser antes do início");
   }
@@ -222,6 +235,7 @@ export class ContractsService {
     if (dto.assigneeId) await this.assertAssignee(dto.assigneeId);
     this.assertDates(dto.startDate, dto.endDate ?? null);
     const created = await this.prisma.$transaction(async (tx) => {
+      if (dto.slaPolicyId) await this.assertSlaPolicy(tx, dto.slaPolicyId);
       const c = await tx.contract.create({
         data: {
           companyId,
@@ -236,6 +250,7 @@ export class ContractsService {
           includedColor: dto.includedColor,
           priceMono: dto.priceMono,
           priceColor: dto.priceColor,
+          slaPolicyId: dto.slaPolicyId || null,
           notes: clean(dto.notes),
           createdById: userId,
         },
@@ -272,6 +287,7 @@ export class ContractsService {
       if (lastClosed && endDate && endDate < day(lastClosed.periodEnd)) {
         throw new ConflictException(`O fim não pode ficar antes do fim do último período fechado (${ptDay(day(lastClosed.periodEnd))})`);
       }
+      if (dto.slaPolicyId && dto.slaPolicyId !== existing.slaPolicyId) await this.assertSlaPolicy(tx, dto.slaPolicyId);
       if (datesChanged) {
         const ids = links.map((l) => l.equipmentId);
         await MeterReadingsService.lockEquipment(tx, ids);
@@ -292,9 +308,10 @@ export class ContractsService {
           includedColor: dto.includedColor,
           priceMono: dto.priceMono,
           priceColor: dto.priceColor,
+          slaPolicyId: dto.slaPolicyId,
           notes: clean(dto.notes),
         },
-        include: { company: { select: { name: true } }, contact: { select: { name: true } }, assignee: { select: { name: true } } },
+        include: { company: { select: { name: true } }, contact: { select: { name: true } }, assignee: { select: { name: true } }, slaPolicy: { select: { name: true } } },
       });
       const notes: string[] = [];
       if (customerChanged) notes.push(`Cliente alterado: ${[updated.company?.name, updated.contact?.name].filter(Boolean).join(" · ")}`);
@@ -308,6 +325,7 @@ export class ContractsService {
         !updated.priceColor.equals(existing.priceColor);
       if (termsChanged) notes.push("Condições alteradas (contam para os períodos por fechar)");
       if (updated.assigneeId !== existing.assigneeId) notes.push(updated.assignee ? `Responsável: ${updated.assignee.name}` : "Sem responsável");
+      if (updated.slaPolicyId !== existing.slaPolicyId) notes.push(updated.slaPolicy ? `Política de SLA: ${updated.slaPolicy.name} (vale para as assistências novas)` : "Sem política de SLA");
       for (const description of notes) await this.note(tx, id, description, userId);
     });
     return this.findOne(id);

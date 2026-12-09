@@ -5,6 +5,8 @@ import { DEFAULT_TIME_ZONE } from "../../time-entries/time-entry-rules";
 import { AutomationEntity, AutomationEntityType } from "./automation-entities";
 import { addDays, lastStartedIndex, periodAt } from "../../contracts/contract-rules";
 import { computeUsage, specOf } from "../../contracts/contract-usage";
+import { ModuleId } from "../../modules/module-manifest";
+import { SLA_MEASURES, SlaMeasure } from "../../sla/sla-rules";
 
 /**
  * Gatilhos das automações (Fase 3a, docs/plano-fase-3-automacoes.md). Cada gatilho diz a que tipos de registo se aplica,
@@ -35,8 +37,15 @@ export interface AutomationTrigger {
   entities: AutomationEntityType[];
   /** «required» = a regra tem de indicar o passo; «optional» = pode limitar-se a um passo. */
   step: "required" | "optional";
-  /** Corre de hora a hora, em vez de reagir a um evento. */
+  /** Corre de tempo a tempo, em vez de reagir a um evento. */
   scheduled: boolean;
+  /**
+   * Agendados: «hourly» na tarefa de hora a hora (por omissão); «frequent» na de 5 em 5 minutos (prazos de horas, como
+   * o SLA, Fase 9c).
+   */
+  cadence?: "hourly" | "frequent";
+  /** Módulo de que o gatilho precisa (além do do tipo de registo): desligado, o gatilho não aparece nem dispara. */
+  module?: ModuleId;
   /** Valida e normaliza a configuração; lança Error com a mensagem para o administrador. */
   config: (raw: Record<string, unknown>, entity: AutomationEntity) => Record<string, unknown>;
   /** O evento interessa a esta regra? (além do tipo de registo, do gatilho e do âmbito) */
@@ -55,6 +64,35 @@ const MAX_READING_DAYS = 60;
 /** Dias depois do prazo em que o gatilho «leitura em falta» ainda dispara (uma regra nova não acorda contratos antigos). */
 const READING_WINDOW_DAYS = 31;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Dias depois do prazo em que o «SLA falhado» ainda dispara (uma regra nova não acorda assistências antigas). */
+const SLA_BREACH_WINDOW_DAYS = 7;
+
+const SLA_MEASURE_LABELS: Record<SlaMeasure, string> = { response: "resposta", resolution: "resolução" };
+
+/** Configuração dos gatilhos do SLA: o prazo (resposta ou resolução). */
+function slaConfig(raw: Record<string, unknown>) {
+  if (!SLA_MEASURES.includes(raw.measure as SlaMeasure)) throw new Error("Escolhe o prazo: resposta ou resolução");
+  return { measure: raw.measure as SlaMeasure };
+}
+
+/**
+ * Assistências em aberto com o prazo `measure` em risco (entre o momento de risco e o prazo) ou falhado (até 7 dias
+ * depois). Uma vez por prazo: a ocasião leva a data do prazo, que muda quando a prioridade muda.
+ */
+async function slaDue(prisma: PrismaService, rule: { stepId: string | null; triggerConfig: Record<string, unknown> }, kind: "risk" | "breach"): Promise<DueRecord[]> {
+  const measure = rule.triggerConfig.measure as SlaMeasure;
+  if (!SLA_MEASURES.includes(measure)) return [];
+  const now = new Date();
+  const open = { status: { in: OPEN_WORK_ITEM_STATUSES }, ...(rule.stepId ? { stepId: rule.stepId } : {}) };
+  const due = measure === "response" ? "responseDueAt" : "resolutionDueAt";
+  const risk = measure === "response" ? "responseRiskAt" : "resolutionRiskAt";
+  const window = kind === "risk" ? { [risk]: { lte: now }, [due]: { gt: now } } : { [due]: { lte: now, gte: new Date(now.getTime() - SLA_BREACH_WINDOW_DAYS * DAY_MS) } };
+  const cases = await prisma.serviceCase.findMany({
+    where: { workItem: open, ...(measure === "response" ? { respondedAt: null } : {}), ...window },
+    select: { workItemId: true, responseDueAt: true, resolutionDueAt: true },
+  });
+  return cases.map((c) => ({ id: c.workItemId, occasion: `sla:${measure}:${(measure === "response" ? c.responseDueAt : c.resolutionDueAt)!.toISOString()}` }));
+}
 
 export const AUTOMATION_TRIGGERS = {
   /** Parado X dias no passo da regra (era STAGE_IDLE_TIME). */
@@ -146,6 +184,31 @@ export const AUTOMATION_TRIGGERS = {
       }
       return due;
     },
+  },
+  /**
+   * SLA das assistências (Fase 9c): o prazo de resposta ou de resolução entrou em risco (a percentagem das definições
+   * do módulo «SLA»). De 5 em 5 minutos.
+   */
+  SLA_AT_RISK: {
+    label: "SLA em risco",
+    entities: ["WORK_ITEM"],
+    step: "optional",
+    scheduled: true,
+    cadence: "frequent",
+    module: "sla",
+    config: slaConfig,
+    findDue: (prisma, rule) => slaDue(prisma, rule, "risk"),
+  },
+  /** O prazo de resposta ou de resolução passou sem a assistência responder / fechar (até 7 dias depois). */
+  SLA_BREACHED: {
+    label: "SLA falhado",
+    entities: ["WORK_ITEM"],
+    step: "optional",
+    scheduled: true,
+    cadence: "frequent",
+    module: "sla",
+    config: slaConfig,
+    findDue: (prisma, rule) => slaDue(prisma, rule, "breach"),
   },
   /** Fechou-se a última tarefa em aberto do registo (era TASK_COMPLETED). */
   ALL_TASKS_CLOSED: {

@@ -30,6 +30,7 @@ import { EquipmentPicker } from "@/components/pickers";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useModuleEnabled } from "@/lib/useModules";
 import { ContractFields, ContractStateBadge, contractDates, contractFormOf, contractFormProblem, contractInputOf, PeriodStatusBadge, type ContractForm } from "./ContractsListPage";
 
 const pages = (mono: number, color: number) => `${formatCount(mono)} preto · ${formatCount(color)} cores`;
@@ -266,8 +267,9 @@ export function ContractDetailPage() {
     setLoadedId(contract.id);
   }, [contract, loadedId]);
 
+  const slaOn = useModuleEnabled("sla");
   const save = useMutation({
-    mutationFn: () => updateContract(id, contractInputOf(form, true)),
+    mutationFn: () => updateContract(id, contractInputOf(form, true, slaOn)),
     onSuccess: (c) => {
       queryClient.setQueryData(["contracts", "one", id], c);
       setForm(contractFormOf(c));

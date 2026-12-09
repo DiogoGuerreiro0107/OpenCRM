@@ -116,6 +116,10 @@ describe("Assistências (e2e)", () => {
 
   it("módulo desligado: 404, a tarefa continua e os dados ficam para quando voltar", async () => {
     const { workItemId: id } = (await create({ reportedProblem: "Teste", brand: "HP" }).expect(201)).body;
+    // O SLA (Fase 9c) depende das assistências: desliga-se primeiro.
+    const blocked = await api().patch("/modules/assistencias").set("Authorization", admin).send({ enabled: false }).expect(400);
+    expect(blocked.body.message).toContain("SLA das assistências");
+    await api().patch("/modules/sla").set("Authorization", admin).send({ enabled: false }).expect(200);
     await api().patch("/modules/assistencias").set("Authorization", admin).send({ enabled: false }).expect(200);
     await api().get("/service-cases").set("Authorization", tecnico).expect(404);
     await api().get(`/service-cases/${id}`).set("Authorization", tecnico).expect(404);

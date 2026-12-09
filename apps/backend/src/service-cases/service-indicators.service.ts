@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { OPEN_WORK_ITEM_STATUSES } from "../tasks/work-item-status";
 import { ServiceIndicatorsQueryDto } from "./dto/service-part.dto";
+import { SlaService, slaOpenFilter } from "../sla/sla.service";
 
 /** Período máximo dos indicadores (evita pedidos de décadas). */
 const MAX_PERIOD_DAYS = 3660;
@@ -19,7 +20,10 @@ function currentMonth(now = new Date()) {
  */
 @Injectable()
 export class ServiceIndicatorsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sla: SlaService,
+  ) {}
 
   async indicators(query: ServiceIndicatorsQueryDto) {
     const fallback = currentMonth();
@@ -93,6 +97,7 @@ export class ServiceIndicatorsService {
       LIMIT ${TOP_PARTS}`;
 
     const hours = (seconds: number | null) => (seconds === null ? null : Math.round((seconds / 3600) * 10) / 10);
+    const sla = this.sla.enabled() ? await this.slaIndicators(from, to, query.assigneeId) : null;
     return {
       period: { from, to },
       openTotal: openByStep.reduce((sum, s) => sum + s.count, 0),
@@ -103,6 +108,38 @@ export class ServiceIndicatorsService {
       resolution: { averageHours: hours(resolution?.avg ?? null), medianHours: hours(resolution?.median ?? null) },
       timeByTechnician: timeRows.map((r) => ({ user: { id: r.userId, name: r.name }, totalSeconds: Math.round(r.total), billableSeconds: Math.round(r.billable) })),
       topParts: partRows.map((r) => ({ productId: r.productId, description: r.description, reference: r.reference, quantity: r.quantity, cases: Number(r.cases) })),
+      sla,
+    };
+  }
+
+  /**
+   * SLA (Fase 9c), só das assistências com prazos: respondidas no período dentro e fora do prazo, fechadas no período
+   * dentro e fora do prazo (a percentagem das cumpridas) e, agora, as em aberto em risco e falhadas.
+   */
+  private async slaIndicators(from: Date, to: Date, assigneeId?: string) {
+    const assignee = assigneeId ? Prisma.sql`AND w."assigneeId" = ${assigneeId}` : Prisma.empty;
+    const [row] = await this.prisma.$queryRaw<Array<{ responseMet: bigint; responseMissed: bigint; resolutionMet: bigint; resolutionMissed: bigint }>>`
+      SELECT
+        count(*) FILTER (WHERE sc."responseDueAt" IS NOT NULL AND sc."respondedAt" >= ${from} AND sc."respondedAt" < ${to} AND sc."respondedAt" <= sc."responseDueAt") AS "responseMet",
+        count(*) FILTER (WHERE sc."responseDueAt" IS NOT NULL AND sc."respondedAt" >= ${from} AND sc."respondedAt" < ${to} AND sc."respondedAt" > sc."responseDueAt") AS "responseMissed",
+        count(*) FILTER (WHERE sc."resolutionDueAt" IS NOT NULL AND w."closedAt" >= ${from} AND w."closedAt" < ${to} AND w."closedAt" <= sc."resolutionDueAt") AS "resolutionMet",
+        count(*) FILTER (WHERE sc."resolutionDueAt" IS NOT NULL AND w."closedAt" >= ${from} AND w."closedAt" < ${to} AND w."closedAt" > sc."resolutionDueAt") AS "resolutionMissed"
+      FROM "ServiceCase" sc JOIN "WorkItem" w ON w."id" = sc."workItemId"
+      WHERE sc."slaPolicyId" IS NOT NULL ${assignee}`;
+    const now = new Date();
+    const open: Prisma.WorkItemWhereInput = { status: { in: OPEN_WORK_ITEM_STATUSES }, ...(assigneeId ? { assigneeId } : {}) };
+    const [atRisk, breached] = await Promise.all(
+      (["AT_RISK", "BREACHED"] as const).map((kind) => this.prisma.serviceCase.count({ where: { workItem: open, AND: slaOpenFilter(kind, now) } })),
+    );
+    const measure = (met: bigint, missed: bigint) => {
+      const total = Number(met) + Number(missed);
+      return { met: Number(met), missed: Number(missed), percent: total === 0 ? null : Math.round((Number(met) / total) * 1000) / 10 };
+    };
+    return {
+      response: measure(row.responseMet, row.responseMissed),
+      resolution: measure(row.resolutionMet, row.resolutionMissed),
+      openAtRisk: atRisk,
+      openBreached: breached,
     };
   }
 }

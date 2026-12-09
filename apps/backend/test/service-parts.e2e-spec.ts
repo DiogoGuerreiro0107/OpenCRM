@@ -107,6 +107,7 @@ describe("Assistências: peças, fecho e indicadores (e2e)", () => {
       await api().post(parts(id)).set("Authorization", reader).send({ description: "X" }).expect(403);
       await api().get("/service-cases/indicators").set("Authorization", reader).expect(200);
 
+      await api().patch("/modules/sla").set("Authorization", admin).send({ enabled: false }).expect(200);
       await api().patch("/modules/assistencias").set("Authorization", admin).send({ enabled: false }).expect(200);
       await api().get(parts(id)).set("Authorization", rui).expect(404);
       await api().get("/service-cases/indicators").set("Authorization", rui).expect(404);

@@ -49,6 +49,20 @@ export const SYSTEM_AUTOMATION_RULES: Array<{ systemKey: string; data: Omit<Pris
       actionConfig: { typeId: DEFAULT_WORK_ITEM_TYPE, title: "Registar leituras do contrato {numero}: {titulo}", assignee: { mode: "OWNER" }, due: { amount: 1, unit: "days" } },
     },
   },
+  {
+    // Fase 9c: o prazo de resolução de uma assistência passou: tarefa urgente para o responsável dela, para já. Sem
+    // nenhuma política de SLA não dispara nunca; para escalar a outra pessoa, muda-se o responsável da tarefa na regra.
+    systemKey: "sla.resolution_breached",
+    data: {
+      name: "Avisar SLA falhado",
+      entityType: "WORK_ITEM",
+      trigger: "SLA_BREACHED",
+      triggerConfig: { measure: "resolution" },
+      conditions: [],
+      action: "CREATE_WORK_ITEM",
+      actionConfig: { typeId: DEFAULT_WORK_ITEM_TYPE, title: "SLA falhado: {titulo}", assignee: { mode: "OWNER" }, priority: "URGENTE", due: { amount: 0, unit: "hours" } },
+    },
+  },
 ];
 
 /** Cria as regras do sistema que faltem. Corre no arranque e depois de limpar a base de testes. */

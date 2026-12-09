@@ -23,6 +23,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TaskDialog } from "@/pages/tasks/TaskDialog";
 import { ServicePartsSection } from "./ServicePartsSection";
+import { SlaSection, SlaStateBadge } from "./SlaSection";
 
 function formOf(sc: ServiceCase | null) {
   return {
@@ -189,6 +190,7 @@ export function ServiceCaseDetailPage() {
           </h1>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Badge>{w.step?.name ?? w.status}</Badge>
+            {sc.sla?.open && sc.sla.open !== "ON_TRACK" && <SlaStateBadge state={sc.sla.open} label={sc.sla.open === "AT_RISK" ? "SLA em risco" : "SLA falhado"} />}
             <span>{WARRANTY_LABELS[sc.underWarranty]}</span>
             <span>· Responsável: {w.assignee.name}</span>
             {w.company && (
@@ -288,6 +290,16 @@ export function ServiceCaseDetailPage() {
           </Card>
         </div>
         <div className="space-y-4">
+          {sc.sla && (
+            <Card>
+              <CardHeader>
+                <CardTitle>SLA</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <SlaSection sla={sc.sla} />
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardHeader>
               <CardTitle>Tempo</CardTitle>

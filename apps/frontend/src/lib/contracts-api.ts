@@ -50,6 +50,8 @@ export interface ContractInput {
   priceMono?: number;
   priceColor?: number;
   notes?: string | null;
+  /** Política de SLA das assistências (Fase 9c); vazio = a geral. */
+  slaPolicyId?: string | null;
 }
 
 export async function createContract(input: ContractInput) {

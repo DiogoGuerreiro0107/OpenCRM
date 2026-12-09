@@ -67,6 +67,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: true,
   },
+  "automations.sla": {
+    id: "automations.sla",
+    label: "Automações do SLA",
+    description: "Corre as regras de automação com os gatilhos do SLA das assistências («SLA em risco», «SLA falhado»): os prazos são de horas e não podem esperar pela passagem de hora a hora.",
+    extension: "sla",
+    cron: CronExpression.EVERY_5_MINUTES,
+    scheduleText: "De 5 em 5 minutos",
+    timeoutMs: 4 * MIN,
+    pauseAfterFailures: 6,
+    recordIdleRuns: false,
+  },
   "automations.purge-runs": {
     id: "automations.purge-runs",
     label: "Limpeza do histórico das automações",

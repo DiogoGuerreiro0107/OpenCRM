@@ -12,6 +12,7 @@ import { monotonicNow } from "../common/monotonic-clock";
 import { dayIn } from "../common/time-zone";
 import { DEFAULT_TIME_ZONE } from "../time-entries/time-entry-rules";
 import { EquipmentService } from "../equipment/equipment.service";
+import { SlaService, slaOpenFilter } from "../sla/sla.service";
 import { equipmentCode, warrantyState } from "../equipment/equipment-rules";
 import { CreateServiceCaseDto, QueryServiceCasesDto, UpdateServiceCaseDto } from "./dto/service-case.dto";
 
@@ -34,7 +35,7 @@ export const serviceCode = (n: number) => `AS-${String(n).padStart(4, "0")}`;
 const INCLUDE = {
   workItem: {
     select: {
-      id: true, title: true, status: true, priority: true, dueDate: true, scheduledStart: true, scheduledEnd: true, typeId: true, stepId: true,
+      id: true, title: true, status: true, priority: true, dueDate: true, scheduledStart: true, scheduledEnd: true, typeId: true, stepId: true, closedAt: true,
       step: { select: { id: true, name: true, category: true } },
       assignee: { select: { id: true, name: true } },
       company: { select: { id: true, name: true } },
@@ -42,7 +43,10 @@ const INCLUDE = {
     },
   },
   equipment: { select: { id: true, number: true, name: true, brand: true, model: true, serialNumber: true, warrantyUntil: true, active: true } },
+  slaPolicy: { select: { id: true, name: true } },
 } as const;
+
+type CaseRow = Prisma.ServiceCaseGetPayload<{ include: typeof INCLUDE }>;
 
 /** Mais recentes primeiro. */
 const LIST_KEY: KeyField[] = [
@@ -72,6 +76,7 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     private readonly types: WorkItemTypesService,
     private readonly automations: AutomationsService,
     private readonly equipment: EquipmentService,
+    private readonly sla: SlaService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -88,10 +93,13 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     });
   }
 
-  private view<T extends { number: number; equipment: { number: number; warrantyUntil: Date | null } | null }>(serviceCase: T) {
+  private view(row: CaseRow, now = new Date()) {
+    // Os prazos do SLA (Fase 9c) saem no bloco `sla` (vazio com o módulo desligado), não soltos.
+    const { slaPolicy, responseDueAt, responseRiskAt, resolutionDueAt, resolutionRiskAt, respondedAt, slaPolicyId: _policyId, ...serviceCase } = row;
     const { equipment } = serviceCase;
     return {
       ...serviceCase,
+      sla: this.sla.view({ slaPolicy, responseDueAt, responseRiskAt, resolutionDueAt, resolutionRiskAt, respondedAt, closedAt: row.workItem.closedAt }, now),
       code: serviceCode(serviceCase.number),
       // O equipamento ligado (Fase 9a), com a garantia de hoje.
       equipment: equipment
@@ -132,6 +140,12 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     if (query.contactId) workItem.contactId = query.contactId;
     const where: Prisma.ServiceCaseWhereInput = { workItem };
     if (query.equipmentId) where.equipmentId = query.equipmentId;
+    // SLA (Fase 9c): em aberto, com algum prazo falhado / em risco (e nenhum falhado). Só com o módulo ligado.
+    const now = new Date();
+    if (query.sla && this.sla.enabled()) {
+      workItem.status = { in: OPEN_WORK_ITEM_STATUSES };
+      where.AND = slaOpenFilter(query.sla, now);
+    }
 
     const term = query.search?.trim();
     if (term) {
@@ -151,7 +165,7 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     const page = await readPage(LIST_KEY, query, (after, take) =>
       this.prisma.serviceCase.findMany({ where: after ? { AND: [where, after] } : where, orderBy: orderByKey(LIST_KEY), take, include: INCLUDE }),
     );
-    return { ...page, items: page.items.map((c) => this.view(c)) };
+    return { ...page, items: page.items.map((c) => this.view(c, now)) };
   }
 
   /**

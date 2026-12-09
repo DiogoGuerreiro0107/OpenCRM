@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a e 9b feitos a 2026-12-07). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -284,3 +284,164 @@ leitura em falta é um gatilho das automações.
   trigger; sem desvio entre o schema e as migrações; reverte para um estado igual ao original — só a sequência dos
   equipamentos avançou, pelo INSERT de teste da verificação, que o ROLLBACK não desfaz; volta a aplicar). Aplicada à
   base de desenvolvimento depois de uma cópia de segurança.
+
+---
+
+## Pacote 9c — SLA das assistências (plano, 2026-12-07)
+**Objetivo:** cada assistência nova fica com um **prazo de resposta** e um **prazo de resolução**, que dependem da
+prioridade e da política de SLA que se aplica (a do contrato do equipamento, senão a geral). O CRM mostra, em cada
+assistência e na lista, se o prazo está **a cumprir**, **em risco** ou **falhado** (e, depois de fechada, **cumprido**
+ou **falhado**). Avisa pelas automações quando um prazo entra em risco ou falha, e os indicadores das assistências
+passam a dizer quantas cumpriram.
+
+### O que já existe
+- **Assistências** (Fase 4): item de trabalho do tipo «Assistência» com passos («Recebida» é o passo por fazer; os
+  outros são em curso, resolvida ou sem reparação). O estado da tarefa vem da categoria do passo; `closedAt` é
+  mantido por trigger. Prioridade: baixa, normal, alta, urgente.
+- **Equipamentos** (9a) ligados às assistências; **contratos** (9b) que cobrem equipamentos, com datas.
+- **Automações** (Fase 3, 8c, 9b): gatilhos agendados com ocasião (uma vez por registo e ocasião), de hora a hora;
+  ações «criar tarefa», «atribuir», «webhook»; regras do sistema editáveis.
+- **Indicadores das assistências** (Fase 4c): criadas, resolvidas, tempo até resolver, tempo por técnico, peças.
+- **Definições das extensões** (E1.3): campos de escolha e de sim/não, com a página genérica nas Configurações.
+
+### Modelo
+- **`SlaPolicy`** — nome (único, sem distinguir maiúsculas), **conta só o horário de trabalho** (sim por omissão;
+  não = 24 horas por dia, 7 dias por semana), **geral** (no máximo uma, índice único parcial), **ativa**, quem criou.
+- **`SlaTarget`** — por política e prioridade: **minutos até responder** e **minutos até resolver** (cada um opcional;
+  sem nenhum dos dois, a prioridade não tem SLA). CHECK: de 1 minuto a 60 dias; responder ≤ resolver quando há os dois.
+  Na interface escrevem-se horas e minutos.
+- **`Contract.slaPolicyId`** (opcional): a política dos equipamentos do contrato.
+- **`ServiceCase`**: a política aplicada (`slaPolicyId`), **prazo de resposta** e **de resolução** e os momentos em
+  que entram **em risco** (`responseDueAt`, `responseRiskAt`, `resolutionDueAt`, `resolutionRiskAt`), e **quando
+  respondeu** (`respondedAt`, mantido por trigger).
+
+### Regras
+- **Que política:** decide-se **ao criar a assistência**: com equipamento num contrato **ativo nesse dia** que tenha
+  política (e ela esteja ativa) → a do contrato; senão a **geral**, se houver e estiver ativa; senão a assistência fica
+  **sem SLA**. Mudar depois o contrato, o equipamento ou a política geral **não muda** as assistências já criadas.
+- **Prazos:** contam a partir da criação da assistência. Com «horário de trabalho», só conta o tempo dentro do horário
+  (fuso da empresa): dias e horas nas definições do módulo — por omissão **segunda a sexta, 9h às 18h**. Os feriados
+  ficam para depois (como nos dias úteis das automações).
+- **Em risco:** a partir de uma percentagem do prazo (definição do módulo, **75 %** por omissão), contada da mesma
+  maneira (no horário, quando a política o pede).
+- **Mudar a prioridade** de uma assistência em aberto recalcula os prazos **com a mesma política** (desde a criação,
+  com os objetivos que a política tem agora). Uma assistência sem SLA continua sem SLA. Fechada, não se recalcula.
+- **Resposta:** a assistência respondeu quando **sai pela primeira vez do estado «por fazer»** (passo «Recebida» ou
+  outro da categoria por fazer). Voltar a «Recebida» não apaga a resposta. Criada já num passo em curso = respondeu ao
+  criar. Mantido por trigger na base (como o `closedAt`), por qualquer caminho que mude o passo.
+- **Resolução:** a assistência resolveu quando fecha (resolvida **ou** sem reparação: as duas são uma resposta final ao
+  cliente). Reabrir volta a contar para o mesmo prazo.
+- **Estado de cada prazo:** sem prazo → **sem SLA**; em aberto → **a cumprir**, **em risco** (passou o momento de
+  risco) ou **falhado** (passou o prazo); depois da resposta (ou do fecho) → **cumprido** (até ao prazo, inclusive) ou
+  **falhado**.
+- O relógio **não para** em «À espera de peças» (fica para depois: ver «Fora do 9c»).
+
+### Automações
+- **Gatilhos novos nas tarefas** (só assistências com SLA, com o módulo ligado): **«SLA em risco»** e **«SLA
+  falhado»**, cada um com o prazo (**resposta** ou **resolução**). Uma vez por assistência, prazo e data do prazo (mudar
+  a prioridade volta a armar a regra). O «falhado» só dispara até 7 dias depois do prazo (uma regra nova não acorda
+  assistências antigas).
+- **Mais vezes do que de hora a hora:** um prazo de 4 horas não pode esperar uma hora pelo aviso. Os gatilhos do SLA
+  correm numa tarefa agendada própria, **de 5 em 5 minutos** («Automações do SLA»); a de hora a hora deixa-os.
+- **Regra do sistema «Avisar SLA falhado»** (editável, desativável, ligada por omissão): resolução falhada → tarefa
+  **urgente** para o responsável da assistência, para já. Sem nenhuma política criada não dispara nunca.
+
+### Indicadores
+- Na página dos indicadores das assistências (mesmo período e mesmo filtro por pessoa): **resposta** — respondidas no
+  período dentro e fora do prazo, e a percentagem; **resolução** — fechadas no período dentro e fora do prazo, e a
+  percentagem; e, agora, as em aberto **em risco** e **falhadas**. Só contam as assistências com SLA.
+
+### Permissões e módulo
+- **Módulo «SLA das assistências»** (depende de «Assistências»; ligado por omissão: sem nenhuma política, nada muda).
+  Definições: dias de trabalho, hora de início e de fim, percentagem do «em risco».
+- **As políticas são configuração: só o Administrador** (como as automações). A política de um contrato muda-se com a
+  área «Contratos». Ver o SLA de uma assistência é para todos.
+- Com o módulo desligado: a API das políticas dá 404, as assistências novas não ganham SLA, o SLA não aparece nas
+  fichas, na lista nem nos indicadores, e os gatilhos não disparam.
+
+### API
+- `GET /sla/policies` (paginada, pesquisa pelo nome, filtro ativa); `GET /sla/policies/:id`; `POST`, `PATCH`,
+  `DELETE /sla/policies/:id` (apagar só se nenhuma assistência nem contrato a usar; senão desativa-se). O corpo leva os
+  objetivos por prioridade: `targets: [{ priority, responseMinutes, resolutionMinutes }]`.
+- `GET /service-cases` e `GET /service-cases/:id` com o bloco **`sla`** (política, e para a resposta e a resolução: o
+  prazo, o momento de risco, quando aconteceu e o estado); filtro **`sla=AT_RISK|BREACHED`** na lista (em aberto, algum
+  dos prazos em risco / falhado).
+- `GET /service-cases/indicators` com o bloco `sla`.
+- Contratos: `slaPolicyId` no criar e no alterar, e a política na ficha.
+
+### Interface
+- **Configurações › SLA:** lista das políticas (paginada, com pesquisa), diálogo com o nome, «conta só o horário de
+  trabalho», «geral», «ativa» e uma linha por prioridade (horas e minutos para responder e para resolver); ligação para
+  as definições do módulo (o horário).
+- **Ficha da assistência:** cartão **«SLA»**: a política, e para a resposta e a resolução o prazo, quanto falta (ou
+  há quanto passou) e o estado com cor; quando aconteceu.
+- **Lista das assistências:** coluna **SLA** (o pior dos dois estados em aberto) e filtro «SLA em risco / falhado».
+- **Indicadores:** cartão «SLA».
+- **Contrato:** seletor da política (com pesquisa) no formulário e a política na ficha.
+- **Editor das automações:** os dois gatilhos novos, com a escolha do prazo.
+
+### Fora do 9c
+- **Parar o relógio** em passos de espera («À espera de peças», à espera do cliente): pede o histórico dos passos com
+  tempos; fica para depois, se fizer falta.
+- Feriados; horário por política; política por cliente sem contrato; recalcular as assistências já criadas quando a
+  política, o contrato ou o horário mudam; SLA de outras tarefas; SLA no painel principal.
+
+### Migração
+- Tabelas novas (`SlaPolicy`, `SlaTarget`), colunas novas em `Contract` e `ServiceCase` (todas opcionais), CHECKs
+  (minutos, responder ≤ resolver, prazos de risco ≤ prazos), índice único parcial da política geral, trigger do
+  `respondedAt` (em `WorkItem` e na criação da `ServiceCase`). As assistências que já existem ficam sem SLA e sem
+  `respondedAt`. Só acrescenta; ensaio numa cópia da base de desenvolvimento, com reversão.
+
+### Validação prevista
+- **Unitários:** tempo de trabalho (dentro e fora do horário, a começar à noite e ao fim de semana, a acabar
+  exatamente no fim do dia, vários dias, mudança da hora em março e outubro, 24 horas), momento de risco, estado de
+  cada prazo (fronteiras: no próprio prazo = cumprido).
+- **E2E:** CRUD das políticas e validações (geral única, minutos, responder ≤ resolver, apagar em uso); que política
+  (contrato ativo, contrato terminado, política inativa, geral, nenhuma; criada por `/service-cases` e por `/tasks`);
+  prazos; resposta pelo trigger (mover o passo, criar já em curso, voltar a «Recebida»); mudar a prioridade (recalcula;
+  fechada não); estados e filtro da lista; gatilhos (uma vez por prazo, rearmados pela prioridade, janela de 7 dias,
+  só com SLA); indicadores; módulo desligado; permissões.
+- **Prova por mutação**, **ensaio da migração**, **browser** (política com horário, assistência em risco e falhada,
+  cartão, lista, indicadores, contrato, editor das automações).
+
+### Execução do 9c (2026-12-07)
+**Implementado como planeado**, com estas diferenças e pormenores:
+- **Política geral única:** em vez de um índice único parcial (que o Prisma veria como desvio), `isDefault` é
+  verdadeiro na geral e vazio nas outras, com índice único e um CHECK. Marcar uma geral tira a marca à anterior na mesma
+  transação, com um trinco consultivo (duas «geral» ao mesmo tempo ficam uma só). Não há «quem criou» na política: a
+  auditoria (`sla_policy.created/updated/deleted`) regista-o.
+- **Nome único** sem acentos nem maiúsculas: chave mantida por trigger (`lower(unaccent(btrim(name)))`), também usada
+  na pesquisa. Nome até 100 caracteres.
+- **Quando se decide e recalcula:** um gancho nas escritas das tarefas (`TasksService.registerWriteHook`) corre depois
+  de criar ou alterar uma tarefa, venha de `/service-cases`, de `/tasks`, de uma automação ou de uma mudança de tipo
+  (passar a «Assistência» decide a política nesse momento). Recalcula quando a prioridade **mudou ou veio no pedido**:
+  com dois pedidos ao mesmo tempo, o que lê a tarefa antes de gravar pode não ver a mudança; lida a linha trancada, o
+  último a recalcular usa a prioridade que ficou.
+- **Resposta:** o trigger marca `respondedAt` quando o estado deixa de ser «por fazer» (qualquer outro, também fechar
+  ou cancelar), em UTC como as outras colunas; nunca a reescreve.
+- **Contratos:** só se escolhe uma política ativa e com o módulo ligado (400); fica trancada (`FOR SHARE`) até ao fim da
+  transação. Desligado o módulo, o formulário não mostra nem envia a política (a do contrato fica como está). A
+  timeline do contrato regista a mudança («vale para as assistências novas»).
+- **Gatilhos:** os dois gatilhos só aparecem, se escolhem e disparam com o módulo «SLA» ligado. A tarefa agendada
+  «Automações do SLA» (de 5 em 5 minutos, pausa ao fim de 6 falhas, não regista as corridas sem nada) corre só os
+  gatilhos «frequentes»; a de hora a hora deixou de os correr. A ocasião é `sla:<prazo>:<data do prazo>`.
+- **Lista:** o filtro «SLA em risco / falhado» mostra só as em aberto (os botões «Fechadas» e «Todas» ficam
+  desativados com ele). «Em risco» = algum prazo em risco e nenhum falhado.
+- **Ficha:** o cartão diz também quanto falta ou há quanto passou (tempo de relógio, não de trabalho).
+- **Módulos:** desligar «Assistências» com o «SLA» ligado dá 400 (a dependência). O SLA não tem área própria: as
+  políticas são do Administrador e o resto segue a área das tarefas.
+
+**Validação:**
+- 10 e2e novos (`sla.e2e-spec.ts`) e 11 unitários (`sla-rules.spec.ts`); listas dos módulos, das definições das
+  extensões e os testes que desligam as assistências atualizados. Bateria completa: 664 e2e e 443 unitários.
+- **Prova por mutação:** 82 de 83 mutações apanhadas por falhas reais dos testes; a que escapa (T5, o filtro do passo da regra na pesquisa dos prazos) é equivalente, porque o motor volta a verificar o passo antes de correr a regra. As 12 que escaparam na primeira passagem levaram a testes novos (o pior estado, as definições do horário, a prioridade pedida sem mudar, a geral desativada, decidir duas vezes, o filtro «em risco» com resposta dada, o máximo da resolução, as fechadas nos gatilhos, a tarefa agendada e o cumprido no próprio prazo).
+- **Migração:** ensaiada numa cópia da base de desenvolvimento (aplica; CHECKs do nome, da geral, dos minutos, de
+  responder ≤ resolver e dos prazos; chave do nome por trigger; resposta pelo trigger — não com outra coluna, sim ao
+  passar a «em curso», em UTC, não reescreve, criada já em curso; política em uso não se apaga e os objetivos vão com
+  ela; sem desvio entre o schema e as migrações; reverte para um estado igual ao original — só a sequência das
+  assistências avançou, pelo INSERT de teste da verificação, que o ROLLBACK não desfaz; volta a aplicar). Aplicada à
+  base de desenvolvimento depois de uma cópia de segurança.
+- **Browser** (base de testes): política nova e edição (aviso «a resposta não pode demorar mais do que a resolução»),
+  coluna e filtro da lista, cartão da ficha (falhado → mudar o passo e a prioridade → resposta cumprida e prazos
+  recalculados), seletor da política no contrato (com pesquisa; só as ativas) e a nota na timeline, cartão nos
+  indicadores e o prazo do SLA no editor das automações.

@@ -22,7 +22,8 @@ import { LoadMore, useDebounced, usePagedList } from "@/lib/pagination";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import { CompanyPicker, ContactPicker, UserPicker } from "@/components/pickers";
+import { CompanyPicker, ContactPicker, SlaPolicyPicker, UserPicker } from "@/components/pickers";
+import { useModuleEnabled } from "@/lib/useModules";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,8 @@ export interface ContractForm {
   priceMono: string;
   priceColor: string;
   notes: string;
+  /** Fase 9c; "" = a política geral. */
+  slaPolicyId: string;
 }
 
 const numberText = (n: number | undefined | null) => (n ? String(n).replace(".", ",") : "");
@@ -76,13 +79,17 @@ export function contractFormOf(c: Partial<ContractDetail> | null | undefined): C
     priceMono: numberText(c?.priceMono),
     priceColor: numberText(c?.priceColor),
     notes: c?.notes ?? "",
+    slaPolicyId: c?.slaPolicyId ?? "",
   };
 }
 
 const parseNumber = (text: string) => (text.trim() ? Number(text.trim().replace(/\s/g, "").replace(",", ".")) : 0);
 
-/** Para o servidor: ao criar, os vazios não vão; ao editar, vão como `null` (apagam). */
-export function contractInputOf(form: ContractForm, editing: boolean): ContractInput {
+/**
+ * Para o servidor: ao criar, os vazios não vão; ao editar, vão como `null` (apagam). A política de SLA só vai com o
+ * módulo ligado (desligado, o servidor recusa-a e a do contrato fica como está).
+ */
+export function contractInputOf(form: ContractForm, editing: boolean, withSla = false): ContractInput {
   const empty = editing ? null : undefined;
   return {
     companyId: form.companyId || empty,
@@ -98,6 +105,7 @@ export function contractInputOf(form: ContractForm, editing: boolean): ContractI
     priceMono: parseNumber(form.priceMono),
     priceColor: parseNumber(form.priceColor),
     notes: form.notes.trim() || empty,
+    ...(withSla ? { slaPolicyId: form.slaPolicyId || empty } : {}),
   };
 }
 
@@ -118,6 +126,7 @@ export function ContractFields({ form, onChange, idPrefix, customerLocked }: { f
   const set = (patch: Partial<ContractForm>) => onChange({ ...form, ...patch });
   const text = (name: keyof ContractForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set({ [name]: e.target.value });
   const id = (name: string) => `${idPrefix}-${name}`;
+  const slaOn = useModuleEnabled("sla");
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -187,6 +196,13 @@ export function ContractFields({ form, onChange, idPrefix, customerLocked }: { f
         </div>
       </div>
       <p className="text-xs text-muted-foreground">Valores sem IVA. As páginas incluídas são do contrato todo (somam-se as de todos os equipamentos).</p>
+      {slaOn && (
+        <div className="space-y-1">
+          <Label htmlFor={id("sla")}>SLA das assistências</Label>
+          <SlaPolicyPicker id={id("sla")} value={form.slaPolicyId} onChange={(slaPolicyId) => set({ slaPolicyId })} emptyLabel="A política geral" className="max-w-md" />
+          <p className="text-xs text-muted-foreground">Vale para as assistências novas dos equipamentos do contrato enquanto estiver em vigor.</p>
+        </div>
+      )}
       <div className="space-y-1">
         <Label htmlFor={id("notes")}>Notas</Label>
         <Textarea id={id("notes")} value={form.notes} maxLength={5000} onChange={text("notes")} />
@@ -201,8 +217,9 @@ export function NewContractDialog({ onClose, companyId, contactId }: { onClose: 
   const navigate = useNavigate();
   const [form, setForm] = useState<ContractForm>(() => contractFormOf({ companyId: companyId ?? null, contactId: contactId ?? null }));
   const problem = contractFormProblem(form);
+  const slaOn = useModuleEnabled("sla");
   const save = useMutation({
-    mutationFn: () => createContract(contractInputOf(form, false)),
+    mutationFn: () => createContract(contractInputOf(form, false, slaOn)),
     onSuccess: (c) => {
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
       onClose();

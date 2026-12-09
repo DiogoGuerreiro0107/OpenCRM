@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Carrier, CompanySummary, ContactSummary, Equipment, Product, UserSummary } from "@opencrm/shared-types";
+import type { Carrier, CompanySummary, ContactSummary, Equipment, Product, SlaPolicy, UserSummary } from "@opencrm/shared-types";
 import { listCarriers } from "@/lib/orders-api";
 import { getCompany, listCompanies } from "@/lib/companies-api";
 import { getContact, listContacts } from "@/lib/contacts-api";
 import { equipmentLabel, getEquipment, listEquipment } from "@/lib/equipment-api";
 import { getProduct, listProducts } from "@/lib/products-api";
 import { formatQty } from "@/lib/stock-api";
+import { getSlaPolicy, listSlaPolicies } from "@/lib/sla-api";
 import { listUsers } from "@/lib/tasks-api";
 import { listManagedUsers } from "@/lib/users-api";
 import { ROLE_LABELS } from "@/lib/roles";
@@ -108,6 +109,24 @@ export function EquipmentPicker({ emptyLabel = "Sem equipamento", companyId, con
       getId={(e) => e.id}
       getLabel={(e) => `${e.code} · ${equipmentLabel(e)}`}
       getDetail={(e) => [e.serialNumber ? `série ${e.serialNumber}` : null, companyId || contactId ? null : e.company?.name ?? e.contact?.name].filter(Boolean).join(" · ") || null}
+      pageSize={PAGE}
+    />
+  );
+}
+
+/** Políticas de SLA ativas (Fase 9c), pesquisadas no servidor. */
+export function SlaPolicyPicker({ emptyLabel = "A geral", ...props }: PickerBase<SlaPolicy>) {
+  return (
+    <RecordPicker<SlaPolicy>
+      {...props}
+      emptyLabel={emptyLabel}
+      placeholder="Pesquisar política"
+      queryKey={["sla-policies", "picker"]}
+      search={(search) => listSlaPolicies({ search: search || undefined, active: "true", limit: PAGE }).then((page) => page.items)}
+      resolve={getSlaPolicy}
+      getId={(p) => p.id}
+      getLabel={(p) => p.name}
+      getDetail={(p) => [p.isDefault ? "geral" : null, p.businessHours ? "horário de trabalho" : "24 horas"].filter(Boolean).join(" · ")}
       pageSize={PAGE}
     />
   );

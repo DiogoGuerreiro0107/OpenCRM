@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -154,6 +154,100 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     dependsOn: ["equipamentos"],
     defaultEnabled: true,
     permissions: ["data:contracts:write", "data:equipment:write"],
+  },
+  {
+    id: "sla",
+    label: "SLA das assistências",
+    description:
+      "Prazos de resposta e de resolução das assistências por prioridade (políticas de SLA, também por contrato): estado «a cumprir / em risco / falhado» na ficha e na lista, gatilhos das automações para avisar e escalar, e o cumprimento nos indicadores. Sem nenhuma política criada, nada muda.",
+    dependsOn: ["assistencias"],
+    defaultEnabled: true,
+    permissions: ["data:dailyWork:write", "jobs:schedule"],
+    settings: [
+      {
+        key: "workDays",
+        label: "Dias de trabalho",
+        description: "Os dias que contam nas políticas com «só o horário de trabalho». Vale para as assistências novas e para as que mudarem de prioridade.",
+        type: "select",
+        required: true,
+        options: [
+          { value: "mon-fri", label: "Segunda a sexta" },
+          { value: "mon-sat", label: "Segunda a sábado" },
+          { value: "all", label: "Todos os dias" },
+        ],
+        default: "mon-fri",
+      },
+      {
+        key: "workStart",
+        label: "Início do dia de trabalho",
+        description: "Hora (fuso da empresa) a partir da qual o tempo conta.",
+        type: "select",
+        required: true,
+        options: [
+          { value: "06:00", label: "06:00" },
+          { value: "06:30", label: "06:30" },
+          { value: "07:00", label: "07:00" },
+          { value: "07:30", label: "07:30" },
+          { value: "08:00", label: "08:00" },
+          { value: "08:30", label: "08:30" },
+          { value: "09:00", label: "09:00" },
+          { value: "09:30", label: "09:30" },
+          { value: "10:00", label: "10:00" },
+          { value: "10:30", label: "10:30" },
+          { value: "11:00", label: "11:00" },
+          { value: "11:30", label: "11:30" },
+          { value: "12:00", label: "12:00" },
+        ],
+        default: "09:00",
+      },
+      {
+        key: "workEnd",
+        label: "Fim do dia de trabalho",
+        description: "Hora (fuso da empresa) a partir da qual o tempo deixa de contar.",
+        type: "select",
+        required: true,
+        options: [
+          { value: "13:00", label: "13:00" },
+          { value: "13:30", label: "13:30" },
+          { value: "14:00", label: "14:00" },
+          { value: "14:30", label: "14:30" },
+          { value: "15:00", label: "15:00" },
+          { value: "15:30", label: "15:30" },
+          { value: "16:00", label: "16:00" },
+          { value: "16:30", label: "16:30" },
+          { value: "17:00", label: "17:00" },
+          { value: "17:30", label: "17:30" },
+          { value: "18:00", label: "18:00" },
+          { value: "18:30", label: "18:30" },
+          { value: "19:00", label: "19:00" },
+          { value: "19:30", label: "19:30" },
+          { value: "20:00", label: "20:00" },
+          { value: "20:30", label: "20:30" },
+          { value: "21:00", label: "21:00" },
+          { value: "21:30", label: "21:30" },
+          { value: "22:00", label: "22:00" },
+          { value: "22:30", label: "22:30" },
+          { value: "23:00", label: "23:00" },
+        ],
+        default: "18:00",
+      },
+      {
+        key: "riskPercent",
+        label: "Em risco a partir de",
+        description: "Parte do prazo já gasta a partir da qual a assistência fica «em risco» (e o gatilho «SLA em risco» dispara).",
+        type: "select",
+        required: true,
+        options: [
+          { value: "50", label: "50 % do prazo" },
+          { value: "60", label: "60 % do prazo" },
+          { value: "70", label: "70 % do prazo" },
+          { value: "75", label: "75 % do prazo" },
+          { value: "80", label: "80 % do prazo" },
+          { value: "90", label: "90 % do prazo" },
+        ],
+        default: "75",
+      },
+    ],
   },
   {
     id: "compras",

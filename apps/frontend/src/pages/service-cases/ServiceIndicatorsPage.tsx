@@ -9,6 +9,7 @@ import { UserPicker } from "@/components/pickers";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import type { ServiceSlaMeasure } from "@opencrm/shared-types";
 
 type Preset = "thisMonth" | "lastMonth" | "last30" | "thisYear" | "custom";
 
@@ -63,6 +64,10 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
     </div>
   );
 }
+
+/** Percentagem cumprida no prazo, com «X de Y» por baixo. */
+const slaPercent = (m: ServiceSlaMeasure) => (m.percent === null ? "—" : `${m.percent.toLocaleString("pt-PT", { maximumFractionDigits: 1 })}%`);
+const slaHint = (m: ServiceSlaMeasure) => (m.met + m.missed === 0 ? "nenhuma no período" : `${m.met} de ${m.met + m.missed} no prazo`);
 
 /** Barra fina de uma só série, com o valor escrito ao lado (sem legenda; a tabela é a vista acessível). */
 function Bar({ value, max, label }: { value: number; max: number; label: string }) {
@@ -132,6 +137,18 @@ export function ServiceIndicatorsPage() {
             <Stat label="Tempo médio até resolver" value={hours(data.resolution.averageHours)} hint="da entrada à conclusão" />
             <Stat label="Mediana até resolver" value={hours(data.resolution.medianHours)} />
           </div>
+
+          {data.sla && (
+            <section aria-label="SLA" className="space-y-2">
+              <h2 className="text-sm font-medium text-muted-foreground">SLA</h2>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <Stat label="Resposta no prazo" value={slaPercent(data.sla.response)} hint={slaHint(data.sla.response)} />
+                <Stat label="Resolução no prazo" value={slaPercent(data.sla.resolution)} hint={slaHint(data.sla.resolution)} />
+                <Stat label="Em risco (agora)" value={data.sla.openAtRisk} hint="em aberto, perto do prazo" />
+                <Stat label="Falhadas (agora)" value={data.sla.openBreached} hint="em aberto, já fora do prazo" />
+              </div>
+            </section>
+          )}
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>

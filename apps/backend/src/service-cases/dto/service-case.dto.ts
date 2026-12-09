@@ -146,4 +146,9 @@ export class QueryServiceCasesDto extends PageQueryDto {
   @IsOptional()
   @IsString()
   equipmentId?: string;
+
+  /** SLA (Fase 9c): em aberto com algum prazo falhado, ou em risco (sem nenhum falhado). */
+  @IsOptional()
+  @IsIn(["AT_RISK", "BREACHED"])
+  sla?: "AT_RISK" | "BREACHED";
 }
