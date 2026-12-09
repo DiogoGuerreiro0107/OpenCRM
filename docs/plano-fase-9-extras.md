@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d e 9e a 2026-12-09). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -675,3 +675,124 @@ checklist completa.
 - **Browser** (base de testes): modelo no diálogo do tipo (acrescentar com Enter, subir, guardar; as tarefas que já
   existiam não mudam), progresso na lista, portão (aviso, recusa do servidor, marcar com quem e quando, item à mão,
   concluir), tarefa concluída só para leitura, checklist na página da assistência (mudar o texto, apagar, marcar).
+
+---
+
+## Pacote 9f — Entrada por email (plano, 2026-12-09)
+**Objetivo:** regras que transformam um email recebido numa **assistência**, numa **lead** ou numa **tarefa**, ligada ao
+contacto (e à empresa) do remetente, com o email e os anexos à vista na ficha. As respostas ao mesmo email juntam-se à
+ficha que já existe, em vez de criarem outra.
+
+### O que já existe
+- **Email (Fase 4):** o `email-worker` lê a caixa (IMAP), guarda os anexos no MinIO e entrega cada mensagem ao backend
+  (`POST /email/ingest`, chave interna); a mensagem fica em `EmailMessage` (com os `Attachment`), ligada ao contacto cujo
+  email coincide. A ingestão é idempotente pelo `Message-ID`.
+- **Criação** pelos serviços de sempre (`ServiceCasesService.create`, `LeadsService.create`, `TasksService.create`):
+  correm as automações do «criado» (ex.: tarefa de primeiro contacto da lead), as checklists (9e), o SLA (9c).
+- Utilizadores não se apagam (desativam-se).
+
+### Modelo
+- **`EmailIntakeRule`:** nome (1–100), ativa, posição (a primeira que serve ganha), e as **condições** (todas as que
+  estiverem preenchidas têm de servir; nenhuma = apanha tudo):
+  - **caixa** (`EmailAccount`; apaga-se com ela), **endereço de destino** (está no «Para»), **o assunto contém** (sem
+    distinguir maiúsculas nem acentos), **só remetentes conhecidos** (o remetente é um contacto);
+  - e a **ação:** criar `SERVICE_CASE` | `LEAD` | `TASK`, o **tipo de tarefa** (só para tarefa; vazio = «Tarefa»;
+    apagar o tipo esvazia-o) e o **responsável** (obrigatório; quem fica com o que se cria e em nome de quem se cria).
+- **`EmailIntake`** (um por mensagem tratada; apaga-se com ela): a regra (fica vazia se a regra for apagada), o estado
+  `PROCESSING` | `CREATED` | `REPLY` | `FAILED`, o que criou ou onde juntou (`workItemId` ou `leadId`, nunca os dois —
+  CHECK; ficam vazios se a ficha for apagada), em nome de quem (`actorId`), o erro (falhou) e as datas.
+
+### Regras
+- **Quando:** só nas mensagens **recebidas** e **novas** (a ingestão que cria a mensagem); com o módulo ligado.
+  A ingestão nunca falha por causa disto: um erro fica registado na entrada, e o email fica na caixa como sempre.
+- **Ignoradas** (sem registo): remetente que é uma das caixas do próprio CRM; respostas automáticas (o worker marca
+  `Auto-Submitted` diferente de `no`, `X-Autoreply`, `X-Autorespond` e `Precedence: bulk/junk/auto_reply`).
+- **Resposta:** se o `In-Reply-To` ou as `References` apontam para uma mensagem que criou (ou já se juntou a) uma ficha
+  que ainda existe, a mensagem **junta-se** a essa ficha (estado `REPLY`, nota na timeline «Nova mensagem de …»), venha
+  ou não a servir uma regra. Não se cria outra ficha.
+- **Escolha da regra:** a primeira regra ativa, pela posição, cujas condições servem todas.
+- **O que se cria** (em nome do responsável da regra, com o contacto e a empresa do remetente, se for conhecido):
+  - **assistência:** título = assunto; problema reportado = texto do email (ou o assunto, se vier sem texto), até 5000
+    caracteres; responsável = o da regra;
+  - **lead:** nome = nome do remetente (ou o endereço), email = remetente, origem «Email», notas = assunto e texto;
+    no modo «só empresas», lead de empresa com o nome da empresa conhecida (ou o do remetente); responsável = o da regra;
+  - **tarefa:** do tipo da regra, título = assunto (ou «Email de …»), descrição = texto do email; responsável = o da regra;
+  - e uma nota na timeline da ficha: «Criada a partir do email de … («assunto»)».
+  - Os textos cortam-se nos limites (título 200, texto 10 000) e um email sem assunto fica «(sem assunto)».
+- **Falhas:** o módulo do destino desligado (assistências, leads), o responsável desativado, o tipo de tarefa desativado
+  ou qualquer recusa ao criar → estado `FAILED` com o motivo. O Administrador pode **tentar outra vez** (com a regra
+  registada; se a regra foi apagada, recusa-se).
+- **Uma vez só:** o registo da entrada (único por mensagem) grava-se antes de criar a ficha; tentar outra vez passa de
+  `FAILED` a `PROCESSING` com uma escrita condicional (dois pedidos ao mesmo tempo: só um cria).
+- **Anexos:** não se copiam; a ficha mostra o email de origem (e as respostas) com os anexos, que se descarregam como
+  na caixa de email.
+
+### Permissões e módulo
+- **Módulo «Entrada por email»** (depende de «Email»; ligado por omissão: sem regras, nada muda).
+- Regras e registo das entradas: só o Administrador (com auditoria nas escritas). Os emails de uma ficha: quem vê a
+  ficha.
+- Com o módulo desligado: a API dá 404, os emails entram na caixa sem criar nada, e a interface esconde tudo.
+
+### API
+- `GET /email-intake/rules`; `POST /email-intake/rules`; `PATCH /email-intake/rules/:id`;
+  `DELETE /email-intake/rules/:id`; `POST /email-intake/rules/:id/move` `{ direction: "up" | "down" }`.
+- `GET /email-intake/log?status=&cursor=` (paginado, mais recentes primeiro); `POST /email-intake/log/:id/retry`.
+- `GET /email-intake/messages?workItemId=|leadId=` → os emails da ficha (o de origem e as respostas), com os anexos.
+- Ingestão: `POST /email/ingest` aceita também `inReplyTo`, `references` e `autoReply` (o worker passa a enviá-los).
+
+### Interface
+- **Configurações › Entrada por email** (Administrador): as regras (ordem com subir/descer, ativa, editar num diálogo:
+  nome, caixa, endereço, assunto, só conhecidos, o que cria, tipo, responsável com pesquisa) e, por baixo, as **entradas
+  tratadas** (paginadas, filtro pelo estado, ligação à ficha, motivo e «Tentar outra vez» nas que falharam).
+- **Ficha** (página da assistência, diálogo da tarefa, diálogo da lead): secção **«Emails»** com o de origem e as
+  respostas (de quem, quando, assunto, texto a abrir, anexos para descarregar).
+
+### Fora do 9f
+- Cc/Bcc nas condições (só o «Para»); condições pelo domínio ou pelo texto; criar à mão a partir de um email da caixa.
+- Reabrir a ficha fechada quando chega uma resposta (só fica a nota); o código da ficha no assunto («ASS-0012») para
+  juntar respostas sem `In-Reply-To`.
+- Responder ao cliente a partir da ficha; copiar os anexos para a ficha; várias caixas por worker.
+
+### Migração
+- Tabelas novas `EmailIntakeRule` e `EmailIntake`, dois enums e CHECKs (textos, um só destino, tipo só nas tarefas).
+  Só acrescenta; ensaio numa cópia da base de desenvolvimento, com reversão.
+
+### Validação prevista
+- **Unitários:** escolha da regra (condições, ordem, sem condições), respostas automáticas, montar os dados (cortes, sem
+  assunto, modo das leads).
+- **E2E:** regras (só Administrador, validações, ordem), criar cada destino com o contacto do remetente, ignoradas
+  (própria caixa, resposta automática, sem regra, mensagem repetida), resposta junta-se, falha e tentar outra vez
+  (também dois ao mesmo tempo), emails da ficha, módulo desligado (este e o do destino), permissões.
+- **Prova por mutação**, **ensaio da migração**, **browser** (regras, registo, emails na ficha).
+
+### Execução do 9f (2026-12-09)
+**Implementado como planeado**, com estes pormenores:
+- **Módulo** `entrada-email` (os ids dos módulos são minúsculas com hífen), depende de «Email»; nos testes dos módulos,
+  desligar o email passa a pedir que se desligue este primeiro.
+- **Gancho genérico da ingestão:** `EmailService.registerIngestHook` corre só para mensagens recebidas novas (uma
+  repetida não volta a passar); um erro no gancho fica no log e não falha a ingestão.
+- **Uma entrada por mensagem** (`messageId` único): dois workers com a mesma mensagem, só um trata. «Tentar outra vez»
+  é uma escrita condicional («falhou» → «a tratar»); se a regra foi apagada entretanto, recusa (409).
+- A nota na timeline da ficha diz de quem e de que assunto; as respostas juntas guardam a regra da entrada de origem.
+- **Worker:** manda `inReplyTo`, `references` (as últimas 100) e `autoReply` (pelos cabeçalhos `Auto-Submitted`,
+  `X-Autoreply`, `X-Autorespond` e `Precedence: bulk/junk/list/auto_reply`).
+- **Interface:** Configurações › Entrada por email (regras com subir/descer e diálogo; registo paginado com filtro do
+  estado, abre a ficha criada e tem «Tentar outra vez»); secção «Emails» na página da assistência e nos diálogos da
+  tarefa e da lead, com o de origem, as respostas e os anexos.
+
+**Validação:**
+- 9 e2e novos (`email-intake.e2e-spec.ts`) e 7 unitários (`intake-rules.spec.ts`); listas dos módulos atualizadas.
+  Bateria completa: 690 e2e e 464 unitários. Um teste de concorrência dos equipamentos (9a, não tocado) falhou duas
+  vezes em cinco corridas com «Unable to start a transaction in the given time» (o pool do Prisma esgotado com seis
+  pedidos ao mesmo tempo na máquina carregada); intermitente, anterior a este pacote.
+- **Prova por mutação:** 69 de 69 mutações apanhadas por falhas reais dos testes. Na primeira passagem escaparam duas
+  (os limites dos textos: os testes usavam as constantes) e quatro só falhavam a compilar; os testes passaram a ter os
+  números e as mutações foram reescritas. Os testes das respostas ganharam: a regra guardada na resposta, a resposta
+  a uma lead e a resposta a uma ficha apagada com regras ativas (é um email novo).
+- **Migração:** ensaiada numa cópia da base de desenvolvimento (aplica; CHECKs dos textos, do destino único, do tipo
+  só nas tarefas e do erro só nas falhadas; uma entrada por mensagem; o que se apaga com a caixa, a mensagem, a regra,
+  o tipo e a ficha; o responsável não se apaga; sem desvio entre o schema e as migrações; reverte para um estado
+  igual ao original). Aplicada à base de desenvolvimento depois de uma cópia de segurança.
+- **Browser** (base de testes, emails entregues pela ingestão): regras e registo (criadas, resposta junta, falha com o
+  motivo), «Tentar outra vez» cria a tarefa, emails na assistência (origem com o anexo e a resposta), na tarefa e na
+  lead (com a nota na timeline), subir uma regra, editar uma regra (lead → tarefa do tipo «Proposta»).

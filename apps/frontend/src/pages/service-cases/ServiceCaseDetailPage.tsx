@@ -13,6 +13,7 @@ import { useCanWrite } from "@/lib/useCanWrite";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
 import { ChecklistSection } from "@/components/ChecklistSection";
+import { IntakeEmailsSection } from "@/components/email/IntakeEmailsSection";
 import { TimeSection } from "@/components/time/TimeSection";
 import { ReadOnlyFieldset } from "@/components/ReadOnly";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -281,6 +282,7 @@ export function ServiceCaseDetailPage() {
               </CardContent>
             </Card>
           )}
+          <IntakeEmailsSection target={{ workItemId: sc.workItemId }} framed />
           <Card>
             <CardHeader>
               <CardTitle>Peças</CardTitle>

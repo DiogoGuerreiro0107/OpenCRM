@@ -63,6 +63,8 @@ model User {
   contractPeriodsBilled ContractPeriod[]      @relation("ContractPeriodInvoicedBy")
   taskRecurrences       TaskRecurrence[]      @relation("TaskRecurrenceCreatedBy")
   checklistItemsChecked TaskChecklistItem[]   @relation("TaskChecklistItemCheckedBy")
+  emailIntakeRules      EmailIntakeRule[]
+  emailIntakes          EmailIntake[]
 }
 
 enum TimelineEventType {
@@ -376,25 +378,26 @@ enum WorkItemPriority {
 // Configurável pelo Administrador. O id é o código estável (não muda depois de criado). Os tipos de sistema estão
 // também em código (src/work-item-types/system-types.ts) e o arranque repõe os que faltem.
 model WorkItemType {
-  id         String             @id
-  name       String
+  id               String             @id
+  name             String
   /// Nome de um ícone da lista fechada do frontend (nunca SVG vindo da base de dados).
-  icon       String
+  icon             String
   /// Nome de uma cor da paleta fechada.
-  color      String
-  isSystem   Boolean            @default(false)
-  active     Boolean            @default(true)
-  sortOrder  Int                @default(0)
+  color            String
+  isSystem         Boolean            @default(false)
+  active           Boolean            @default(true)
+  sortOrder        Int                @default(0)
   /// Tem item próprio no menu principal, com a página do tipo (Fase 2c).
-  showInMenu Boolean            @default(false)
+  showInMenu       Boolean            @default(false)
   /// Fluxo de passos do tipo (Fase 2b), `entityType` WORK_ITEM. Sem fluxo, os itens só têm estado.
-  workflowId String?            @unique
-  workflow   Workflow?          @relation(fields: [workflowId], references: [id], onDelete: Restrict)
-  createdAt  DateTime           @default(now())
-  updatedAt  DateTime           @updatedAt
-  items      WorkItem[]
+  workflowId       String?            @unique
+  workflow         Workflow?          @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  items            WorkItem[]
   /// Checklist modelo do tipo (módulo checklists, Fase 9e).
-  checklist  ChecklistTemplate?
+  checklist        ChecklistTemplate?
+  emailIntakeRules EmailIntakeRule[]
 }
 
 // Item de trabalho (era a «tarefa», Task): o que a agenda e as listas veem. A API continua em /tasks.
@@ -441,6 +444,7 @@ model WorkItem {
   reminders      Reminder[]
   /// Checklist da tarefa (Fase 9e): cópia do modelo do tipo, mais o que se acrescentar.
   checklistItems TaskChecklistItem[]
+  emailIntakes   EmailIntake[]
   /// Dados próprios quando o item é uma assistência (módulo assistencias, Fase 4a).
   serviceCase    ServiceCase?
   timeEntries    TimeEntry[]
@@ -481,19 +485,20 @@ enum EmailDirection {
 }
 
 model EmailAccount {
-  id         String         @id @default(uuid())
-  email      String         @unique
-  imapHost   String
-  imapPort   Int
-  imapSecure Boolean        @default(true)
-  smtpHost   String
-  smtpPort   Int
-  smtpSecure Boolean        @default(true)
-  username   String
-  password   String
-  createdAt  DateTime       @default(now())
-  updatedAt  DateTime       @updatedAt
-  messages   EmailMessage[]
+  id          String            @id @default(uuid())
+  email       String            @unique
+  imapHost    String
+  imapPort    Int
+  imapSecure  Boolean           @default(true)
+  smtpHost    String
+  smtpPort    Int
+  smtpSecure  Boolean           @default(true)
+  username    String
+  password    String
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  messages    EmailMessage[]
+  intakeRules EmailIntakeRule[]
 }
 
 model EmailMessage {
@@ -513,6 +518,7 @@ model EmailMessage {
   companyId   String?
   company     Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
   attachments Attachment[]
+  intake      EmailIntake?
   sentAt      DateTime
   /// Coluna interna de pesquisa (assunto, remetente, destinatários sem acentos), mantida por trigger.
   searchText  String         @default("")
@@ -536,6 +542,72 @@ model Attachment {
   createdAt  DateTime     @default(now())
 
   @@index([messageId])
+}
+
+/// O que a regra de entrada por email cria (Fase 9f).
+enum EmailIntakeTarget {
+  SERVICE_CASE
+  LEAD
+  TASK
+}
+
+/// Estado de uma mensagem tratada pela entrada por email (Fase 9f).
+enum EmailIntakeStatus {
+  PROCESSING
+  CREATED
+  REPLY
+  FAILED
+}
+
+/// Regra da entrada por email (Fase 9f): as condições preenchidas têm de servir todas; a primeira regra ativa que serve ganha.
+model EmailIntakeRule {
+  id               String            @id @default(uuid())
+  name             String
+  active           Boolean           @default(true)
+  position         Int
+  accountId        String?
+  account          EmailAccount?     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// Endereço de destino (no «Para»), em minúsculas.
+  recipient        String?
+  subjectContains  String?
+  knownSendersOnly Boolean           @default(false)
+  target           EmailIntakeTarget
+  /// Só para tarefas; vazio = o tipo «Tarefa».
+  taskTypeId       String?
+  taskType         WorkItemType?     @relation(fields: [taskTypeId], references: [id], onDelete: SetNull)
+  assigneeId       String
+  assignee         User              @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  intakes          EmailIntake[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([position])
+}
+
+/// Uma mensagem recebida tratada pela entrada por email (Fase 9f): o que criou, ou a ficha a que se juntou.
+model EmailIntake {
+  id         String            @id @default(uuid())
+  messageId  String            @unique
+  message    EmailMessage      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  ruleId     String?
+  rule       EmailIntakeRule?  @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  status     EmailIntakeStatus
+  workItemId String?
+  workItem   WorkItem?         @relation(fields: [workItemId], references: [id], onDelete: SetNull)
+  leadId     String?
+  lead       Lead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  /// Em nome de quem se criou (o responsável da regra).
+  actorId    String
+  actor      User              @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  error      String?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([status, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([workItemId])
+  @@index([leadId])
+  @@index([ruleId])
 }
 
 model EmailTemplate {
@@ -642,6 +714,7 @@ model Lead {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   workItems       WorkItem[]
+  emailIntakes    EmailIntake[]
 
   @@index([responsavelId])
   @@index([status])

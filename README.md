@@ -181,6 +181,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] SLA das assistências: políticas com prazos de resposta e de resolução por prioridade (horário de trabalho ou 24 horas; a geral ou a do contrato), estado a cumprir / em risco / falhado na ficha e na lista (com filtro), gatilhos «SLA em risco» e «SLA falhado» de 5 em 5 minutos com a regra «Avisar SLA falhado», cumprimento nos indicadores (Fase 9c)
   - [x] Tarefas recorrentes: diárias, semanais, mensais ou anuais (a cada N), a seguinte copia a última quando ela fecha ou no calendário com antecedência (as datas perdidas saltam-se); fim numa data ou ao fim de N vezes; parar e reativar; página das séries (Fase 9d)
   - [x] Checklists: modelo por tipo de tarefa copiado para cada tarefa nova; itens marcados com quem e quando, acrescentados e apagados na tarefa e na assistência; portão opcional «não conclui sem a checklist completa» (cancelar passa); progresso na lista das tarefas (Fase 9e)
+  - [x] Entrada por email: regras (caixa, destino, assunto, só conhecidos) que criam uma assistência, uma lead ou uma tarefa ligada ao contacto do remetente, com o email e os anexos na ficha; as respostas juntam-se à mesma ficha; registo das entradas com «tentar outra vez» (Fase 9f)
 
 ### Por fazer (backlog)
 

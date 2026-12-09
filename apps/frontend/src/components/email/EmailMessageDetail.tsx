@@ -13,7 +13,8 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-function AttachmentRow({ attachment }: { attachment: EmailMessage["attachments"][number] }) {
+/** Um anexo, com o botão para o descarregar (também na secção «Emails» das fichas, Fase 9f). */
+export function AttachmentRow({ attachment }: { attachment: Pick<EmailMessage["attachments"][number], "id" | "filename" | "size"> }) {
   const { data: url, refetch, isFetching } = useQuery({
     queryKey: ["attachment-url", attachment.id],
     queryFn: () => getAttachmentDownloadUrl(attachment.id),
@@ -30,7 +31,7 @@ function AttachmentRow({ attachment }: { attachment: EmailMessage["attachments"]
       <span className="truncate">
         {attachment.filename} <span className="text-muted-foreground">({formatSize(attachment.size)})</span>
       </span>
-      <Button variant="outline" size="sm" onClick={handleDownload} disabled={isFetching}>
+      <Button type="button" variant="outline" size="sm" onClick={handleDownload} disabled={isFetching}>
         {isFetching ? "..." : "Transferir"}
       </Button>
       {url && <span className="hidden">{url}</span>}

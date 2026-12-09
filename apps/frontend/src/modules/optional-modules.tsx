@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileSignature, FileText, Gauge, Timer, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { FileSignature, FileText, Gauge, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -145,6 +145,13 @@ export const slaModule: FrontendModule = {
 
 /** Checklists (Fase 9e): sem página própria — o modelo no diálogo do tipo, a checklist na tarefa e na assistência. */
 export const checklistsModule: FrontendModule = { id: "checklists" };
+
+/** Entrada por email (Fase 9f): regras e registo nas configurações; os emails aparecem na ficha (tarefa, assistência, lead). */
+export const emailIntakeModule: FrontendModule = {
+  id: "entrada-email",
+  nav: [{ id: "entrada-email:rules", label: "Entrada por email", icon: Inbox, to: "/configuracoes/entrada-email", section: "settings", order: 21, roles: ADMIN_ONLY }],
+  routes: [{ path: "/configuracoes/entrada-email", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/EmailIntakeSettingsPage").then((m) => ({ default: m.EmailIntakeSettingsPage }))) }],
+};
 
 export const recurrencesModule: FrontendModule = {
   id: "recorrentes",

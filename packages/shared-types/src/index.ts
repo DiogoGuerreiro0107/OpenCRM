@@ -1461,3 +1461,65 @@ export interface TaskChecklist {
   required: boolean;
   items: TaskChecklistItem[];
 }
+
+// ---- Entrada por email (Fase 9f) ----
+
+export type EmailIntakeTarget = "SERVICE_CASE" | "LEAD" | "TASK";
+export type EmailIntakeStatus = "PROCESSING" | "CREATED" | "REPLY" | "FAILED";
+
+/** Regra: as condições preenchidas têm de servir todas; a primeira regra ativa que serve ganha. */
+export interface EmailIntakeRule {
+  id: string;
+  name: string;
+  active: boolean;
+  position: number;
+  accountId: string | null;
+  account: { id: string; email: string } | null;
+  recipient: string | null;
+  subjectContains: string | null;
+  knownSendersOnly: boolean;
+  target: EmailIntakeTarget;
+  taskTypeId: string | null;
+  taskType: { id: string; name: string } | null;
+  assigneeId: string;
+  assignee: { id: string; name: string; active: boolean };
+}
+
+export interface EmailIntakeRuleInput {
+  name: string;
+  active?: boolean;
+  accountId?: string | null;
+  recipient?: string | null;
+  subjectContains?: string | null;
+  knownSendersOnly?: boolean;
+  target: EmailIntakeTarget;
+  taskTypeId?: string | null;
+  assigneeId: string;
+}
+
+/** Uma mensagem recebida tratada: o que criou, a ficha a que se juntou, ou porque falhou. */
+export interface EmailIntakeLogEntry {
+  id: string;
+  status: EmailIntakeStatus;
+  error: string | null;
+  createdAt: string;
+  message: { id: string; subject: string | null; fromAddress: string; fromName: string | null; sentAt: string };
+  rule: { id: string; name: string; target: EmailIntakeTarget } | null;
+  workItem: { id: string; title: string; typeId: string } | null;
+  lead: { id: string; name: string } | null;
+  actor: { id: string; name: string };
+}
+
+/** Um email de uma ficha: o que a criou (ORIGIN) ou uma resposta que se juntou (REPLY). */
+export interface EmailIntakeMessage {
+  intakeId: string;
+  kind: "ORIGIN" | "REPLY";
+  id: string;
+  fromAddress: string;
+  fromName: string | null;
+  toAddresses: string[];
+  subject: string | null;
+  textBody: string | null;
+  sentAt: string;
+  attachments: Array<{ id: string; filename: string; mimeType: string; size: number }>;
+}

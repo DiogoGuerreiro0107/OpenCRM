@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import * as nodemailer from "nodemailer";
 import { PrismaService } from "../prisma/prisma.service";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
@@ -22,8 +22,39 @@ const SENT_RECENT_FIRST: KeyField[] = [
   { field: "id", dir: "desc", kind: "string" },
 ];
 
+/** O que a ingestão passa a quem quer reagir a uma mensagem recebida nova (Fase 9f: entrada por email). */
+export interface IngestedMessage {
+  id: string;
+  accountId: string;
+  messageId: string;
+  fromAddress: string;
+  fromName: string | null;
+  toAddresses: string[];
+  subject: string | null;
+  textBody: string | null;
+  contactId: string | null;
+  companyId: string | null;
+}
+export interface IngestExtras {
+  inReplyTo?: string;
+  references?: string[];
+  autoReply?: boolean;
+}
+export type IngestHook = (message: IngestedMessage, extras: IngestExtras) => Promise<void>;
+
 @Injectable()
 export class EmailService {
+  private readonly logger = new Logger(EmailService.name);
+  private readonly ingestHooks: IngestHook[] = [];
+
+  /**
+   * Corre depois de gravar uma mensagem recebida NOVA (a repetida não). Um erro do gancho não falha a ingestão: a
+   * mensagem fica na caixa como sempre (o gancho regista os seus erros onde fizer sentido).
+   */
+  registerIngestHook(hook: IngestHook) {
+    this.ingestHooks.push(hook);
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly minio: MinioService,
@@ -65,7 +96,7 @@ export class EmailService {
 
     const { contactId, companyId } = await this.matchContactAndCompany([dto.fromAddress, ...dto.toAddresses]);
 
-    return this.prisma.emailMessage.create({
+    const created = await this.prisma.emailMessage.create({
       data: {
         accountId: account.id,
         direction: "INBOUND",
@@ -92,6 +123,16 @@ export class EmailService {
       },
       include: MESSAGE_INCLUDE,
     });
+
+    const extras: IngestExtras = { inReplyTo: dto.inReplyTo, references: dto.references, autoReply: dto.autoReply };
+    for (const hook of this.ingestHooks) {
+      try {
+        await hook(created, extras);
+      } catch (err) {
+        this.logger.error(`Gancho da ingestão falhou na mensagem ${created.id}: ${(err as Error).message}`);
+      }
+    }
+    return created;
   }
 
   async send(dto: SendEmailDto) {
