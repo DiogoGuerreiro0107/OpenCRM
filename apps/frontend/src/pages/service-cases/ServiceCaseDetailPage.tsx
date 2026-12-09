@@ -12,6 +12,7 @@ import { errorMessage } from "@/lib/errors";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
+import { ChecklistSection } from "@/components/ChecklistSection";
 import { TimeSection } from "@/components/time/TimeSection";
 import { ReadOnlyFieldset } from "@/components/ReadOnly";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -124,6 +125,7 @@ export function ServiceCaseDetailPage() {
   const queryClient = useQueryClient();
   const canEdit = useCanWrite("dailyWork");
   const equipmentOn = useModuleEnabled("equipamentos");
+  const checklistsOn = useModuleEnabled("checklists");
   const { data: sc, isLoading, isError } = useQuery({ queryKey: ["service-cases", "one", id], queryFn: () => getServiceCase(id) });
   const [form, setForm] = useState(() => formOf(null));
   // O formulário copia a assistência só ao abri-la (ou ao gravar): o tempo real atualiza o resto da ficha sem apagar o
@@ -272,6 +274,13 @@ export function ServiceCaseDetailPage() {
               </form>
             </CardContent>
           </Card>
+          {checklistsOn && (
+            <Card>
+              <CardContent className="pt-6">
+                <ChecklistSection taskId={sc.workItemId} closed={w.status === "DONE" || w.status === "CANCELLED"} canEdit={canEdit} emptyText="Sem checklist." />
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardHeader>
               <CardTitle>Peças</CardTitle>

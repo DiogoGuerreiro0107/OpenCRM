@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d a 2026-12-09). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d e 9e a 2026-12-09). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -571,3 +571,107 @@ anterior. Pára-se quando se quiser, ou acaba numa data ou ao fim de N vezes.
 - **Browser** (base de testes): lista das séries (ativas e paradas), bloco «Repetir» no diálogo, concluir a última e
   ver nascer a seguinte (prazo contado do dia do fecho), configurar no calendário com data final (aviso da data antes
   do prazo e Guardar desativado), ícone e resumo na lista das tarefas, «Parar» na página das séries.
+
+---
+
+## Pacote 9e — Checklists (plano, 2026-12-09)
+**Objetivo:** cada **tipo de tarefa** pode ter uma **checklist modelo** (ex.: «Visita»: verificar contadores, limpar,
+testar impressão; «Assistência»: diagnóstico, peças, teste final). Cada tarefa nova desse tipo recebe uma **cópia**;
+os itens marcam-se com **quem** e **quando**. Opcionalmente, o tipo tem um **portão**: a tarefa **não se conclui** sem a
+checklist completa.
+
+### O que já existe
+- **Tipos de tarefa** (Fase 2a) com passos (2b), configurados pelo Administrador em Configurações › Tipos de tarefa
+  (o diálogo do tipo já tem a secção dos passos). As assistências são tarefas do tipo «Assistência», com página própria.
+- **Ganchos de escrita** das tarefas (`TasksService.registerWriteHook`, 9c), que correm venha a escrita de onde vier
+  (diálogo, quadro, automações, repetição, encomendas, assistências).
+- Fechar uma tarefa passa sempre por `TasksService.update` (estado ou passo de uma categoria fechada).
+
+### Modelo
+- **`ChecklistTemplate`** (um por tipo, chave = o tipo; apaga-se com o tipo): **obrigatória** (o portão) e os itens
+  **`ChecklistTemplateItem`** (texto de 1 a 200 caracteres, ordem). No máximo 50 itens.
+- **`TaskChecklistItem`** (os itens de uma tarefa; apagam-se com ela): texto, ordem, **veio do modelo** (sim/não),
+  **marcado em** e **marcado por** (os dois ou nenhum — CHECK). No máximo 100 por tarefa.
+
+### Regras
+- **Cópia:** ao criar uma tarefa (por qualquer caminho, também as da repetição do 9d e as das automações), os itens do
+  modelo do tipo copiam-se para ela, por marcar. Mudar o modelo **não** mexe nas tarefas que já existem.
+- **Mudar o tipo** de uma tarefa em aberto: saem os itens do modelo antigo **por marcar**, entram os do modelo novo; os
+  marcados e os acrescentados à mão ficam. Numa tarefa fechada, a checklist não muda.
+- **Na tarefa:** marcar e desmarcar (guarda quem e quando), acrescentar itens, mudar o texto, apagar. Só com a tarefa
+  **em aberto** (fechada, a checklist fica como registo; reabre-se para mexer).
+- **Portão** (tipo com checklist obrigatória): a tarefa só fica **concluída** com **todos** os itens marcados (os do
+  modelo e os acrescentados). **Cancelar** não tem portão. Os itens que vieram do modelo não se apagam (marcam-se); os
+  acrescentados sim. Criar uma tarefa já concluída de um tipo com portão e itens no modelo é recusado. O portão vê o
+  estado final (concluir pelo estado, pelo passo do quadro ou mudando o tipo ao mesmo tempo).
+- **Ao mesmo tempo:** concluir e mexer na checklist trancam a linha da tarefa (`FOR UPDATE`) e verificam sob o trinco:
+  não há como concluir com um item a ser desmarcado no mesmo instante.
+- Sem timeline por cada item (quem e quando ficam no item); a timeline já regista o fecho da tarefa.
+
+### Permissões e módulo
+- **Módulo «Checklists»** (sem dependências; ligado por omissão: sem nenhum modelo, nada muda).
+- Modelos: só o Administrador (como os tipos). Checklist das tarefas: quem pode escrever tarefas (área «Trabalho
+  diário»); ver: todos.
+- Com o módulo desligado: a API dá 404, as tarefas novas não recebem checklist, o portão não se aplica e a interface
+  esconde tudo. As checklists que existem ficam guardadas e voltam a aparecer ao ligar.
+
+### API
+- `GET /work-item-types/:id/checklist` → `{ typeId, required, items: [{ id, label }] }`.
+- `PUT /work-item-types/:id/checklist` `{ required, items: [{ label }] }` — substitui o modelo (Administrador).
+- `GET /tasks/:id/checklist` → `{ required, items: [{ id, label, fromTemplate, checkedAt, checkedBy }] }`.
+- `POST /tasks/:id/checklist` `{ label }`; `PATCH /tasks/:id/checklist/:itemId` `{ checked?, label? }`;
+  `DELETE /tasks/:id/checklist/:itemId`.
+- As tarefas trazem o resumo `checklist: { total, done }` (para a lista).
+
+### Interface
+- **Configurações › Tipos de tarefa › diálogo do tipo:** secção **«Checklist»** (itens: acrescentar, mudar o texto,
+  subir/descer, apagar; «Não deixa concluir sem a checklist completa»; Guardar).
+- **Diálogo da tarefa** e **página da assistência:** secção **«Checklist»** com caixas de marcar, quem e quando, o
+  progresso («3 de 5»), acrescentar e apagar. Com o portão e itens por marcar, um aviso junto ao estado.
+- **Lista das tarefas:** o progresso («3/5») junto ao título.
+
+### Fora do 9e
+- Itens obrigatórios um a um, «não aplicável», respostas (texto, número, foto), secções na checklist.
+- Gatilho de automação «checklist completa»; checklists nas leads, negócios ou encomendas.
+- Copiar para a tarefa seguinte da repetição os itens acrescentados à mão (a seguinte recebe o modelo do tipo).
+- O portão ao apagar um passo de um tipo (o Administrador move os itens para outro passo, sem portão).
+
+### Migração
+- Tabelas novas `ChecklistTemplate`, `ChecklistTemplateItem`, `TaskChecklistItem`, com CHECKs (texto, quem e quando).
+  Só acrescenta; ensaio numa cópia da base de desenvolvimento, com reversão.
+
+### Validação prevista
+- **Unitários:** normalizar o modelo (textos, limites), mudar o tipo (o que sai e o que entra), o portão.
+- **E2E:** modelo (só Administrador, validações, substituir), cópia ao criar (também pela repetição), mudar o tipo,
+  marcar com quem e quando, acrescentar/mudar/apagar, tarefa fechada, portão (estado, passo, cancelar, criar concluída,
+  mudar o tipo ao concluir), ao mesmo tempo, resumo na lista, módulo desligado, permissões.
+- **Prova por mutação**, **ensaio da migração**, **browser** (modelo no tipo, checklist no diálogo e na assistência,
+  portão, progresso na lista).
+
+### Execução do 9e (2026-12-09)
+**Implementado como planeado**, com estes pormenores:
+- **Portão genérico das tarefas:** `TasksService.registerDoneGuard` — corre quando uma tarefa fica concluída (criada
+  assim, ou a passar a concluída pelo estado ou pelo passo), dentro de uma transação com a linha da tarefa trancada, e
+  a escrita grava-se nessa mesma transação. Guardar outra vez uma tarefa já concluída não passa pelo portão.
+- **Ganchos das escritas** ganharam o estado anterior (`previousStatus`): a troca dos itens ao mudar o tipo faz-se
+  quando a tarefa estava em aberto, também se se concluir na mesma escrita (como o portão contou).
+- As respostas das tarefas trazem `checklist: { total, done }`, lido depois dos ganchos (a tarefa nova já vem com o
+  modelo copiado).
+- **Interface:** secção «Checklist» no diálogo do tipo (editar, ordenar, portão; grava de uma vez), no diálogo da tarefa
+  e na página da assistência (cada mudança grava logo; Enter não submete o formulário à volta); aviso junto ao estado
+  quando se escolhe «Concluída» com itens por marcar; a recusa do servidor desaparece ao mexer na checklist; progresso
+  «3/5» na lista das tarefas.
+
+**Validação:**
+- 9 e2e novos (`checklists.e2e-spec.ts`) e 4 unitários (`checklist-rules.spec.ts`); listas dos módulos atualizadas.
+  Bateria completa: 680 e2e e 457 unitários.
+- **Prova por mutação:** 62 de 63 mutações apanhadas por falhas reais dos testes. A que escapa é equivalente: a
+  verificação «já copiado» ao criar (o gancho corre uma só vez por tarefa criada). As duas que escaparam na primeira
+  passagem levaram a testes novos (o total da mensagem do portão ao mudar o tipo; guardar uma tarefa já concluída com
+  o portão ligado depois).
+- **Migração:** ensaiada numa cópia da base de desenvolvimento (aplica; CHECKs dos textos e de quem e quando; o tipo e
+  a tarefa levam o modelo e os itens; quem marcou não se apaga; sem desvio entre o schema e as migrações; reverte para
+  um estado igual ao original). Aplicada à base de desenvolvimento depois de uma cópia de segurança.
+- **Browser** (base de testes): modelo no diálogo do tipo (acrescentar com Enter, subir, guardar; as tarefas que já
+  existiam não mudam), progresso na lista, portão (aviso, recusa do servidor, marcar com quem e quando, item à mão,
+  concluir), tarefa concluída só para leitura, checklist na página da assistência (mudar o texto, apagar, marcar).

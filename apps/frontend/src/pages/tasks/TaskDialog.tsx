@@ -8,6 +8,8 @@ import { TASK_STATUS_LABELS, categoryForStatus } from "./task-labels";
 import { STEP_CATEGORY_LABELS } from "@/lib/workflows-api";
 import { errorMessage } from "@/lib/errors";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
+import { ChecklistSection } from "@/components/ChecklistSection";
+import { getTaskChecklist } from "@/lib/checklists-api";
 import { CompanyPicker, ContactPicker, UserPicker } from "@/components/pickers";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -126,6 +128,16 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
     ? form.stepId
     : (steps.find((s) => s.category === categoryForStatus(form.status)) ?? steps[0])?.id ?? "";
 
+  // Checklist (Fase 9e): com o modelo obrigatório e itens por marcar, avisa ao escolher «concluída» (o servidor recusa).
+  const checklistsOn = useModuleEnabled("checklists");
+  const { data: checklist } = useQuery({ queryKey: ["task-checklist", task?.id], queryFn: () => getTaskChecklist(task!.id), enabled: open && !!task && checklistsOn });
+  const concluding = hasSteps ? steps.find((s) => s.id === stepValue)?.category === "DONE" : form.status === "DONE";
+  const missingChecks = checklist ? checklist.items.filter((i) => !i.checkedAt).length : 0;
+  const checklistWarning =
+    checklist?.required && concluding && task?.status !== "DONE" && typeValue === task?.typeId && missingChecks > 0
+      ? `A checklist é obrigatória para concluir: falta${missingChecks === 1 ? "" : "m"} marcar ${missingChecks} ite${missingChecks === 1 ? "m" : "ns"}.`
+      : null;
+
   // As assistências não se repetem (os dados delas não se copiam).
   const showRecurrence = recurrencesOn && typeValue !== "ASSISTENCIA";
   const recurrenceIssue = showRecurrence ? recurrenceProblem(recurrence, form.dueDate) : null;
@@ -133,6 +145,8 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ["tasks"] });
     queryClient.invalidateQueries({ queryKey: ["task-recurrences"] });
+    // Mudar o tipo troca os itens do modelo (Fase 9e).
+    queryClient.invalidateQueries({ queryKey: ["task-checklist"] });
   }
 
   const saveMutation = useMutation({
@@ -172,6 +186,12 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
       onClose();
     },
   });
+
+  // Mexer na checklist depois de o portão recusar: a recusa antiga deixa de valer (o aviso acima recalcula-se).
+  const resetSave = saveMutation.reset;
+  useEffect(() => {
+    resetSave();
+  }, [checklist, resetSave]);
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteTask(task!.id),
@@ -380,6 +400,13 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
         {showRecurrence && <RecurrenceFields value={recurrence} onChange={setRecurrenceForm} current={task?.recurrence} occurrence={task?.occurrence} />}
         </ReadOnlyFieldset>
 
+        {task && checklistsOn && (
+          <div className="border-t border-border pt-3">
+            {/* A checklist do tipo GUARDADO; cada mudança grava logo (não espera pelo Guardar). */}
+            <ChecklistSection taskId={task.id} closed={task.status === "DONE" || task.status === "CANCELLED"} canEdit={!readOnly} />
+          </div>
+        )}
+
         {task && (
           <div className="space-y-2 border-t border-border pt-3">
             {/* Campos de todas as tarefas e do tipo GUARDADO (mudar o tipo mostra os do novo depois de guardar). */}
@@ -388,6 +415,7 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
         )}
 
         {recurrenceIssue && <p className="text-sm text-amber-700">{recurrenceIssue}</p>}
+        {checklistWarning && <p className="text-sm text-amber-700">{checklistWarning}</p>}
         {saveMutation.isError && (
           <p className="text-sm text-red-600">{errorMessage(saveMutation.error, "Não foi possível guardar a tarefa. Tenta novamente.")}</p>
         )}

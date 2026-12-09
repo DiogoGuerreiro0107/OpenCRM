@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -257,6 +257,15 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     dependsOn: [],
     defaultEnabled: true,
     permissions: ["data:dailyWork:write", "jobs:schedule"],
+  },
+  {
+    id: "checklists",
+    label: "Checklists",
+    description:
+      "Lista de verificação por tipo de tarefa, copiada para cada tarefa nova desse tipo; os itens marcam-se com quem e quando. Opcionalmente, o tipo não deixa concluir as tarefas sem a checklist completa. Sem nenhum modelo, nada muda.",
+    dependsOn: [],
+    defaultEnabled: true,
+    permissions: ["data:dailyWork:write"],
   },
   {
     id: "compras",

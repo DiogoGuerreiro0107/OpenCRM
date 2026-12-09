@@ -180,6 +180,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Contratos de impressão gerida e leituras dos contadores: equipamentos cobertos, renda e páginas incluídas por período, preço das páginas a mais; períodos calculados pelas leituras, fechados (fotografia) e marcados como faturados; separador «Por faturar»; gatilho «leitura em falta» com a regra «Pedir leituras em falta» (Fase 9b)
   - [x] SLA das assistências: políticas com prazos de resposta e de resolução por prioridade (horário de trabalho ou 24 horas; a geral ou a do contrato), estado a cumprir / em risco / falhado na ficha e na lista (com filtro), gatilhos «SLA em risco» e «SLA falhado» de 5 em 5 minutos com a regra «Avisar SLA falhado», cumprimento nos indicadores (Fase 9c)
   - [x] Tarefas recorrentes: diárias, semanais, mensais ou anuais (a cada N), a seguinte copia a última quando ela fecha ou no calendário com antecedência (as datas perdidas saltam-se); fim numa data ou ao fim de N vezes; parar e reativar; página das séries (Fase 9d)
+  - [x] Checklists: modelo por tipo de tarefa copiado para cada tarefa nova; itens marcados com quem e quando, acrescentados e apagados na tarefa e na assistência; portão opcional «não conclui sem a checklist completa» (cancelar passa); progresso na lista das tarefas (Fase 9e)
 
 ### Por fazer (backlog)
 

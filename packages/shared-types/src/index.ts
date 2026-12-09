@@ -247,6 +247,8 @@ export interface Task {
   recurrenceId?: string | null;
   occurrence?: number | null;
   recurrence?: TaskRecurrenceRef | null;
+  /** Resumo da checklist (Fase 9e): quantos itens e quantos marcados. */
+  checklist?: { total: number; done: number };
   createdAt: string;
   updatedAt: string;
 }
@@ -1430,4 +1432,32 @@ export interface TaskRecurrence extends TaskRecurrenceRef {
 /** Linha da lista das séries (`GET /task-recurrences`). */
 export interface TaskRecurrenceRow extends TaskRecurrence {
   latestTask: { id: string; title: string; dueDate: string | null; status: TaskStatus; occurrence: number | null; assignee: { id: string; name: string } } | null;
+}
+
+// Checklists (Fase 9e, docs/plano-fase-9-extras.md).
+
+/** Modelo da checklist de um tipo (`GET/PUT /work-item-types/:id/checklist`). */
+export interface ChecklistTemplate {
+  typeId: string;
+  /** Portão: as tarefas do tipo só se concluem com todos os itens marcados. */
+  required: boolean;
+  items: Array<{ id: string; label: string }>;
+}
+
+export interface TaskChecklistItem {
+  id: string;
+  label: string;
+  sortOrder: number;
+  /** Veio do modelo do tipo (com o portão não se apaga). */
+  fromTemplate: boolean;
+  checkedAt: string | null;
+  checkedBy: { id: string; name: string } | null;
+}
+
+/** Checklist de uma tarefa (`/tasks/:id/checklist`). */
+export interface TaskChecklist {
+  taskId: string;
+  /** O tipo da tarefa tem checklist obrigatória. */
+  required: boolean;
+  items: TaskChecklistItem[];
 }

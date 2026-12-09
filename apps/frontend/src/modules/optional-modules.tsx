@@ -143,6 +143,9 @@ export const slaModule: FrontendModule = {
   routes: [{ path: "/configuracoes/sla", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/SlaSettingsPage").then((m) => ({ default: m.SlaSettingsPage }))) }],
 };
 
+/** Checklists (Fase 9e): sem página própria — o modelo no diálogo do tipo, a checklist na tarefa e na assistência. */
+export const checklistsModule: FrontendModule = { id: "checklists" };
+
 export const recurrencesModule: FrontendModule = {
   id: "recorrentes",
   nav: [{ id: "recorrentes:list", label: "Tarefas recorrentes", icon: Repeat, to: "/tarefas/recorrentes", section: "main", order: 30.5 }],
