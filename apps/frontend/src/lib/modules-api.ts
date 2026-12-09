@@ -1,6 +1,6 @@
 import { api } from "./api";
 
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes";
 
 export interface ModuleView {
   id: ModuleId;

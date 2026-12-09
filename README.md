@@ -179,6 +179,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Equipamentos dos clientes: ficha com marca, modelo, série única, compra e garantia (calculada pela data); assistências ligadas ao equipamento (copiam os dados e a garantia), «Criar ficha do equipamento» a partir de uma assistência; retirar em vez de apagar; cartão na empresa e no contacto (Fase 9a)
   - [x] Contratos de impressão gerida e leituras dos contadores: equipamentos cobertos, renda e páginas incluídas por período, preço das páginas a mais; períodos calculados pelas leituras, fechados (fotografia) e marcados como faturados; separador «Por faturar»; gatilho «leitura em falta» com a regra «Pedir leituras em falta» (Fase 9b)
   - [x] SLA das assistências: políticas com prazos de resposta e de resolução por prioridade (horário de trabalho ou 24 horas; a geral ou a do contrato), estado a cumprir / em risco / falhado na ficha e na lista (com filtro), gatilhos «SLA em risco» e «SLA falhado» de 5 em 5 minutos com a regra «Avisar SLA falhado», cumprimento nos indicadores (Fase 9c)
+  - [x] Tarefas recorrentes: diárias, semanais, mensais ou anuais (a cada N), a seguinte copia a última quando ela fecha ou no calendário com antecedência (as datas perdidas saltam-se); fim numa data ou ao fim de N vezes; parar e reativar; página das séries (Fase 9d)
 
 ### Por fazer (backlog)
 

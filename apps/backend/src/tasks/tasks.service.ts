@@ -26,6 +26,10 @@ const TASK_INCLUDE = {
   salesOrder: { select: { id: true, number: true } },
   proposal: { select: { id: true, number: true, title: true } },
   reminders: { orderBy: { remindAt: "asc" as const } },
+  /** Série de repetição (Fase 9d); o n.º da tarefa nela vem em `occurrence`. */
+  recurrence: {
+    select: { id: true, frequency: true, interval: true, mode: true, leadDays: true, endDate: true, maxOccurrences: true, status: true, occurrences: true, nextDueAt: true },
+  },
 };
 
 /**
@@ -219,8 +223,8 @@ export class TasksService implements OnModuleInit {
    * pessoa (ou a API) e começa uma cadeia nova.
    */
   async create(
-    /** `leadId` e `salesOrderId` (Fase 6c) só por código: a API não os aceita. */
-    dto: CreateTaskDto & { leadId?: string; salesOrderId?: string },
+    /** `leadId` e `salesOrderId` (Fase 6c) e a série (9d) só por código: a API não os aceita. */
+    dto: CreateTaskDto & { leadId?: string; salesOrderId?: string; recurrenceId?: string; occurrence?: number },
     creatorId: string,
     chain?: Chain,
     /** Grava dados ligados (ex.: os da assistência) antes das automações, para o «criado» já os ver. */

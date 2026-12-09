@@ -243,6 +243,10 @@ export interface Task {
   reminders: Reminder[];
   /** Quando fechou (concluída ou cancelada); vazio em aberto. Fase 4c. */
   closedAt?: string | null;
+  /** Série de repetição (Fase 9d) e o n.º da tarefa nela. */
+  recurrenceId?: string | null;
+  occurrence?: number | null;
+  recurrence?: TaskRecurrenceRef | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1382,4 +1386,48 @@ export interface ProposalSummary extends ProposalBase {
 export interface Proposal extends ProposalBase {
   createdBy: { id: string; name: string } | null;
   lines: ProposalLine[];
+}
+
+// Fase 9d — tarefas recorrentes (docs/plano-fase-9-extras.md).
+export type RecurrenceFrequency = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
+/** Quando nasce a tarefa seguinte: quando a anterior fecha, ou no calendário (com antecedência). */
+export type RecurrenceMode = "AFTER_CLOSE" | "ON_SCHEDULE";
+/** Parada = alguém a parou; terminada = chegou à data final ou ao n.º de vezes. */
+export type RecurrenceStatus = "ACTIVE" | "STOPPED" | "FINISHED";
+
+/** O que se escolhe ao configurar (`PUT /tasks/:id/recurrence`). `endDate` = AAAA-MM-DD. */
+export interface TaskRecurrenceInput {
+  frequency: RecurrenceFrequency;
+  interval: number;
+  mode: RecurrenceMode;
+  leadDays?: number;
+  endDate?: string | null;
+  maxOccurrences?: number | null;
+}
+
+/** A série, como vem dentro de uma tarefa (`endDate` como instante ISO, meia-noite UTC). */
+export interface TaskRecurrenceRef {
+  id: string;
+  frequency: RecurrenceFrequency;
+  interval: number;
+  mode: RecurrenceMode;
+  leadDays: number;
+  endDate: string | null;
+  maxOccurrences: number | null;
+  status: RecurrenceStatus;
+  /** Quantas tarefas a série criou (o n.º da última). */
+  occurrences: number;
+  nextDueAt: string | null;
+}
+
+/** A série, nas respostas da API da repetição (`endDate` = AAAA-MM-DD). */
+export interface TaskRecurrence extends TaskRecurrenceRef {
+  /** «Repete-se todos os meses, no calendário (7 dias antes), até 31/12/2027». */
+  summary: string;
+  createdAt: string;
+}
+
+/** Linha da lista das séries (`GET /task-recurrences`). */
+export interface TaskRecurrenceRow extends TaskRecurrence {
+  latestTask: { id: string; title: string; dueDate: string | null; status: TaskStatus; occurrence: number | null; assignee: { id: string; name: string } } | null;
 }

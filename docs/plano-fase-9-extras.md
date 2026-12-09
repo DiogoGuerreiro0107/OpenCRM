@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d a 2026-12-09). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -445,3 +445,129 @@ passam a dizer quantas cumpriram.
   coluna e filtro da lista, cartão da ficha (falhado → mudar o passo e a prioridade → resposta cumprida e prazos
   recalculados), seletor da política no contrato (com pesquisa; só as ativas) e a nota na timeline, cartão nos
   indicadores e o prazo do SLA no editor das automações.
+
+---
+
+## Pacote 9d — Tarefas recorrentes (plano, 2026-12-09)
+**Objetivo:** uma tarefa pode **repetir-se** (diária, semanal, mensal ou anual, a cada N): visitas de manutenção,
+renovações, rotinas. A seguinte nasce **quando a anterior fecha** ou **no calendário** (com antecedência), copiando a
+anterior. Pára-se quando se quiser, ou acaba numa data ou ao fim de N vezes.
+
+### O que já existe
+- **Tarefas** (`WorkItem`, Fases 2–3): tipo (com ou sem passos), prioridade, prazo (data e hora), horário marcado,
+  lembretes, responsável, ligações (contacto, empresa, negócio…). `closedAt` mantido por trigger. Ganchos de escrita
+  (`TasksService.registerWriteHook`, 9c) que correm venha a escrita de onde vier.
+- **Tarefas agendadas** do núcleo e das extensões (E1.2), com página própria; **módulos** com definições (E1.3).
+- Contas de datas no fuso da empresa (`dayIn`, `zonedTime`) e de meses com o dia limitado ao fim do mês (9b).
+
+### Modelo
+- **`TaskRecurrence`** (a série): **frequência** (`DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`), **a cada N** (1 a 99),
+  **modo** (`AFTER_CLOSE` = quando a anterior fecha; `ON_SCHEDULE` = no calendário), **antecedência** em dias (0 a 365,
+  só no calendário), **fim** opcional (até uma data, ou **N vezes** de 1 a 999 — no máximo um dos dois), **estado**
+  (`ACTIVE`, `STOPPED` = parada por alguém, `FINISHED` = chegou ao fim), **quantas criou**, e para o calendário a
+  **âncora** (o prazo de onde se conta), o **passo** seguinte e o **próximo prazo** (`nextDueAt`). Quem criou.
+- **`WorkItem.recurrenceId`** e **`WorkItem.occurrence`** (n.º na série): os dois ou nenhum (CHECK); únicos juntos — é
+  isto que garante que cada ocorrência nasce **uma só vez**, mesmo com duas escritas ao mesmo tempo.
+
+### Regras
+- **Começar:** numa tarefa **em aberto**, **com prazo**, que **não seja uma assistência** (os dados próprios da
+  assistência — equipamento, SLA, peças — não se copiam). A tarefa passa a ser a n.º 1 da série.
+- **A seguinte copia a última** que existe na série (a de número mais alto): título, descrição, tipo, prioridade,
+  responsável, contacto, empresa, negócio, e o horário marcado e os lembretes **deslocados** como o prazo. Nasce no
+  início do fluxo (estado/passo por omissão do tipo). Não copia: resultado, proposta, lead, encomenda, campos
+  personalizados, tempos. Editar a última tarefa muda portanto as seguintes.
+- **Prazos** contados em hora de parede no fuso da empresa (a hora do prazo mantém-se, também na mudança da hora). Mês
+  e ano guardam o dia: de 31 de janeiro, mensal → 28/29 de fevereiro → 31 de março (conta-se sempre da âncora, sem
+  arrastar); 29 de fevereiro, anual → 28 de fevereiro nos outros anos. Semanal = o mesmo dia da semana.
+- **Quando a anterior fecha** (concluída **ou** cancelada — para acabar, pára-se a série): se a tarefa fechada é a
+  última da série, nasce a seguinte com prazo = **dia do fecho + N** (dias, semanas, meses, anos), à hora do prazo da
+  que fechou. Reabrir e fechar outra vez não cria outra; fechar uma tarefa mais antiga da série também não.
+- **No calendário:** as ocorrências seguem a âncora (prazo da n.º 1, ou da última quando se muda a repetição). Cada uma
+  nasce quando faltam **antecedência** dias ou menos para o prazo (0 = no próprio dia), mesmo que a anterior esteja em
+  aberto. Uma tarefa agendada de **hora a hora** cria as que entraram na janela; as datas que já passaram sem serem
+  criadas (servidor parado, módulo desligado) **saltam-se** — não se criam tarefas atrasadas. No máximo 50 por série
+  e passagem.
+- **Fim:** antes de criar, se passaria do **N.º máximo** ou o prazo passaria da **data final**, a série fica
+  **terminada**. Sem nenhuma tarefa na série (todas apagadas), também.
+- **Mudar a repetição** (numa tarefa da série): a âncora passa a ser o prazo da última tarefa e os valores novos valem
+  dali para a frente. **Parar:** a série fica parada (as tarefas existentes ficam). Voltar a configurar numa tarefa de
+  uma série parada ou terminada reativa-a (com a âncora na última).
+- **Timeline** da tarefa: «Repete-se: …» ao configurar, «Deixou de se repetir» ao parar, e na tarefa nova «Criada pela
+  repetição (n.º X)». As tarefas novas passam pelo caminho normal (ganchos, automações «criada»).
+- Quem «cria» as tarefas novas, para as automações: quem configurou a série.
+
+### Permissões e módulo
+- **Módulo «Tarefas recorrentes»** (sem dependências; ligado por omissão: sem nenhuma série, nada muda). Tarefa
+  agendada própria «Tarefas recorrentes» (de hora a hora).
+- Configurar e parar: quem pode escrever tarefas (área «Trabalho diário»); ver: todos.
+- Com o módulo desligado: a API da repetição dá 404, as séries não criam tarefas (nem ao fechar, nem no calendário) e
+  a interface esconde a repetição. Ao voltar a ligar, as do calendário seguem a partir de hoje (as datas perdidas
+  saltam-se).
+
+### API
+- `PUT /tasks/:id/recurrence` `{ frequency, interval, mode, leadDays?, endDate?, maxOccurrences? }` — começa a série
+  com esta tarefa, ou muda (e reativa) a série a que ela pertence; no calendário, cria logo as que já estão na janela.
+- `DELETE /tasks/:id/recurrence` — pára a série da tarefa.
+- `GET /task-recurrences` (paginada; pesquisa pelo título das tarefas; filtro do estado): a série, a última tarefa e o
+  próximo prazo.
+- As tarefas trazem `occurrence` e o bloco `recurrence` (configuração, estado, criadas, próximo prazo).
+
+### Interface
+- **Diálogo da tarefa:** bloco **«Repetir»** (não repete / diária / semanal / mensal / anual, «a cada N», quando nasce
+  a seguinte, antecedência, fim) e um resumo em texto («Repete-se todos os meses, no calendário; próxima a 9/1/2027»).
+  Parar a repetição. Nas assistências o bloco não aparece.
+- **Lista das tarefas:** ícone de repetição junto ao título (com o resumo).
+- **Tarefas › Recorrentes:** lista das séries (paginada, com pesquisa e filtro do estado), com o resumo, a última
+  tarefa, o próximo prazo, quantas criou, e «Parar».
+
+### Fora do 9d
+- Vários dias da semana (ex.: segundas e quintas), «a primeira segunda-feira do mês», dias úteis, feriados.
+- Copiar campos personalizados, checklists (9e) ou dados de assistência; repetir assistências (visitas de manutenção
+  como tarefas do tipo «Visita»); criar tarefas atrasadas das datas perdidas.
+
+### Migração
+- Tabela nova `TaskRecurrence`, enums novos, colunas novas opcionais em `WorkItem` (`recurrenceId`, `occurrence`),
+  índice único e CHECKs. Só acrescenta; ensaio numa cópia da base de desenvolvimento, com reversão.
+
+### Validação prevista
+- **Unitários:** prazos de cada frequência (fim do mês, 29 de fevereiro, a cada N, mudança da hora), o prazo depois do
+  fecho, as datas saltadas, o fim (data e N vezes), o resumo.
+- **E2E:** começar (validações: sem prazo, fechada, assistência, N, fim), ao fechar (cópia, deslocados, cancelar
+  também, reabrir não duplica, uma mais antiga não cria, ao mesmo tempo só uma), no calendário (janela da
+  antecedência, datas saltadas, a anterior em aberto, tarefa agendada), fim (data, N vezes), mudar, parar e reativar,
+  lista das séries, módulo desligado, permissões.
+- **Prova por mutação**, **ensaio da migração**, **browser** (configurar no diálogo, fechar e ver a seguinte, lista das
+  séries, parar).
+
+### Execução do 9d (2026-12-09)
+**Implementado como planeado**, com estas diferenças e pormenores:
+- **Reserva dos números:** cada passagem tranca a série (`FOR UPDATE`), conta os números que vai criar e só depois cria
+  as tarefas (fora da transação, pelo `TasksService.create` normal). Se uma falha, a série volta ao último n.º criado e
+  fica **parada**, com a razão na timeline da última tarefa. O índice único (série, n.º) é a última defesa.
+- **Fechar:** o gancho das escritas corre quando o estado mudou e a tarefa ficou fechada; a hora do fecho é a
+  `closedAt` (trigger). Um erro ao criar a seguinte só vai para o registo: a tarefa fecha na mesma.
+- **Fim depois do fecho:** a data final compara-se com o prazo da seguinte (o dia do fecho + N); com N vezes, conta o
+  n.º da seguinte.
+- **Calendário:** `nextDueAt` guarda o próximo prazo; a tarefa agendada só olha para as séries com o prazo a menos de
+  «antecedência + 1» dias (um dia de folga para os limites do dia no fuso) e decide ao certo em `planSchedule`. Ao
+  configurar no calendário criam-se logo as que já estão na janela. Sem nenhuma tarefa na série, termina.
+- **Mudar a repetição:** a âncora passa a ser o prazo da última tarefa (que tem de ter prazo); validações do fim contra
+  esse prazo e contra o número de tarefas já criadas.
+- **Tarefa agendada «Tarefas recorrentes»** (de hora a hora, pausa ao fim de 3 falhas, não regista as corridas sem
+  nada); diz quantas tarefas criou; com o módulo desligado não corre (409).
+- **Interface:** bloco «Repetir» no diálogo da tarefa (escondido nas assistências e com o módulo desligado), com o
+  aviso dos erros antes de gravar (data final antes do prazo, sem prazo, os dois fins); o ícone de repetição aparece
+  em todas as tarefas de uma série ativa; página **Tarefas recorrentes** (paginada, pesquisa pelo título, filtro do
+  estado, abrir a última tarefa, «Parar»).
+
+**Validação:**
+- 7 e2e novos (`recurrences.e2e-spec.ts`) e 10 unitários (`recurrence-rules.spec.ts`); listas dos módulos atualizadas.
+  Bateria completa: 671 e2e e 453 unitários.
+- **Prova por mutação:** 62 de 64 mutações apanhadas por falhas reais dos testes. As duas que escapam são equivalentes: a tarefa agendada com o módulo desligado (o `JobsService` já não a corre) e o estado da série verificado de novo sob o trinco no calendário (a pesquisa só traz séries ativas; protege só de uma paragem pelo meio). As cinco que escaparam na primeira passagem levaram a testes novos (mudar para o calendário conta da última, fechar no calendário não cria, a hora do prazo da última, a janela da tarefa agendada com antecedência, a data final com hora).
+- **Migração:** ensaiada numa cópia da base de desenvolvimento (aplica; CHECKs do «a cada», da antecedência, do n.º de
+  vezes, dos dois fins, das criadas e do passo; série e n.º juntos na tarefa e únicos; uma série com tarefas não se
+  apaga; sem desvio entre o schema e as migrações; reverte para um estado igual ao original). Aplicada à base de
+  desenvolvimento depois de uma cópia de segurança.
+- **Browser** (base de testes): lista das séries (ativas e paradas), bloco «Repetir» no diálogo, concluir a última e
+  ver nascer a seguinte (prazo contado do dia do fecho), configurar no calendário com data final (aviso da data antes
+  do prazo e Guardar desativado), ícone e resumo na lista das tarefas, «Parar» na página das séries.

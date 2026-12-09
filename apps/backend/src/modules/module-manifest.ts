@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -248,6 +248,15 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         default: "75",
       },
     ],
+  },
+  {
+    id: "recorrentes",
+    label: "Tarefas recorrentes",
+    description:
+      "Tarefas que se repetem (diárias, semanais, mensais ou anuais, a cada N): a seguinte nasce quando a anterior fecha ou no calendário, com antecedência, copiando a anterior. Para visitas de manutenção, renovações e rotinas. Sem nenhuma série, nada muda.",
+    dependsOn: [],
+    defaultEnabled: true,
+    permissions: ["data:dailyWork:write", "jobs:schedule"],
   },
   {
     id: "compras",
