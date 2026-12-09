@@ -944,3 +944,29 @@ Terceiro pacote da [Fase 9](plano-fase-9-extras.md).
 - **Validação:** 664 e2e e 443 unitários; 82 de 83 mutações apanhadas por falhas reais dos testes (a que escapa é
   equivalente: o filtro do passo da regra na pesquisa dos prazos, que o motor volta a verificar); ensaio da migração
   com reversão. Detalhes no plano, em «Execução do 9c».
+
+## Fase 9d: tarefas recorrentes (2026-12-09)
+Quarto pacote da [Fase 9](plano-fase-9-extras.md).
+- **Séries** (`TaskRecurrence`): diária, semanal, mensal ou anual, **a cada N** (1 a 99). A tarefa onde se configura
+  passa a ser a **n.º 1**; cada tarefa da série tem o seu n.º, único na série (a base garante que cada uma nasce uma só
+  vez, também com duas escritas ao mesmo tempo).
+- **Só tarefas em aberto, com prazo, e não assistências** (os dados próprios da assistência não se copiam; as visitas
+  de manutenção fazem-se como tarefas do tipo «Visita»).
+- **A seguinte copia a última** que existe na série: título, descrição, tipo, prioridade, responsável, ligações, e o
+  horário marcado e os lembretes deslocados como o prazo. Editar a última muda as seguintes.
+- **Quando a anterior fecha** (concluída **ou cancelada** — para acabar, pára-se a série): prazo = **dia do fecho + N**,
+  à hora do prazo da que fechou. Só a última da série faz nascer a seguinte; reabrir e fechar outra vez não duplica.
+- **No calendário:** os prazos contam-se sempre da âncora (31 de janeiro, mensal → 28/29 de fevereiro → 31 de março),
+  à mesma hora de parede no fuso da empresa. Cada uma nasce quando faltam **N dias de antecedência** ou menos, mesmo
+  com a anterior em aberto. Uma tarefa agendada de **hora a hora** cria-as; as datas que já passaram **saltam-se** (não
+  se criam tarefas atrasadas, p. ex. depois de o módulo estar desligado). No máximo 50 por série e passagem.
+- **Fim:** numa data (o último prazo pode cair nesse dia) ou ao fim de N vezes (1 a 999), não os dois; chegada ao fim,
+  a série fica **terminada**. **Parar** deixa as tarefas como estão; voltar a configurar numa tarefa da série muda-a e
+  reativa-a, contando do prazo da última.
+- Se a tarefa seguinte não se consegue criar (p. ex. a última passou a assistência), a série **pára** com a razão na
+  timeline. As tarefas novas passam pelo caminho normal (ganchos, automações «criada»), «criadas» por quem configurou.
+- **Vários dias da semana, «a primeira segunda-feira», dias úteis e feriados** ficam para depois.
+- **Módulo «Tarefas recorrentes»** (sem dependências, ligado por omissão: sem séries, nada muda). Configurar e parar:
+  quem escreve tarefas (área «Trabalho diário»).
+- **Validação:** 671 e2e e 453 unitários; 62 de 64 mutações apanhadas por falhas reais dos testes (as duas que escapam são
+  equivalentes); ensaio da migração com reversão. Detalhes no plano, em «Execução do 9d».

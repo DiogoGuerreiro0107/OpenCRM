@@ -17,6 +17,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
+import { useModuleEnabled } from "@/lib/useModules";
+import { setRecurrence, stopRecurrence } from "@/lib/recurrences-api";
+import { RecurrenceFields, recurrenceAction, recurrenceFormOf, recurrenceInputOf, recurrenceProblem, type RecurrenceForm } from "./RecurrenceFields";
 
 const PRIORITY_LABELS: Record<TaskPriority, string> = {
   BAIXA: "Baixa",
@@ -81,6 +84,10 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
     companyId: "",
   });
   const [reminders, setReminders] = useState<ReminderRow[]>([]);
+  // Repetição (Fase 9d). Uma tarefa nova criada cuja repetição falhou: guardar outra vez altera essa, não cria outra.
+  const recurrencesOn = useModuleEnabled("recorrentes");
+  const [recurrence, setRecurrenceForm] = useState<RecurrenceForm>(() => recurrenceFormOf(null));
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -102,6 +109,8 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
     setReminders(
       task?.reminders.map((r) => ({ remindAt: toDateTimeLocal(r.remindAt), message: r.message ?? "" })) ?? [],
     );
+    setRecurrenceForm(recurrenceFormOf(task?.recurrence));
+    setCreatedId(null);
   }, [open, task, defaultDueDate, defaultTypeId, defaultStepId, fromProposal]);
   // A proposta da tarefa (ao editar) ou a da tarefa nova.
   const proposal = task ? task.proposal : fromProposal;
@@ -117,12 +126,17 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
     ? form.stepId
     : (steps.find((s) => s.category === categoryForStatus(form.status)) ?? steps[0])?.id ?? "";
 
+  // As assistências não se repetem (os dados delas não se copiam).
+  const showRecurrence = recurrencesOn && typeValue !== "ASSISTENCIA";
+  const recurrenceIssue = showRecurrence ? recurrenceProblem(recurrence, form.dueDate) : null;
+
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    queryClient.invalidateQueries({ queryKey: ["task-recurrences"] });
   }
 
   const saveMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const payload = {
         title: form.title,
         description: form.description || undefined,
@@ -144,8 +158,15 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
           .filter((r) => r.remindAt)
           .map((r) => ({ remindAt: new Date(r.remindAt).toISOString(), message: r.message || undefined })),
       };
-      return task ? updateTask(task.id, payload) : createTask(payload);
+      const targetId = task?.id ?? createdId;
+      const saved = targetId ? await updateTask(targetId, payload) : await createTask(payload);
+      if (!task) setCreatedId(saved.id);
+      const action = showRecurrence ? recurrenceAction(recurrence, task?.recurrence) : null;
+      if (action === "set") await setRecurrence(saved.id, recurrenceInputOf(recurrence));
+      if (action === "stop") await stopRecurrence(saved.id);
+      return saved;
     },
+    onError: invalidate,
     onSuccess: () => {
       invalidate();
       onClose();
@@ -356,6 +377,7 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
           ))}
         </div>
 
+        {showRecurrence && <RecurrenceFields value={recurrence} onChange={setRecurrenceForm} current={task?.recurrence} occurrence={task?.occurrence} />}
         </ReadOnlyFieldset>
 
         {task && (
@@ -365,6 +387,7 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
           </div>
         )}
 
+        {recurrenceIssue && <p className="text-sm text-amber-700">{recurrenceIssue}</p>}
         {saveMutation.isError && (
           <p className="text-sm text-red-600">{errorMessage(saveMutation.error, "Não foi possível guardar a tarefa. Tenta novamente.")}</p>
         )}
@@ -392,7 +415,7 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
               Cancelar
             </Button>
           )}
-          <Button type="submit" disabled={saveMutation.isPending || !form.title.trim()}>
+          <Button type="submit" disabled={saveMutation.isPending || !form.title.trim() || !!recurrenceIssue}>
             {saveMutation.isPending ? "A guardar..." : "Guardar"}
           </Button>
         </div>

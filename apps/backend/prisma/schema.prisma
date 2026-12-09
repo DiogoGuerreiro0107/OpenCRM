@@ -61,6 +61,7 @@ model User {
   meterReadings         MeterReading[]        @relation("MeterReadingCreatedBy")
   contractPeriodsClosed ContractPeriod[]      @relation("ContractPeriodClosedBy")
   contractPeriodsBilled ContractPeriod[]      @relation("ContractPeriodInvoicedBy")
+  taskRecurrences       TaskRecurrence[]      @relation("TaskRecurrenceCreatedBy")
 }
 
 enum TimelineEventType {
@@ -430,6 +431,10 @@ model WorkItem {
   /// Proposta que a tarefa acompanha (Fase 8c). Apagar a proposta (só rascunhos) desliga a tarefa.
   proposalId     String?
   proposal       Proposal?        @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  /// Série de repetição (Fase 9d) e o n.º da tarefa nela: os dois ou nenhum (CHECK); únicos juntos (cada n.º nasce uma vez).
+  recurrenceId   String?
+  recurrence     TaskRecurrence?  @relation(fields: [recurrenceId], references: [id], onDelete: Restrict)
+  occurrence     Int?
   reminders      Reminder[]
   /// Dados próprios quando o item é uma assistência (módulo assistencias, Fase 4a).
   serviceCase    ServiceCase?
@@ -441,6 +446,7 @@ model WorkItem {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
+  @@unique([recurrenceId, occurrence])
   @@index([assigneeId])
   @@index([dueDate])
   @@index([typeId])
@@ -1764,4 +1770,53 @@ model SlaTarget {
   resolutionMinutes Int?
 
   @@id([policyId, priority])
+}
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+/// Quando nasce a tarefa seguinte: quando a anterior fecha, ou no calendário (com antecedência).
+enum RecurrenceMode {
+  AFTER_CLOSE
+  ON_SCHEDULE
+}
+
+/// Parada = alguém a parou; terminada = chegou à data final ou ao n.º máximo (ou ficou sem tarefas).
+enum RecurrenceStatus {
+  ACTIVE
+  STOPPED
+  FINISHED
+}
+
+/// Série de tarefas recorrentes (Fase 9d, docs/plano-fase-9-extras.md). CHECKs na migração.
+model TaskRecurrence {
+  id             String              @id @default(uuid())
+  frequency      RecurrenceFrequency
+  /// A cada N dias, semanas, meses ou anos (1 a 99).
+  interval       Int                 @default(1)
+  mode           RecurrenceMode
+  /// Dias de antecedência com que nasce cada tarefa no calendário (0 = no dia do prazo).
+  leadDays       Int                 @default(0)
+  /// Último dia em que pode cair um prazo (no fuso da empresa), ou o n.º máximo de tarefas: no máximo um dos dois.
+  endDate        DateTime?           @db.Date
+  maxOccurrences Int?
+  status         RecurrenceStatus    @default(ACTIVE)
+  /// Quantas tarefas a série criou (com a primeira): o n.º da última.
+  occurrences    Int                 @default(1)
+  /// O prazo de onde se conta (o da primeira, ou o da última quando a repetição muda).
+  anchorDueAt    DateTime
+  /// No calendário: quantos intervalos depois da âncora cai a seguinte, e o prazo dela (vazio quando a anterior fecha).
+  nextStep       Int                 @default(1)
+  nextDueAt      DateTime?
+  createdById    String
+  createdBy      User                @relation("TaskRecurrenceCreatedBy", fields: [createdById], references: [id])
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  tasks          WorkItem[]
+
+  @@index([status, mode, nextDueAt])
 }

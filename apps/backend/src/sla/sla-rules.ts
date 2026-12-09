@@ -44,7 +44,7 @@ function formatter(timeZone: string) {
 }
 
 /** Data e hora de parede de um instante num fuso. */
-function wallClock(t: number, timeZone: string) {
+export function wallClock(t: number, timeZone: string) {
   const parts = Object.fromEntries(formatter(timeZone).formatToParts(new Date(t)).map((p) => [p.type, p.value]));
   return { y: Number(parts.year), m: Number(parts.month), d: Number(parts.day), h: Number(parts.hour), min: Number(parts.minute), s: Number(parts.second) };
 }

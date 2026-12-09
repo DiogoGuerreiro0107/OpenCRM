@@ -122,6 +122,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: true,
   },
+  "tasks.recurrence": {
+    id: "tasks.recurrence",
+    label: "Tarefas recorrentes",
+    description: "Cria as tarefas das séries que se repetem no calendário quando entram na antecedência (as datas que já passaram saltam-se).",
+    extension: "recorrentes",
+    cron: CronExpression.EVERY_HOUR,
+    scheduleText: "De hora a hora",
+    timeoutMs: 10 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: false,
+  },
   "jobs.purge-runs": {
     id: "jobs.purge-runs",
     label: "Limpeza do registo das tarefas",

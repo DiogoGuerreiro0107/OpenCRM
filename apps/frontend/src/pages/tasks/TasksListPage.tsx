@@ -18,6 +18,8 @@ import { TaskDialog } from "./TaskDialog";
 import { useServiceCaseRoute } from "@/lib/useServiceCaseRoute";
 import { WorkItemBoard } from "./WorkItemBoard";
 import { TASK_STATUS_LABELS } from "./task-labels";
+import { Repeat } from "lucide-react";
+import { recurrenceSummary } from "@/lib/recurrences-api";
 
 type TabValue = TaskStatus | "ALL" | "OVERDUE" | "TODAY";
 
@@ -239,7 +241,14 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
                   className="cursor-pointer border-b border-border last:border-0 hover:bg-muted/30"
                   onClick={() => openTask(task)}
                 >
-                  <td className="px-4 py-2 font-medium">{task.title}</td>
+                  <td className="px-4 py-2 font-medium">
+                    {task.title}
+                    {task.recurrence?.status === "ACTIVE" && (
+                      <span title={recurrenceSummary(task.recurrence)} className="ml-1.5 inline-flex align-middle text-muted-foreground">
+                        <Repeat className="h-3.5 w-3.5" aria-label={recurrenceSummary(task.recurrence)} />
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-2">
                     <WorkItemTypeBadge type={task.type} />
                   </td>

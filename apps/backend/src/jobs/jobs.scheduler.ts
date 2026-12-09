@@ -51,6 +51,11 @@ export class JobsScheduler {
     return this.jobs.trigger("billing.stock-compare");
   }
 
+  @Cron(JOBS["tasks.recurrence"].cron)
+  tasksRecurrence() {
+    return this.jobs.trigger("tasks.recurrence");
+  }
+
   @Cron(JOBS["jobs.purge-runs"].cron)
   jobsPurgeRuns() {
     return this.jobs.trigger("jobs.purge-runs");
