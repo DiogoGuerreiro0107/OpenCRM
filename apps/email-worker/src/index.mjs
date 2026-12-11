@@ -26,6 +26,24 @@ async function ingest(payload) {
   });
 }
 
+/**
+ * Resposta automática (Fase 9f: não cria nada na entrada por email): `Auto-Submitted` diferente de «no», `X-Autoreply`,
+ * `X-Autorespond` ou `Precedence` bulk/junk/auto_reply.
+ */
+function isAutoReply(headers) {
+  const text = (name) => {
+    const value = headers.get(name);
+    if (value == null) return "";
+    return (typeof value === "string" ? value : value.value ?? String(value)).trim().toLowerCase();
+  };
+  const autoSubmitted = text("auto-submitted");
+  if (autoSubmitted && autoSubmitted !== "no") return true;
+  if (headers.has("x-autoreply") || headers.has("x-autorespond")) return true;
+  return ["bulk", "junk", "auto_reply"].includes(text("precedence"));
+}
+
+const asList = (value) => (Array.isArray(value) ? value : value ? [value] : []);
+
 async function moduleEnabled() {
   try {
     await axios.get(`${BACKEND_URL}/email/worker-status`, { headers: { "x-internal-api-key": INTERNAL_API_KEY } });
@@ -82,6 +100,10 @@ async function syncOnce() {
           htmlBody: parsed.html || undefined,
           sentAt: (parsed.date ?? new Date()).toISOString(),
           attachments,
+          // Fase 9f (entrada por email): juntar as respostas à mesma ficha; não criar nada com as automáticas.
+          inReplyTo: parsed.inReplyTo || undefined,
+          references: asList(parsed.references).slice(-100),
+          autoReply: isAutoReply(parsed.headers),
         });
 
         log(`Sincronizado UID ${message.uid}: ${parsed.subject ?? "(sem assunto)"}`);

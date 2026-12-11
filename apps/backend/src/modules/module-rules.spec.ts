@@ -79,12 +79,13 @@ describe("dependências", () => {
     expect(activeDependents("deals", set("deals", "leads"), manifests)).toEqual([]);
   });
 
-  it("o stock (5b) e as encomendas (6a) dependem dos produtos, as compras (6c) dos produtos e do stock, os contratos (9b) dos equipamentos, o SLA (9c) das assistências; desde a 3b as automações correm por tipo de registo", () => {
+  it("o stock (5b) e as encomendas (6a) dependem dos produtos, as compras (6c) dos produtos e do stock, os contratos (9b) dos equipamentos, o SLA (9c) das assistências, a entrada por email (9f) do email; desde a 3b as automações correm por tipo de registo", () => {
     expect(MODULE_MANIFESTS.filter((x) => x.dependsOn.length > 0).map((x) => [x.id, x.dependsOn])).toEqual([
       ["stock", ["produtos"]],
       ["encomendas", ["produtos"]],
       ["contratos", ["equipamentos"]],
       ["sla", ["assistencias"]],
+      ["entrada-email", ["email"]],
       ["compras", ["produtos", "stock"]],
       ["faturacao", ["encomendas"]],
     ]);

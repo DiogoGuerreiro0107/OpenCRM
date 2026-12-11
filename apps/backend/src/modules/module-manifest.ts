@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -266,6 +266,15 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     dependsOn: [],
     defaultEnabled: true,
     permissions: ["data:dailyWork:write"],
+  },
+  {
+    id: "entrada-email",
+    label: "Entrada por email",
+    description:
+      "Regras que transformam um email recebido numa assistência, numa lead ou numa tarefa, ligada ao contacto do remetente, com o email e os anexos na ficha; as respostas juntam-se à mesma ficha. Sem nenhuma regra, nada muda.",
+    dependsOn: ["email"],
+    defaultEnabled: true,
+    permissions: ["data:dailyWork:write", "data:leads:write"],
   },
   {
     id: "compras",

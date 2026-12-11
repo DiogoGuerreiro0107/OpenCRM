@@ -994,3 +994,36 @@ Quinto pacote da [Fase 9](plano-fase-9-extras.md).
   novas não recebem checklist e o portão não se aplica; as checklists que existem ficam guardadas.
 - **Validação:** 680 e2e e 457 unitários; 62 de 63 mutações apanhadas por falhas reais dos testes (a que escapa é
   equivalente); ensaio da migração com reversão. Detalhes no plano, em «Execução do 9e».
+
+## Fase 9f: entrada por email (2026-12-09)
+Sexto pacote da [Fase 9](plano-fase-9-extras.md).
+- **Regras** (`EmailIntakeRule`, Configurações › Entrada por email, só o Administrador), por ordem: a **primeira ativa
+  que serve** trata o email. Condições (todas as preenchidas; nenhuma = apanha tudo): a caixa, o endereço de destino (no
+  «Para»), o assunto contém (sem maiúsculas nem acentos), só remetentes conhecidos. Ação: criar uma **assistência**,
+  uma **lead** ou uma **tarefa** (de um tipo; nunca o «Assistência», que tem destino próprio), com um **responsável**
+  obrigatório — fica com o que se cria, e é em nome dele que se cria.
+- **O que se cria** passa pelos serviços de sempre (as automações do «criado», as checklists do 9e e o SLA do 9c
+  correm), ligado ao contacto e à empresa do **remetente** (o email do contacto, sem maiúsculas). Assistência: título =
+  assunto, problema = texto; lead: nome do remetente (no modo «só empresas», a empresa conhecida), origem «Email», notas
+  = assunto e texto; tarefa: título = assunto (ou «Email de …»), descrição = texto. Mais uma nota na timeline.
+- **Respostas:** se o `In-Reply-To` ou as `References` apontam para um email que criou (ou já se juntou a) uma ficha que
+  ainda existe, a resposta **junta-se** a ela (nota na timeline), mesmo sem regras ativas; não se cria outra ficha.
+- **Ignoradas** (sem registo): as respostas automáticas (o worker vê `Auto-Submitted`, `X-Autoreply`, `X-Autorespond`,
+  `Precedence`) e os emails vindos das próprias caixas do CRM (evita ciclos). Sem regra que sirva, o email fica só na
+  caixa.
+- **Falhas** (o módulo do destino desligado, o responsável ou o tipo desativados, qualquer recusa ao criar) ficam no
+  **registo das entradas** (`EmailIntake`, um por mensagem) com o motivo; a ingestão nunca falha por isto. O
+  Administrador **tenta outra vez** (com a regra de hoje); passar de «falhou» a «a tratar» é uma escrita condicional:
+  dois pedidos ao mesmo tempo, só um cria.
+- **Anexos:** não se copiam; a ficha (assistência, tarefa, lead) mostra a secção «Emails» com o de origem e as
+  respostas, e os anexos descarregam-se como na caixa de email.
+- **Ingestão** (`POST /email/ingest`): aceita `inReplyTo`, `references` e `autoReply`, e tem um gancho genérico
+  (`EmailService.registerIngestHook`) que corre depois de gravar uma mensagem recebida nova.
+- **Fora:** Cc/Bcc nas condições, condições pelo domínio ou pelo texto, criar à mão a partir de um email da caixa,
+  reabrir a ficha fechada quando chega uma resposta, o código da ficha no assunto para juntar respostas sem
+  `In-Reply-To`, responder a partir da ficha, copiar os anexos para a ficha, várias caixas por worker.
+- **Módulo «Entrada por email»** (`entrada-email`; depende de «Email»; ligado por omissão: sem regras, nada muda).
+  Desligado: sem API, os emails entram na caixa sem criar nada. Para desligar o email, desliga-se primeiro este.
+- **Validação:** 690 e2e e 464 unitários (9 e 7 novos); 69 de 69 mutações apanhadas; migração ensaiada numa cópia (com reversão) e
+  aplicada à base de desenvolvimento depois de uma cópia de segurança; verificado no browser. Detalhe em
+  [plano-fase-9-extras.md](plano-fase-9-extras.md) («Execução do 9f»).
