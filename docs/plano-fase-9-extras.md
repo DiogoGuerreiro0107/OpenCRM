@@ -26,6 +26,10 @@ duplicados. Um pacote (e um PR) de cada vez; cada pacote detalha-se quando chega
 A ordem põe primeiro o que outros pacotes usam (equipamentos → contratos e SLA) e deixa para o fim os de maior risco
 nos dados (devoluções, importação e junção). Pode mudar-se a qualquer altura.
 
+**Pausa antes do 9g (pedido do utilizador, 2026-12-11):** faz-se primeiro a
+[Fase F — campos configuráveis, fórmulas e funções](plano-fase-f-campos-formulas.md) (F1 → F2 → F3). A partir daí,
+cada pacote (9g–9k) declara os seus campos no dicionário e passa as gravações pelas regras dos campos.
+
 ---
 
 ## Pacote 9a — Equipamentos e garantias (plano, 2026-12-07)
