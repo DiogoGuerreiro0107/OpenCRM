@@ -4,7 +4,10 @@ import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { ModulesService } from "../../modules/modules.service";
 import { AuditService } from "../../audit/audit.service";
-import { fromValueColumns, toValueColumns, ValueColumns } from "../../custom-fields/custom-field-values";
+import { FormulaValues, fromValueColumns, toValueColumns, ValueColumns } from "../../custom-fields/custom-field-values";
+import { FIELD_DICTIONARY } from "../../field-rules/field-dictionary";
+import { sameValue } from "../../field-rules/field-rules";
+import { Value, toEngineValue } from "@opencrm/formulas";
 import { normalizeSku, ProductsService } from "../products.service";
 import {
   ColumnDef,
@@ -65,6 +68,33 @@ export interface CatalogImportReport {
   changeCount: number;
   errors: CatalogImportError[];
   errorCount: number;
+}
+
+const storedValue = (field: CustomField, before: ValueColumns) =>
+  fromValueColumns(field.fieldType, { ...before, valueJson: before.valueJson === Prisma.JsonNull ? null : (before.valueJson as Prisma.JsonValue) });
+
+/**
+ * Os valores que as fórmulas dos personalizados leem numa linha da importação (Fase F2a): os campos de base da linha
+ * (ou os guardados, se a coluna não vier) e os personalizados das colunas da folha (os da linha).
+ */
+function productFormulaValues(
+  values: Partial<Record<string, unknown>>,
+  existing: ProductState | null,
+  custom: Array<{ field: CustomField; value: unknown }>,
+  stored: Map<string, ValueColumns> | undefined,
+): FormulaValues {
+  const record = new Map<string, Value>();
+  for (const f of FIELD_DICTIONARY.PRODUCT) {
+    const raw = values[f.column] !== undefined ? values[f.column] : existing ? (existing as unknown as Record<string, unknown>)[f.column] : null;
+    record.set(f.ref, toEngineValue(f.kind, raw ?? null));
+  }
+  const changed = new Set<string>();
+  for (const { field, value } of custom) {
+    record.set(field.fieldName, toEngineValue(field.fieldType, value));
+    const before = stored?.get(field.id);
+    if (!sameValue(before ? storedValue(field, before) : null, value)) changed.add(field.fieldName);
+  }
+  return { record, changed: (ref) => changed.has(ref) };
 }
 
 type ProductState = {
@@ -559,6 +589,7 @@ export class CatalogService {
       // Campos personalizados: as validações da ficha. Um obrigatório que já estava vazio pode continuar vazio.
       const customWrites: PlannedProduct["customValues"] = [];
       const changedLabels: string[] = [];
+      const formula = productFormulaValues(values, existing, customValues, existing ? current.get(existing.id) : undefined);
       for (const { field, value, col } of customValues) {
         const before = existing ? current.get(existing.id)?.get(field.id) : undefined;
         const beforeKey = before ? columnsKey(before) : EMPTY_KEY;
@@ -566,7 +597,7 @@ export class CatalogService {
         if (empty && field.isRequired && beforeKey === EMPTY_KEY && existing) continue;
         let columns: ValueColumns;
         try {
-          columns = toValueColumns(field, value, before ? fromValueColumns(field.fieldType, { ...before, valueJson: before.valueJson === Prisma.JsonNull ? null : (before.valueJson as Prisma.JsonValue) }) : existing ? null : undefined);
+          columns = toValueColumns(field, value, before ? storedValue(field, before) : existing ? null : undefined, formula);
         } catch (err) {
           fail(null, (err as Error).message, col);
           continue;

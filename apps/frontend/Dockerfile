@@ -8,6 +8,7 @@ COPY apps/backend/package.json apps/backend/
 COPY apps/frontend/package.json apps/frontend/
 COPY apps/email-worker/package.json apps/email-worker/
 COPY packages/shared-types/package.json packages/shared-types/
+COPY packages/formulas/package.json packages/formulas/
 RUN pnpm install --frozen-lockfile --filter frontend...
 
 FROM deps AS build
@@ -16,6 +17,8 @@ FROM deps AS build
 ARG VITE_API_URL=http://localhost:3000
 ENV VITE_API_URL=$VITE_API_URL
 COPY packages/shared-types packages/shared-types
+# O motor das fórmulas (Fase F2a): o Vite usa o código-fonte (alias em vite.config.ts).
+COPY packages/formulas packages/formulas
 COPY apps/frontend apps/frontend
 RUN pnpm --filter frontend run build
 

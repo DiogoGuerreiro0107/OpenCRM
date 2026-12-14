@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
+      // O motor das fórmulas (Fase F2a) é TypeScript puro: o browser usa o código-fonte, sem esperar pelo build.
+      "@opencrm/formulas": path.resolve(__dirname, "../../packages/formulas/src"),
       "@": path.resolve(__dirname, "./src"),
     },
   },

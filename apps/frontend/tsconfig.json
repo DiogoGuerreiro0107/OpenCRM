@@ -13,7 +13,8 @@
     "strict": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@opencrm/formulas": ["../../packages/formulas/src"]
     }
   },
   "include": ["src"],

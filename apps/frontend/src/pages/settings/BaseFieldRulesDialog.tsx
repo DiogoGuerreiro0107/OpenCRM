@@ -48,6 +48,7 @@ export function BaseFieldRulesDialog({ entityType, field, onClose }: { entityTyp
           scale={field.scale}
           storage={field.storage}
           idPrefix={`base-${field.key}`}
+          formulas={{ entityType, field: field.key }}
         />
         <FieldRulesTry entityType={entityType} field={field.key} kind={field.kind} rules={rules} />
         {save.isError && <p className="text-sm text-red-600">{errorMessage(save.error, "Não foi possível gravar as regras.")}</p>}

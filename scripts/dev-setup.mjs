@@ -37,5 +37,8 @@ try {
 }
 
 run("pnpm --filter backend exec prisma migrate deploy");
+// O backend usa o dist/ do motor das fórmulas (Fase F2a); depois de mexer em packages/formulas, volta a correr isto
+// (ou `pnpm --filter @opencrm/formulas build`). O frontend e os testes usam o código-fonte.
+run("pnpm --filter @opencrm/formulas run build");
 
 console.log("\n== Ambiente pronto. A arrancar backend + frontend... ==\n");

@@ -5,6 +5,8 @@ import type {
   FieldRules,
   FieldRulesPreview,
   FieldRulesTryResult,
+  FormulaContext,
+  FormulaRecordOption,
 } from "@opencrm/shared-types";
 import { api } from "./api";
 
@@ -23,8 +25,23 @@ export async function saveBaseFieldRules(entityType: CustomFieldEntityType, fiel
   return data;
 }
 
-export async function tryFieldRules(input: { entityType: CustomFieldEntityType; field: string; rules?: FieldRules; value: unknown }) {
+export async function tryFieldRules(input: { entityType: CustomFieldEntityType; field: string; rules?: FieldRules; value: unknown; entityId?: string }) {
   const { data } = await api.post<FieldRulesTryResult>("/field-rules/try", input);
+  return data;
+}
+
+/**
+ * Fase F2a: os campos que as fórmulas de um campo podem ler. Sem `field` (um personalizado ainda por criar): todos
+ * os de base e os personalizados do âmbito.
+ */
+export async function getFormulaContext(entityType: CustomFieldEntityType, field?: string, scopeId?: string) {
+  const { data } = await api.get<FormulaContext>(`/field-rules/${entityType}/context`, { params: { field, scopeId: scopeId || undefined } });
+  return data;
+}
+
+/** Registos para «Experimentar» com os campos de um registo (até 20, com pesquisa). */
+export async function searchFormulaRecords(entityType: CustomFieldEntityType, search: string) {
+  const { data } = await api.get<FormulaRecordOption[]>(`/field-rules/${entityType}/records`, { params: { search: search || undefined } });
   return data;
 }
 

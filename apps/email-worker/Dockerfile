@@ -8,6 +8,7 @@ COPY apps/backend/package.json apps/backend/
 COPY apps/frontend/package.json apps/frontend/
 COPY apps/email-worker/package.json apps/email-worker/
 COPY packages/shared-types/package.json packages/shared-types/
+COPY packages/formulas/package.json packages/formulas/
 RUN pnpm install --frozen-lockfile --prod --filter email-worker...
 COPY apps/email-worker apps/email-worker
 
