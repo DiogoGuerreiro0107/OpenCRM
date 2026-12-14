@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma, Role } from "@prisma/client";
+import { CustomFieldType, Prisma, Role } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { PermissionsService } from "../auth/permissions.service";
@@ -8,7 +8,22 @@ import { UpdateCustomFieldDto } from "./dto/update-custom-field.dto";
 import { QueryCustomFieldsDto } from "./dto/query-custom-fields.dto";
 import { UpsertCustomFieldValuesDto } from "./dto/upsert-custom-field-values.dto";
 import { CUSTOM_FIELD_ENTITIES, CustomFieldEntity, CustomFieldEntityType } from "./entity-registry";
-import { fromValueColumns, toValueColumns } from "./custom-field-values";
+import { customFieldShape, fromValueColumns, toValueColumns } from "./custom-field-values";
+import { FieldRules, RulesError, parseRules } from "../field-rules/field-rules";
+
+/**
+ * Valida as regras de um campo personalizado (Fase F1) para o tipo e as opções que o campo vai ter. «Obrigatório» é o
+ * do próprio campo, não uma regra.
+ */
+function customRules(field: { fieldLabel: string; fieldType: CustomFieldType; options?: unknown }, rules: unknown): FieldRules {
+  if (rules && typeof rules === "object" && "required" in rules) throw new BadRequestException("«Obrigatório» é uma propriedade do campo, não uma regra");
+  try {
+    return parseRules(customFieldShape({ ...field, options: (field.options ?? null) as Prisma.JsonValue }), rules);
+  } catch (err) {
+    if (err instanceof RulesError) throw new BadRequestException(`Regras do campo: ${err.message}`);
+    throw err;
+  }
+}
 
 function slugify(label: string) {
   return label
@@ -61,8 +76,9 @@ export class CustomFieldsService {
     });
     if (existing) throw new BadRequestException("Já existe um campo com este nome para esta entidade");
 
+    const rules = customRules(dto, dto.rules);
     return this.prisma.customField.create({
-      data: { ...dto, scopeId, fieldName, options: dto.options as Prisma.InputJsonValue },
+      data: { ...dto, scopeId, fieldName, options: dto.options as Prisma.InputJsonValue, rules: rules as Prisma.InputJsonValue },
     });
   }
 
@@ -88,9 +104,14 @@ export class CustomFieldsService {
       }
     }
 
+    // As regras têm de servir para o tipo e as opções com que o campo fica (as que já tinha, se não vierem novas).
+    const rules = customRules(
+      { fieldLabel: dto.fieldLabel ?? field.fieldLabel, fieldType: dto.fieldType ?? field.fieldType, options: dto.options ?? field.options },
+      dto.rules ?? field.rules,
+    );
     return this.prisma.customField.update({
       where: { id },
-      data: { ...dto, options: dto.options as Prisma.InputJsonValue | undefined },
+      data: { ...dto, options: dto.options as Prisma.InputJsonValue | undefined, rules: rules as Prisma.InputJsonValue },
     });
   }
 
@@ -129,6 +150,9 @@ export class CustomFieldsService {
     const fields = await this.prisma.customField.findMany({ where: { id: { in: fieldIds } } });
     const fieldById = new Map(fields.map((f) => [f.id, f]));
     const scopeIds = await this.scopesOf(dto.entityType, dto.entityId);
+    // Os valores guardados: as regras só validam o que muda (Fase F1).
+    const stored = await this.prisma.customFieldValue.findMany({ where: { entityId: dto.entityId, customFieldId: { in: fieldIds } } });
+    const storedById = new Map(stored.map((v) => [v.customFieldId, v]));
 
     // Valida TUDO antes de gravar o que quer que seja.
     const writes = dto.values.map(({ customFieldId, value }) => {
@@ -140,7 +164,8 @@ export class CustomFieldsService {
       if (!scopeIds.includes(field.scopeId)) {
         throw new BadRequestException(`O campo «${field.fieldLabel}» não se aplica a este ${entity.scopes?.label ?? "registo"}`);
       }
-      return { customFieldId, data: toValueColumns(field, value) };
+      const before = storedById.get(customFieldId);
+      return { customFieldId, data: toValueColumns(field, value, before ? fromValueColumns(field.fieldType, before) : null) };
     });
 
     await this.prisma.$transaction(

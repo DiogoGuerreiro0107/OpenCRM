@@ -1,5 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { CustomFieldType, Prisma } from "@prisma/client";
+import { FieldRules, FieldShape, parseRules, sameValue, transformValue, validateValue } from "../field-rules/field-rules";
 
 /**
  * Validação e conversão dos valores dos campos personalizados, por tipo de campo (Fase 0b). Funções puras.
@@ -19,6 +20,23 @@ export interface FieldForValidation {
   fieldType: CustomFieldType;
   options: Prisma.JsonValue | null;
   isRequired: boolean;
+  /** Regras do campo (Fase F1); sem regras = o comportamento de sempre. */
+  rules?: Prisma.JsonValue | null;
+}
+
+/** Como as regras veem um campo personalizado. */
+export function customFieldShape(field: Pick<FieldForValidation, "fieldLabel" | "fieldType" | "options">): FieldShape {
+  return { kind: field.fieldType, label: field.fieldLabel, storage: "float", options: optionsOf(field as FieldForValidation) };
+}
+
+/** As regras gravadas (já validadas ao gravar o campo; se não servirem, ignoram-se). */
+export function customFieldRules(field: Pick<FieldForValidation, "fieldLabel" | "fieldType" | "options" | "rules">): FieldRules {
+  if (!field.rules || typeof field.rules !== "object") return {};
+  try {
+    return parseRules(customFieldShape(field), field.rules);
+  } catch {
+    return {};
+  }
 }
 
 const MAX_TEXT = 5000;
@@ -50,8 +68,22 @@ function asText(field: FieldForValidation, value: unknown): string {
 /**
  * Converte o valor recebido nas colunas a gravar. Lança 400 se o valor não servir para o tipo do campo, ou se o
  * campo for obrigatório e vier vazio.
+ *
+ * Regras do campo (Fase F1): as transformações aplicam-se sempre; as validações só se o valor for diferente de
+ * `previous` (o valor guardado, quando se sabe), para uma regra nova não impedir de gravar o resto de um registo antigo.
  */
-export function toValueColumns(field: FieldForValidation, value: unknown): ValueColumns {
+export function toValueColumns(field: FieldForValidation, input: unknown, previous?: unknown): ValueColumns {
+  const shape = customFieldShape(field);
+  const rules = customFieldRules(field);
+  const value = transformValue(shape, rules, input);
+  const columns = baseColumns(field, value);
+  const stored = fromValueColumns(field.fieldType, { ...columns, valueJson: columns.valueJson === Prisma.JsonNull ? null : (columns.valueJson as Prisma.JsonValue) });
+  const reason = validateValue(shape, { ...rules, required: false }, stored, new Date());
+  if (reason && (previous === undefined || !sameValue(previous, stored))) fail(field, reason);
+  return columns;
+}
+
+function baseColumns(field: FieldForValidation, value: unknown): ValueColumns {
   if (isEmpty(value)) {
     if (field.isRequired) fail(field, "é obrigatório");
     return EMPTY;

@@ -1027,3 +1027,44 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Validação:** 690 e2e e 464 unitários (9 e 7 novos); 69 de 69 mutações apanhadas; migração ensaiada numa cópia (com reversão) e
   aplicada à base de desenvolvimento depois de uma cópia de segurança; verificado no browser. Detalhe em
   [plano-fase-9-extras.md](plano-fase-9-extras.md) («Execução do 9f»).
+
+## Fase F1: dicionário de campos e regras por tipo (2026-12-14)
+
+- **Dicionário de campos** (`field-rules/field-dictionary.ts`): por tipo de registo (os mesmos dos campos
+  personalizados), os campos de base que se podem configurar — coluna, tipo (texto, texto longo, número, valor, data,
+  data e hora, email, telefone, URL), obrigatório de base, casas decimais e armazenamento. Ficam de fora as colunas de
+  sistema, as chaves estrangeiras e os estados. Um teste estrutural confere o dicionário com o schema do Prisma (colunas,
+  tipos, `@db.Date`, casas decimais, obrigatórios) e falha se faltar um tipo de registo. **Módulos novos declaram aqui os
+  seus campos.**
+- **Regras por tipo** (JSON validado no backend; desconhecidas recusam-se): texto — aparar, juntar espaços, tirar
+  acentos, maiúsculas (iniciais, nome de empresa, MAIÚSCULAS, minúsculas, só a primeira, início das frases nos textos
+  longos), formatos (NIF, código postal, IBAN, matrícula, máscara) e comprimentos; números — casas decimais, modo de
+  arredondar, múltiplo, mínimo e máximo; datas — não no passado/futuro, até N dias, só dias úteis (dia de Lisboa) e, na
+  data e hora, arredondar os minutos; email — minúsculas e domínios recusados; telefone — internacional ou só dígitos;
+  URL — acrescentar `https://`; seleção múltipla — máximo de escolhas. Mais «obrigatório» (nos campos de base opcionais)
+  e o valor por omissão (não nos obrigatórios de base nem nas datas, que esperam pelas fórmulas do F2).
+- **Transformar nunca falha; validar recusa** com «Rótulo»: motivo (400). A validação só conta quando o valor **muda**:
+  um registo antigo que não cumpre uma regra nova continua a poder gravar-se tal como está.
+- **Onde se aplica:** num middleware do Prisma (`FieldRulesService`), em todas as escritas dos modelos do dicionário
+  (create, createMany, update, updateMany, upsert) — vem de onde vier (fichas, importações, API pública, conversão da
+  lead, entrada por email, automações). As regras ficam em memória (recarregadas ao gravar); a única leitura extra é o
+  valor guardado, e só quando o novo é inválido (evita leituras dentro de transações). Nos campos personalizados, as
+  regras ficam no próprio campo (`CustomField.rules`) e aplicam-se ao gravar os valores; «obrigatório» continua a ser
+  uma propriedade do campo.
+- **Aplicar aos registos existentes** (só as transformações): pré-visualizar (quantos mudam, quantos não cumprem as
+  validações, até 10 exemplos) e aplicar em segundo plano (`FieldRuleRun`, com progresso). Cada registo é uma escrita
+  condicional (o id e o valor antigo): o que mudou entretanto ou não cumpre as validações fica como está e conta como
+  «ficou como estava». Uma de cada vez por campo (índice único parcial); as que estavam a correr quando o servidor
+  reinicia ficam «interrompidas». Não dispara automações nem eventos.
+- **Permissões e auditoria:** configurar e aplicar é do Administrador (`field_rule.updated`, `field_rule.applied`);
+  «Experimentar» (`POST /field-rules/try`) não grava nada e é de quem trabalha nas fichas (a área «trabalho do dia a dia»;
+  não o «Leitura apenas»). A pré-visualização é um
+  GET.
+- **Interface:** Configurações › **Campos** (antes «Campos personalizados»; o endereço mantém-se): os campos de base de
+  cada tipo de registo com o resumo das regras, e o diálogo de cada um (editar, experimentar, gravar, aplicar); os campos
+  personalizados ganham a secção «Regras do campo». Nas fichas, um campo personalizado sem valor aparece com o valor por
+  omissão, assinalado, até se guardar.
+- **Fora (F2–F4):** fórmulas e funções, campos calculados, regras condicionais, valores por omissão nas datas.
+- **Validação:** 699 e2e e 484 unitários (9 e 20 novos); 35 de 35 mutações apanhadas; migração ensaiada numa cópia (com
+  reversão) e aplicada à base de desenvolvimento depois de uma cópia de segurança; verificado no browser. Detalhe em
+  [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md) («Execução do F1»).
