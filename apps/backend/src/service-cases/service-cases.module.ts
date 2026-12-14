@@ -16,5 +16,6 @@ import { ServiceIndicatorsService } from "./service-indicators.service";
   imports: [TasksModule, WorkItemTypesModule, AutomationsModule, StockModule, OrderPreparationModule, EquipmentModule, SlaModule],
   controllers: [ServiceCasesController],
   providers: [ServiceCasesService, ServicePartsService, ServiceIndicatorsService],
+  exports: [ServiceCasesService],
 })
 export class ServiceCasesModule {}

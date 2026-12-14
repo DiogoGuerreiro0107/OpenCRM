@@ -62,7 +62,7 @@ describe("Módulos opcionais (e2e)", () => {
 
     it("por omissão todos os módulos estão ativos", async () => {
       const res = await api().get("/modules").set(as(admin)).expect(200);
-      expect(res.body.enabled.sort()).toEqual(["assistencias", "automations", "checklists", "compras", "contratos", "deals", "email", "encomendas", "equipamentos", "leads", "produtos", "propostas", "recorrentes", "sla", "stock", "zadarma"]);
+      expect(res.body.enabled.sort()).toEqual(["assistencias", "automations", "checklists", "compras", "contratos", "deals", "email", "encomendas", "entrada-email", "equipamentos", "leads", "produtos", "propostas", "recorrentes", "sla", "stock", "zadarma"]);
     });
 
     it("qualquer utilizador autenticado vê o que está ativo, mas só o Administrador vê o detalhe e altera", async () => {
@@ -100,8 +100,9 @@ describe("Módulos opcionais (e2e)", () => {
       ["leads", [], "/leads/page"],
       ["deals", [], "/deals?pipelineId=qualquer"],
       ["deals", [], "/pipelines"],
-      ["email", [], "/email/messages"],
-      ["email", [], "/email-templates"],
+      ["email", ["entrada-email"], "/email/messages"],
+      ["email", ["entrada-email"], "/email-templates"],
+      ["entrada-email", [], "/email-intake/rules"],
       ["zadarma", [], "/zadarma/calls"],
       ["automations", [], "/automation-rules"],
     ];
@@ -121,6 +122,7 @@ describe("Módulos opcionais (e2e)", () => {
     it("as rotas de ESCRITA também ficam 404 (não 400 de validação)", async () => {
       await setModule("leads", false);
       await api().post("/leads").set(as(admin)).send({ name: "x" }).expect(404);
+      await setModule("entrada-email", false);
       await setModule("email", false);
       await api().post("/email/send").set(as(admin)).send({}).expect(404);
     });
@@ -173,7 +175,7 @@ describe("Módulos opcionais (e2e)", () => {
 
   describe("o núcleo nunca é afetado", () => {
     it("com todos os módulos opcionais desligados, empresas, contactos, tarefas, timeline e utilizadores funcionam", async () => {
-      for (const id of ["automations", "deals", "leads", "email", "zadarma", "sla", "recorrentes", "checklists", "assistencias", "compras", "stock", "encomendas", "produtos"]) await setModule(id, false);
+      for (const id of ["automations", "deals", "leads", "entrada-email", "email", "zadarma", "sla", "recorrentes", "checklists", "assistencias", "compras", "stock", "encomendas", "produtos"]) await setModule(id, false);
 
       const company = (await api().post("/companies").set(as(admin)).send({ name: "Empresa sem módulos" }).expect(201)).body;
       await api().post("/contacts").set(as(admin)).send({ name: "Contacto sem módulos", companyId: company.id }).expect(201);
@@ -291,11 +293,13 @@ describe("Módulos opcionais (e2e)", () => {
         await api().get("/email/worker-status").expect(401);
         await api().get("/email/worker-status").set("x-internal-api-key", "errada").expect(401);
 
+        await setModule("entrada-email", false);
         await setModule("email", false);
         await api().get("/email/worker-status").set("x-internal-api-key", key()).expect(404);
       });
 
       it("a ingestão de emails também fica 404 com o módulo desligado", async () => {
+        await setModule("entrada-email", false);
         await setModule("email", false);
         await api().post("/email/ingest").set("x-internal-api-key", key()).send({}).expect(404);
       });

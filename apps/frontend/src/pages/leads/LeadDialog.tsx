@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
+import { IntakeEmailsSection } from "@/components/email/IntakeEmailsSection";
 import { CallButton } from "@/components/CallButton";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { ReadOnlyFieldset } from "@/components/ReadOnly";
@@ -384,6 +385,8 @@ export function LeadDialog({ open, onClose, lead, mode }: LeadDialogProps) {
             <CustomFieldsSection entityType="LEAD" entityId={lead.id} />
           </div>
         )}
+
+        {lead && <IntakeEmailsSection target={{ leadId: lead.id }} />}
 
         {lead && (
           <div className="border-t border-border pt-4">

@@ -9,6 +9,7 @@ import { STEP_CATEGORY_LABELS } from "@/lib/workflows-api";
 import { errorMessage } from "@/lib/errors";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { ChecklistSection } from "@/components/ChecklistSection";
+import { IntakeEmailsSection } from "@/components/email/IntakeEmailsSection";
 import { getTaskChecklist } from "@/lib/checklists-api";
 import { CompanyPicker, ContactPicker, UserPicker } from "@/components/pickers";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -406,6 +407,8 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
             <ChecklistSection taskId={task.id} closed={task.status === "DONE" || task.status === "CANCELLED"} canEdit={!readOnly} />
           </div>
         )}
+
+        {task && <IntakeEmailsSection target={{ workItemId: task.id }} />}
 
         {task && (
           <div className="space-y-2 border-t border-border pt-3">
