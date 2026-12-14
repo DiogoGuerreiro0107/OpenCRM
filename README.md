@@ -182,6 +182,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Tarefas recorrentes: diárias, semanais, mensais ou anuais (a cada N), a seguinte copia a última quando ela fecha ou no calendário com antecedência (as datas perdidas saltam-se); fim numa data ou ao fim de N vezes; parar e reativar; página das séries (Fase 9d)
   - [x] Checklists: modelo por tipo de tarefa copiado para cada tarefa nova; itens marcados com quem e quando, acrescentados e apagados na tarefa e na assistência; portão opcional «não conclui sem a checklist completa» (cancelar passa); progresso na lista das tarefas (Fase 9e)
   - [x] Entrada por email: regras (caixa, destino, assunto, só conhecidos) que criam uma assistência, uma lead ou uma tarefa ligada ao contacto do remetente, com o email e os anexos na ficha; as respostas juntam-se à mesma ficha; registo das entradas com «tentar outra vez» (Fase 9f)
+  - [x] Regras dos campos: em todos os módulos, cada campo (de base ou personalizado) com regras pelo tipo — maiúsculas, formatos (NIF, código postal, IBAN, matrícula, máscara), arredondamentos, limites, datas em dias úteis, obrigatório e valor por omissão — aplicadas em qualquer gravação, com «experimentar» e «aplicar aos registos existentes» (Fase F1)
 
 ### Por fazer (backlog)
 

@@ -395,8 +395,97 @@ export interface CustomField {
   isFilterable: boolean;
   isAutomationEnabled: boolean;
   sortOrder: number;
+  /** Regras do campo por tipo (Fase F1). */
+  rules: FieldRules;
   createdAt: string;
   updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Regras dos campos (Fase F1, docs/plano-fase-f-campos-formulas.md)
+
+/** Tipo de um campo para as regras: os dos personalizados, mais «data e hora» (campos de base). */
+export type FieldKind = CustomFieldType | "DATETIME";
+export type TextCase = "TITLE" | "COMPANY" | "UPPER" | "LOWER" | "FIRST" | "SENTENCES";
+export type TextFormat = "NIF" | "POSTAL_CODE" | "IBAN" | "PLATE" | "MASK";
+export type RoundMode = "NEAREST" | "UP" | "DOWN";
+export type PhoneFormat = "INTERNATIONAL" | "DIGITS";
+
+export interface FieldRules {
+  required?: boolean;
+  default?: string | number | boolean | string[];
+  trim?: boolean;
+  collapseSpaces?: boolean;
+  stripAccents?: boolean;
+  case?: TextCase;
+  format?: TextFormat;
+  mask?: string;
+  minLength?: number;
+  maxLength?: number;
+  decimals?: number;
+  roundMode?: RoundMode;
+  multiple?: number;
+  min?: number;
+  max?: number;
+  notPast?: boolean;
+  notFuture?: boolean;
+  maxDaysAhead?: number;
+  weekdaysOnly?: boolean;
+  roundMinutes?: 5 | 10 | 15 | 30 | 60;
+  lowercase?: boolean;
+  blockedDomains?: string[];
+  phoneFormat?: PhoneFormat;
+  addHttps?: boolean;
+  maxChoices?: number;
+}
+
+/** Um campo de base (do dicionário) com as regras. */
+export interface BaseFieldRules {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  /** Obrigatório de base: a regra «obrigatório» está sempre ligada e não tem valor por omissão. */
+  baseRequired: boolean;
+  maxLength: number | null;
+  /** Casas decimais da coluna. */
+  scale: number | null;
+  storage: "int" | "float" | "decimal" | null;
+  rules: FieldRules;
+}
+
+export interface FieldRulesTryResult {
+  value: unknown;
+  error: string | null;
+}
+
+export interface FieldRulesPreview {
+  /** Registos com valor. */
+  total: number;
+  /** Os que mudam com as transformações. */
+  changed: number;
+  /** Os que não cumprem as validações (ficam como estão). */
+  invalid: number;
+  /** As regras transformam alguma coisa (só então há o que aplicar). */
+  transforms: boolean;
+  examples: { id: string; before: unknown; after: unknown }[];
+}
+
+export type FieldRuleRunStatus = "RUNNING" | "DONE" | "FAILED" | "INTERRUPTED";
+
+export interface FieldRuleRun {
+  id: string;
+  entityType: CustomFieldEntityType;
+  field: string;
+  customFieldId: string | null;
+  status: FieldRuleRunStatus;
+  total: number;
+  processed: number;
+  changed: number;
+  skipped: number;
+  error: string | null;
+  startedById: string;
+  startedAt: string;
+  finishedAt: string | null;
 }
 
 export interface CustomFieldValue {

@@ -9,6 +9,7 @@ import { configureApp } from "../src/app.setup";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { ModulesService } from "../src/modules/modules.service";
 import { PermissionsService } from "../src/auth/permissions.service";
+import { FieldRulesService } from "../src/field-rules/field-rules.service";
 import { ensureSystemWorkItemTypes } from "../src/work-item-types/system-types";
 
 export async function createTestApp(): Promise<INestApplication> {
@@ -23,6 +24,9 @@ export async function createTestApp(): Promise<INestApplication> {
   // ... e com as permissões predefinidas (Fase 0d).
   await app.get(PrismaService).permissionSetting.deleteMany();
   await app.get(PermissionsService).reload();
+  // ... e sem regras nos campos de base (Fase F1).
+  await app.get(PrismaService).fieldSetting.deleteMany();
+  await app.get(FieldRulesService).reload();
   return app;
 }
 

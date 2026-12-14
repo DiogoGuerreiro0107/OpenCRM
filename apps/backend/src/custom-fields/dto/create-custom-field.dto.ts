@@ -1,5 +1,5 @@
 import { CustomFieldType } from "@prisma/client";
-import { IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 import { CUSTOM_FIELD_ENTITY_TYPES, CustomFieldEntityType } from "../entity-registry";
 
 export class CreateCustomFieldDto {
@@ -51,4 +51,9 @@ export class CreateCustomFieldDto {
   @IsOptional()
   @IsInt()
   sortOrder?: number;
+
+  /** Regras do campo por tipo (Fase F1; ver src/field-rules/field-rules.ts). */
+  @IsOptional()
+  @IsObject()
+  rules?: Record<string, unknown>;
 }

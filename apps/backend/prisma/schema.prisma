@@ -65,6 +65,8 @@ model User {
   checklistItemsChecked TaskChecklistItem[]   @relation("TaskChecklistItemCheckedBy")
   emailIntakeRules      EmailIntakeRule[]
   emailIntakes          EmailIntake[]
+  fieldSettings         FieldSetting[]
+  fieldRuleRuns         FieldRuleRun[]
 }
 
 enum TimelineEventType {
@@ -762,9 +764,12 @@ model CustomField {
   isAutomationEnabled Boolean            @default(false)
   sortOrder           Int                @default(0)
   permissions         Json?
+  /// Regras do campo por tipo (Fase F1): ver src/field-rules/field-rules.ts.
+  rules               Json               @default("{}")
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   values              CustomFieldValue[]
+  ruleRuns            FieldRuleRun[]
 
   @@unique([entityType, scopeId, fieldName])
 }
@@ -785,6 +790,56 @@ model CustomFieldValue {
 
   @@unique([customFieldId, entityId])
   @@index([entityType, entityId])
+}
+
+/// Regras dos campos DE BASE (Fase F1, docs/plano-fase-f-campos-formulas.md): uma linha por campo configurado. Os
+/// campos vêm do dicionário (src/field-rules/field-dictionary.ts); os personalizados guardam as regras em
+/// CustomField.rules. Sem linha = sem regras (o comportamento de sempre).
+model FieldSetting {
+  id          String   @id @default(uuid())
+  /// Tipo de registo (como em CustomField.entityType).
+  entityType  String
+  /// Chave do campo no dicionário (a coluna; noutro modelo, `modelo.coluna`).
+  field       String
+  rules       Json     @default("{}")
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([entityType, field])
+}
+
+enum FieldRuleRunStatus {
+  RUNNING
+  DONE
+  FAILED
+  INTERRUPTED
+}
+
+/// «Aplicar aos registos existentes» (Fase F1): uma execução em segundo plano das transformações de um campo. Só uma
+/// a correr por campo (índice único parcial na migração).
+model FieldRuleRun {
+  id            String             @id @default(uuid())
+  entityType    String
+  /// Chave do campo de base, ou `custom:<id do campo personalizado>`.
+  field         String
+  customFieldId String?
+  customField   CustomField?       @relation(fields: [customFieldId], references: [id], onDelete: Cascade)
+  status        FieldRuleRunStatus @default(RUNNING)
+  /// Registos com valor no início.
+  total         Int                @default(0)
+  processed     Int                @default(0)
+  changed       Int                @default(0)
+  /// Não servem o formato, ou mudaram entretanto (escrita condicional): ficam como estão.
+  skipped       Int                @default(0)
+  error         String?
+  startedById   String
+  startedBy     User               @relation(fields: [startedById], references: [id], onDelete: Restrict)
+  startedAt     DateTime           @default(now())
+  finishedAt    DateTime?
+
+  @@index([entityType, field, startedAt])
 }
 
 /// Preferências do menu principal (Fase 2c), definidas pelo Administrador: uma só linha (id "default") com a lista

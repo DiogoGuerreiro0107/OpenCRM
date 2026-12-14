@@ -566,7 +566,7 @@ export class CatalogService {
         if (empty && field.isRequired && beforeKey === EMPTY_KEY && existing) continue;
         let columns: ValueColumns;
         try {
-          columns = toValueColumns(field, value);
+          columns = toValueColumns(field, value, before ? fromValueColumns(field.fieldType, { ...before, valueJson: before.valueJson === Prisma.JsonNull ? null : (before.valueJson as Prisma.JsonValue) }) : existing ? null : undefined);
         } catch (err) {
           fail(null, (err as Error).message, col);
           continue;

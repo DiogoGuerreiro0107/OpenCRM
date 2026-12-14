@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import type { CustomField, CustomFieldEntityType } from "@opencrm/shared-types";
+import type { BaseFieldRules, CustomField, CustomFieldEntityType } from "@opencrm/shared-types";
 import { listCustomFields } from "@/lib/custom-fields-api";
+import { listBaseFieldRules } from "@/lib/field-rules-api";
+import { rulesSummary } from "@/components/field-rules/FieldRulesEditor";
 import { listWorkItemTypes } from "@/lib/work-item-types-api";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -10,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useModuleEnabled } from "@/lib/useModules";
 import { CustomFieldDialog } from "./CustomFieldDialog";
+import { BaseFieldRulesDialog } from "./BaseFieldRulesDialog";
+import { KIND_LABELS } from "./field-kinds";
 
 const ENTITY_TABS: { value: CustomFieldEntityType; label: string }[] = [
   { value: "COMPANY", label: "Empresas" },
@@ -27,7 +31,8 @@ const ENTITY_TABS: { value: CustomFieldEntityType; label: string }[] = [
 const isEntityTab = (value: string | null): value is CustomFieldEntityType => ENTITY_TABS.some((t) => t.value === value);
 
 /**
- * Configurações > Campos personalizados. Nas tarefas (Fase 2b), cada campo aplica-se a todas ou só a um tipo de tarefa
+ * Configurações > Campos (Fase F1: antes «Campos personalizados»). Em cima, os campos de base de cada tipo de registo,
+ * com as regras; em baixo, os campos personalizados. Nas tarefas (Fase 2b), cada campo aplica-se a todas ou só a um tipo de tarefa
  * (âmbito). `?entidade=WORK_ITEM&ambito=VISITA` abre diretamente os campos de um tipo (ligação nos tipos de tarefa).
  */
 export function CustomFieldsSettingsPage() {
@@ -45,6 +50,11 @@ export function CustomFieldsSettingsPage() {
   const setEntityType = (value: CustomFieldEntityType) => setParams(value === "COMPANY" ? {} : { entidade: value }, { replace: true });
   const setScopeId = (value: string) => setParams(value ? { entidade: "WORK_ITEM", ambito: value } : { entidade: "WORK_ITEM" }, { replace: true });
   const [dialogState, setDialogState] = useState<{ field: CustomField | null } | null>(null);
+  const [baseField, setBaseField] = useState<BaseFieldRules | null>(null);
+  const { data: baseFields, isLoading: baseLoading } = useQuery({
+    queryKey: ["field-rules", entityType],
+    queryFn: () => listBaseFieldRules(entityType),
+  });
 
   const { data: allFields, isLoading } = useQuery({
     queryKey: ["custom-fields", entityType],
@@ -62,9 +72,13 @@ export function CustomFieldsSettingsPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Campos Personalizados</h1>
-        <Button onClick={() => setDialogState({ field: null })}>Novo campo</Button>
+        <h1 className="text-2xl font-semibold">Campos</h1>
+        <Button onClick={() => setDialogState({ field: null })}>Novo campo personalizado</Button>
       </div>
+      <p className="text-sm text-muted-foreground">
+        As regras de cada campo (maiúsculas, formatos, arredondamentos, limites, valor por omissão) aplicam-se sempre que se grava, venha de onde vier:
+        fichas, importações, API, entrada por email, automações.
+      </p>
 
       <div className="flex gap-2 border-b border-border">
         {ENTITY_TABS.filter((tab) => (tab.value !== "PRODUCT" || productsOn) && (tab.value !== "ORDER" || ordersOn) && (tab.value !== "PROPOSAL" || proposalsOn) && (tab.value !== "EQUIPMENT" || equipmentOn) && (tab.value !== "CONTRACT" || contractsOn)).map((tab) => (
@@ -82,6 +96,52 @@ export function CustomFieldsSettingsPage() {
           </button>
         ))}
       </div>
+
+      <section aria-labelledby="base-fields" className="space-y-2">
+        <h2 id="base-fields" className="text-lg font-medium">
+          Campos de base
+        </h2>
+        <div className="overflow-hidden rounded-lg border border-border bg-background">
+          <table className="w-full text-sm">
+            <thead className="border-b border-border bg-muted/40 text-left text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2 font-medium">Campo</th>
+                <th className="px-4 py-2 font-medium">Tipo</th>
+                <th className="px-4 py-2 font-medium">Regras</th>
+              </tr>
+            </thead>
+            <tbody>
+              {baseLoading && (
+                <tr>
+                  <td colSpan={3} className="px-4 py-6 text-center text-muted-foreground">
+                    A carregar...
+                  </td>
+                </tr>
+              )}
+              {baseFields?.map((field) => {
+                const summary = rulesSummary(field.rules, field.baseRequired);
+                return (
+                  <tr key={field.key} className="cursor-pointer border-b border-border last:border-0 hover:bg-muted/30" onClick={() => setBaseField(field)}>
+                    <td className="px-4 py-2 font-medium">
+                      <button type="button" className="text-left hover:underline" onClick={() => setBaseField(field)}>
+                        {field.label}
+                      </button>
+                    </td>
+                    <td className="px-4 py-2 text-muted-foreground">{KIND_LABELS[field.kind]}</td>
+                    <td className="px-4 py-2">
+                      <div className="flex flex-wrap gap-1">
+                        {summary.length === 0 ? <span className="text-muted-foreground">—</span> : summary.map((s) => <Badge key={s}>{s}</Badge>)}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <h2 className="text-lg font-medium">Campos personalizados</h2>
 
       {entityType === "WORK_ITEM" && (
         <div className="flex items-center gap-2 text-sm">
@@ -131,7 +191,7 @@ export function CustomFieldsSettingsPage() {
                 onClick={() => setDialogState({ field })}
               >
                 <td className="px-4 py-2 font-medium">{field.fieldLabel}</td>
-                <td className="px-4 py-2 text-muted-foreground">{field.fieldType}</td>
+                <td className="px-4 py-2 text-muted-foreground">{KIND_LABELS[field.fieldType]}</td>
                 <td className="px-4 py-2 text-muted-foreground">{field.sectionName ?? "—"}</td>
                 <td className="px-4 py-2">
                   <div className="flex flex-wrap gap-1">
@@ -139,6 +199,9 @@ export function CustomFieldsSettingsPage() {
                     {!field.isVisible && <Badge>Oculto</Badge>}
                     {field.isSearchable && <Badge>Pesquisável</Badge>}
                     {field.isFilterable && <Badge>Filtrável</Badge>}
+                    {rulesSummary(field.rules ?? {}).map((s) => (
+                      <Badge key={s}>{s}</Badge>
+                    ))}
                   </div>
                 </td>
               </tr>
@@ -146,6 +209,8 @@ export function CustomFieldsSettingsPage() {
           </tbody>
         </table>
       </div>
+
+      {baseField && <BaseFieldRulesDialog key={`${entityType}-${baseField.key}`} entityType={entityType} field={baseField} onClose={() => setBaseField(null)} />}
 
       {dialogState && (
         <CustomFieldDialog

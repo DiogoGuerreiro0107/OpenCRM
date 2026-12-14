@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { CustomField, CustomFieldEntityType, CustomFieldType } from "@opencrm/shared-types";
+import type { CustomField, CustomFieldEntityType, CustomFieldType, FieldRules } from "@opencrm/shared-types";
 import { createCustomField, deleteCustomField, updateCustomField } from "@/lib/custom-fields-api";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { errorMessage } from "@/lib/errors";
+import { FieldRulesEditor } from "@/components/field-rules/FieldRulesEditor";
+import { FieldRulesTry } from "@/components/field-rules/FieldRulesTry";
+import { ApplyRulesPanel } from "@/components/field-rules/ApplyRulesPanel";
+import { customFieldKey } from "@/lib/field-rules-api";
 
 const TYPE_LABELS: Record<CustomFieldType, string> = {
   TEXT: "Texto curto",
@@ -46,6 +50,9 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
     isSearchable: false,
     isFilterable: false,
   });
+  // Regras do campo (Fase F1). As gravadas, para saber se há alterações por gravar antes de as aplicar.
+  const [rules, setRules] = useState<FieldRules>({});
+  const [showRules, setShowRules] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -59,7 +66,10 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
       isSearchable: field?.isSearchable ?? false,
       isFilterable: field?.isFilterable ?? false,
     });
+    setRules(field?.rules ?? {});
+    setShowRules(Object.keys(field?.rules ?? {}).length > 0);
   }, [open, field]);
+  const rulesDirty = JSON.stringify(rules) !== JSON.stringify(field?.rules ?? {});
 
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ["custom-fields", entityType] });
@@ -80,6 +90,7 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
         isVisible: form.isVisible,
         isSearchable: form.isSearchable,
         isFilterable: form.isFilterable,
+        rules,
       };
       return field ? updateCustomField(field.id, payload) : createCustomField({ ...payload, entityType, scopeId: scopeId || undefined });
     },
@@ -105,7 +116,7 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
   }
 
   return (
-    <Dialog open={open} onClose={onClose} className="max-w-lg">
+    <Dialog open={open} onClose={onClose} className="max-w-2xl">
       <DialogHeader>
         <DialogTitle>{field ? "Editar campo" : "Novo campo personalizado"}</DialogTitle>
       </DialogHeader>
@@ -123,7 +134,16 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
         </div>
         <div className="space-y-2">
           <Label htmlFor="fieldType">Tipo *</Label>
-          <Select id="fieldType" value={form.fieldType} onChange={handleChange("fieldType")} disabled={!!field}>
+          <Select
+            id="fieldType"
+            value={form.fieldType}
+            onChange={(e) => {
+              // As regras dependem do tipo: mudar o tipo de um campo novo recomeça-as.
+              handleChange("fieldType")(e);
+              setRules({});
+            }}
+            disabled={!!field}
+          >
             {Object.entries(TYPE_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -171,6 +191,29 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
           </label>
         </div>
 
+        <div className="space-y-3 rounded-md border border-border p-3">
+          <button type="button" className="text-sm font-medium hover:underline" aria-expanded={showRules} onClick={() => setShowRules((v) => !v)}>
+            {showRules ? "▾" : "▸"} Regras do campo
+          </button>
+          {showRules && (
+            <>
+              <FieldRulesEditor
+                kind={form.fieldType}
+                value={rules}
+                onChange={setRules}
+                showRequired={false}
+                options={needsOptions ? form.optionsText.split(",").map((o) => o.trim()).filter(Boolean) : []}
+                idPrefix="custom-rules"
+              />
+              {field ? (
+                <FieldRulesTry entityType={entityType} field={customFieldKey(field.id)} kind={form.fieldType} rules={rules} />
+              ) : (
+                <p className="text-xs text-muted-foreground">Grava o campo para experimentar as regras.</p>
+              )}
+            </>
+          )}
+        </div>
+
         {saveMutation.isError && (
           <p className="text-sm text-red-600">{errorMessage(saveMutation.error, "Não foi possível guardar o campo. Verifica se o nome já existe.")}</p>
         )}
@@ -196,6 +239,11 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
           </Button>
         </div>
       </form>
+      {field && showRules && (
+        <div className="mt-4">
+          <ApplyRulesPanel entityType={entityType} field={customFieldKey(field.id)} blocked={rulesDirty ? "Grava primeiro as regras para as aplicar aos valores que já existem." : undefined} />
+        </div>
+      )}
     </Dialog>
   );
 }

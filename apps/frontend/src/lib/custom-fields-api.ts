@@ -1,4 +1,4 @@
-import type { CustomField, CustomFieldEntityType, CustomFieldType, CustomFieldValue } from "@opencrm/shared-types";
+import type { CustomField, CustomFieldEntityType, CustomFieldType, CustomFieldValue, FieldRules } from "@opencrm/shared-types";
 import { api } from "./api";
 
 export interface CustomFieldInput {
@@ -15,6 +15,8 @@ export interface CustomFieldInput {
   isSearchable?: boolean;
   isFilterable?: boolean;
   sortOrder?: number;
+  /** Regras do campo (Fase F1). */
+  rules?: FieldRules;
 }
 
 export async function listCustomFields(entityType: CustomFieldEntityType) {

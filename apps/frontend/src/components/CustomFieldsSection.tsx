@@ -50,13 +50,23 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
   });
 
   const [form, setForm] = useState<Record<string, unknown>>({});
+  // Campos sem valor guardado que vêm com o valor por omissão das regras (Fase F1): só ficam gravados ao guardar.
+  const [defaulted, setDefaulted] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!values) return;
     const map: Record<string, unknown> = {};
     for (const v of values) map[v.customFieldId] = v.value;
+    const fromDefaults = new Set<string>();
+    for (const f of fields ?? []) {
+      if (f.rules?.default !== undefined && !values.some((v) => v.customFieldId === f.id)) {
+        map[f.id] = f.rules.default;
+        fromDefaults.add(f.id);
+      }
+    }
     setForm(map);
-  }, [values]);
+    setDefaulted(fromDefaults);
+  }, [values, fields]);
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -76,6 +86,12 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
 
   function setValue(fieldId: string, value: unknown) {
     setForm((prev) => ({ ...prev, [fieldId]: value }));
+    setDefaulted((prev) => {
+      if (!prev.has(fieldId)) return prev;
+      const next = new Set(prev);
+      next.delete(fieldId);
+      return next;
+    });
   }
 
   return (
@@ -90,6 +106,7 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
             <Label htmlFor={field.id}>
               {field.fieldLabel}
               {field.isRequired && " *"}
+              {defaulted.has(field.id) && <span className="ml-2 text-xs font-normal text-muted-foreground">(valor por omissão, por guardar)</span>}
             </Label>
             {field.fieldType === "TEXTAREA" && (
               <Textarea
