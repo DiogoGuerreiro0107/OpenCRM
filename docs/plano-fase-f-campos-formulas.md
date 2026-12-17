@@ -596,3 +596,144 @@ campos que ela lê. Se falhar mas nada disso tiver mudado em relação ao que es
 - **Docker:** as quatro imagens constroem; a do backend carrega o motor (`ARREDONDAR(1,005; 2)` = 1,01).
 - **Fora do F2a, encontrado no browser:** criar uma empresa na ficha com o email vazio falha («email must be an
   email») e a ficha mostra uma mensagem genérica — já acontecia antes; fica para uma correção à parte.
+
+## Pacote F2b — Campos calculados (plano, 2026-12-17)
+O quarto uso das fórmulas: um campo **calculado** não se escreve. O servidor calcula-o a partir de outros campos do
+registo, guarda o resultado e volta a calculá-lo quando muda um campo de que depende. Por estar guardado, entra na
+pesquisa e nos filtros como qualquer outro campo personalizado.
+
+### Que campos podem ser calculados
+- **Só os personalizados**, de qualquer tipo. A fórmula lê os campos de base do registo e os outros personalizados,
+  incluindo outros calculados (como as fórmulas do F2a).
+- **Os de base não.** Cada módulo escreve os seus campos com regras próprias (o valor do negócio, as datas do SLA, os
+  totais da encomenda), e as fichas dos módulos não sabem pôr um campo de base só de leitura. Para um valor calculado
+  cria-se um personalizado. Os campos de base continuam com transformar, valor por omissão e validar.
+- **Campos de base que leem personalizados** (previsto para o F2b em «Fora do F2a») também ficam de fora: obrigava o
+  middleware de cada tabela a ler os valores personalizados em todas as escritas. Passa para o F4, com os campos de
+  registos ligados, que tem o mesmo problema.
+
+### A regra
+- `computeFormula` nas regras do campo. O resultado tem de ser do tipo do campo (verificado ao gravar a fórmula, como
+  no F2a). Uma lista de opções tem de dar uma das opções; uma seleção múltipla, uma lista de opções.
+- **Junta-se só ao modo fácil de transformar** (arredondar, maiúsculas…), aplicado ao resultado: «calcular e
+  arredondar a 2 casas». Não se junta à fórmula de transformar, ao valor por omissão (fixo ou por fórmula), às
+  validações nem ao «obrigatório» (o campo não se escreve, não há o que validar). Recusa-se com a razão.
+- **Ciclos:** recusa-se uma fórmula que, direta ou indiretamente, se leia a si própria («Lucro lê Margem, que lê
+  Lucro»), com o caminho na mensagem.
+- `VALOR` não existe numa fórmula de calcular (não há valor escrito).
+
+### Quando se calcula
+Sempre na **mesma transação** da gravação que o provoca, para o valor calculado nunca ficar diferente do que lê (e
+desaparecer com ela, se ela for revertida):
+- **Campos de base** (middleware do Prisma, a seguir à escrita): ao criar um registo, todos os calculados dele; ao
+  alterar, os que leem uma coluna escrita (e os que leem esses). As leituras e as escritas extra passam pelo mesmo `next`
+  do middleware, para correrem dentro da transação, se houver. No `updateMany`, os ids leem-se antes da escrita; o
+  `createMany` passa a `createManyAndReturn` (só os ids) para se saber que registos nasceram.
+- **Campos personalizados** (`POST /custom-fields/values` e a importação do catálogo): os calculados que leem um campo
+  que mudou entram na mesma transação das escritas.
+- **Âmbito** (tipo de tarefa): mudar o tipo de uma tarefa recalcula todos os calculados dela (passam a aplicar-se outros).
+- **Ordem:** pela ordem das dependências (um calculado que lê outro calcula-se depois dele).
+- **Cache:** os calculados de cada tipo de registo ficam em memória (como as regras dos campos de base) e relêem-se
+  quando um campo personalizado muda. Sem calculados, as escritas não fazem nada a mais.
+
+### Erros
+Um calculado nunca impede de gravar o registo (é derivado: uma divisão por zero num campo «margem» não pode impedir de
+gravar o negócio). Se a fórmula dá erro, ou o resultado não serve para o tipo do campo, o valor fica vazio e o erro
+fica guardado no valor (`CustomFieldValue.computeError`):
+- na ficha, o campo mostra o erro no lugar do valor;
+- na página do campo, quantos registos têm erro e alguns exemplos.
+
+### Datas que mudam sozinhas
+Uma fórmula com `HOJE()` ou `AGORA()` («dias em atraso») muda sem que nada se grave. Esses calculados recalculam-se
+**todas as noites** (tarefa agendada do núcleo «Recalcular os campos calculados com a data de hoje», todos os dias às 0:05) e a página
+do campo avisa disso. O motor passa a marcar as funções que dependem do momento (`volatile`).
+
+### Escrever um calculado
+- `POST /custom-fields/values` com um calculado: aceita-se só se for igual ao guardado (a ficha antiga manda tudo) e
+  ignora-se; diferente, recusa-se (400 «é calculado»). A ficha deixa de os mandar.
+- Importação do catálogo: a coluna de um calculado ignora-se (a exportação inclui-os, e exportar e voltar a importar
+  tem de continuar a não mudar nada).
+
+### Registos que já existem
+Gravar ou mudar a fórmula de um calculado **recalcula logo todos os registos** em segundo plano (com progresso), ao
+contrário das regras do F1/F2a: um calculado com valores da fórmula antiga estaria simplesmente errado. Há também o
+botão «Recalcular os registos existentes» (ex.: depois de um erro corrigido noutro sítio). Usa o mesmo registo das
+aplicações (`FieldRuleRun`, com um tipo `RECOMPUTE`; conta registos: os que mudaram e os que ficaram com erro) e a
+mesma regra de uma de cada vez por campo. As escritas não
+disparam automações (como no F1).
+
+### Interface
+- No diálogo do campo personalizado, a secção «Fórmulas (avançado)» ganha «Calcular». Com ela, as outras fórmulas,
+  o valor por omissão, as validações e o «obrigatório» escondem-se; ficam as transformações fáceis.
+- «Experimentar» com um registo mostra o valor calculado.
+- Na ficha, os calculados aparecem só de leitura, marcados «calculado», com o erro se houver. Depois de gravar
+  qualquer coisa, a ficha relê os valores personalizados (os calculados podem ter mudado).
+- Na lista dos campos, os calculados marcados; no diálogo, o estado do último recálculo e quantos registos com erro.
+
+### Permissões e auditoria
+Configurar continua a ser do Administrador. O recálculo pedido fica na auditoria (`field_rule.recomputed`); o
+automático, ao gravar a fórmula, faz parte da alteração do campo (já auditada).
+
+### Migração
+- `CustomFieldValue.computeError` (texto, opcional).
+- `FieldRuleRun.kind` (`APPLY` | `RECOMPUTE`, por omissão `APPLY`).
+- Nenhuma alteração aos dados.
+
+### Fora do F2b
+- Campos de base calculados e campos de base que leem personalizados (ver acima).
+- Campos de registos ligados (`{empresa.nif}`) e recálculo quando o registo ligado muda (F4).
+- Funções do utilizador e das extensões (F3).
+- Calculados nos relatórios e nas listagens como colunas (os relatórios ainda não mostram personalizados).
+
+### Validação prevista
+- Unitários: ordem das dependências e ciclos (com o caminho); regras (exclusividades, `VALOR` recusado, tipo do
+  resultado); `volatile` no motor.
+- e2e:
+  - calcular ao criar e ao alterar um campo de base (só quando muda o que lê), em cadeia (calculado que lê calculado),
+    e dentro de uma transação revertida (o valor também volta);
+  - `updateMany` e `createMany`, com os valores por registo;
+  - ao gravar personalizados; escrever um calculado (igual passa, diferente recusa);
+  - erro guardado sem impedir a gravação; o erro desaparece quando a fórmula volta a dar;
+  - mudar o tipo da tarefa;
+  - recálculo dos existentes ao gravar a fórmula e pelo botão; a tarefa noturna só recalcula os com `HOJE()`;
+  - ciclos recusados; um campo lido por um calculado não se apaga;
+  - importação do catálogo (coluna ignorada; produtos novos e alterados calculados).
+- Prova por mutação no cálculo, na ordem, nos ciclos e no middleware.
+- Browser: um calculado «Margem» num negócio, na ficha e com um erro; o recálculo dos existentes.
+
+### Execução do F2b (2026-12-17)
+**Implementado como planeado**, com estes pormenores:
+- **Na transação, pelo `next`:** dentro do middleware do Prisma, `next({ ...params, model, action, args })` corre a
+  operação noutro modelo na mesma transação interativa (vê o registo ainda por confirmar, e a reversão leva as
+  escritas). Confirmado numa experiência antes de implementar; os e2e provam-no (transação revertida).
+- **Um `create` com `select` sem o id:** o id junta-se ao `select` (é preciso para recalcular), por isso quem chamou
+  recebe também o id.
+- **O `createMany`** passa a `createManyAndReturn` só com os ids e devolve a mesma `{ count }`.
+- **`POST /custom-fields/values`** passou a transação interativa: os valores e os calculados que os leem gravam-se
+  juntos.
+- **Contagem do recálculo por registo** (o `FieldRuleRun` exige `changed + skipped <= processed`): mudou = algum valor
+  mudou sem erro; com erro = algum ficou com erro.
+- **Fórmula de calcular num campo de base:** recusa-se no servidor («Os campos de base não são calculados»); a
+  interface só a mostra nos personalizados.
+- **«Experimentar»** num calculado não pede valor: calcula com o registo escolhido (ou com os campos vazios).
+- **Interface:** depois de qualquer gravação (cache de mutações do React Query), os valores personalizados à vista
+  voltam a pedir-se — o valor calculado aparece sem recarregar a página.
+- **Os calculados ficam em memória** e relêem-se quando um personalizado muda. Nos e2e, a suite que apaga a base sem
+  passar pela API tem de os reler (o catálogo passou a fazê-lo; a suite dos calculados limpa a base no fim).
+
+**Validação:**
+- 5 e2e novos (`computed-fields.e2e-spec.ts`) e 1 no catálogo; 9 unitários (`computed-fields.spec.ts`: regras,
+  ciclos com o caminho, `volatile`, ordem). Bateria completa: 714 e2e e 533 unitários.
+- **Prova por mutação:** 13 de 14 apanhadas (cadeia, ordem das dependências, só gravar o que muda, erro sem
+  bloquear, âmbito, calculado que lê um com erro, contagens, tarefa noturna, recálculo de um campo e dos dependentes,
+  e no middleware: âmbito, `createMany`, ids do `updateMany` lidos antes, leituras na transação). A que escapou
+  («recalcular mesmo quando a escrita não toca em nada que os calculados leem») é equivalente: os valores dão o mesmo
+  e não se grava nada; só custa tempo. Duas sobreviventes da primeira ronda (gravar um valor igual; ler um calculado
+  com erro) levaram a testes novos.
+- **Browser** (base de testes): personalizado «Por volume» = `100 / {volume}` com 2 casas — «Calcular» esconde as
+  outras fórmulas, o valor por omissão e as validações e desliga o «obrigatório»; gravar a fórmula recalculou as duas
+  empresas (com o erro «divisão por zero»); na ficha, o campo só de leitura com o erro, e depois de gravar o volume 8,
+  «12,50 €» sem recarregar; «Ver os erros», «Recalcular todos» e «Experimentar» com um registo (12,5); a lista marca
+  «Calculado»; um campo de base não oferece «Calcular».
+- **Docker:** as imagens do backend e do frontend constroem.
+

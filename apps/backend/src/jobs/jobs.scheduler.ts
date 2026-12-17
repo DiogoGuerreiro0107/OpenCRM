@@ -60,4 +60,9 @@ export class JobsScheduler {
   jobsPurgeRuns() {
     return this.jobs.trigger("jobs.purge-runs");
   }
+
+  @Cron(JOBS["fields.recompute-today"].cron)
+  fieldsRecomputeToday() {
+    return this.jobs.trigger("fields.recompute-today");
+  }
 }

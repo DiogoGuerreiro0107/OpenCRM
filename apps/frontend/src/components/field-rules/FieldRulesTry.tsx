@@ -29,7 +29,7 @@ function input(kind: FieldKind, text: string): unknown {
 }
 
 /** As regras têm fórmulas (que podem ler outros campos ou dar um valor por omissão). */
-const usesFormulas = (rules: FieldRules) => Boolean(rules.transformFormula || rules.defaultFormula || rules.validateFormula);
+const usesFormulas = (rules: FieldRules) => Boolean(rules.transformFormula || rules.defaultFormula || rules.validateFormula || rules.computeFormula);
 
 /**
  * «Experimentar» (Fase F1): mostra o que fica gravado (ou porque é recusado) com as regras que estão no ecrã, antes de
@@ -40,8 +40,10 @@ export function FieldRulesTry({ entityType, field, kind, rules }: { entityType: 
   const [text, setText] = useState("");
   const [entityId, setEntityId] = useState("");
   const formulas = usesFormulas(rules);
+  // Um calculado (Fase F2b) não se escreve: experimenta-se só com o registo.
+  const computed = Boolean(rules.computeFormula);
   // O valor por omissão vê-se com o valor vazio: com uma fórmula de omissão, experimenta-se mesmo sem texto.
-  const tryEmpty = Boolean(rules.defaultFormula || rules.default !== undefined);
+  const tryEmpty = computed || Boolean(rules.defaultFormula || rules.default !== undefined);
   const [result, setResult] = useState<FieldRulesTryResult | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -95,13 +97,13 @@ export function FieldRulesTry({ entityType, field, kind, rules }: { entityType: 
           />
         </div>
       )}
-      <Input id={`try-${field}`} type={type} value={text} placeholder="Escreve um valor para ver como fica" onChange={(e) => setText(e.target.value)} />
+      {!computed && <Input id={`try-${field}`} type={type} value={text} placeholder="Escreve um valor para ver como fica" onChange={(e) => setText(e.target.value)} />}
       <p className="min-h-5 text-sm" aria-live="polite">
         {failure && <span className="text-red-600">{failure}</span>}
-        {result?.error && <span className="text-red-600">Recusado: {result.error}</span>}
+        {result?.error && <span className="text-red-600">{computed ? result.error : `Recusado: ${result.error}`}</span>}
         {result && !result.error && (
           <span className="text-muted-foreground">
-            Fica: {shown(kind, result.value)}
+            {computed ? "Calcula" : "Fica"}: {shown(kind, result.value)}
             {result.defaulted && " (valor por omissão, ao criar)"}
           </span>
         )}

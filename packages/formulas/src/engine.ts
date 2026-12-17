@@ -118,6 +118,8 @@ export interface Compiled {
   type: FormulaType;
   fields: Set<string>;
   usesValue: boolean;
+  /** Chama uma função que depende do momento (HOJE, AGORA). */
+  volatile: boolean;
 }
 
 /**
@@ -130,8 +132,10 @@ export function compile(source: string, options: CheckOptions & { expect?: Formu
   if (options.expect && !fits(type, options.expect)) {
     throw new FormulaError(`A fórmula dá ${label(type)} e aqui precisa de ${label(options.expect)}`, ast.start, ast.end, "type");
   }
-  const { fields, usesValue } = dependencies(ast);
-  return { source, ast, type, fields, usesValue };
+  const { fields, usesValue, functions } = dependencies(ast);
+  const catalog = options.functions ?? FUNCTIONS;
+  const volatile = [...functions].some((name) => catalog.get(name)?.volatile === true);
+  return { source, ast, type, fields, usesValue, volatile };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

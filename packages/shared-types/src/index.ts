@@ -444,6 +444,8 @@ export interface FieldRules {
   /** Fase F2a: validação por fórmula (VERDADEIRO passa) e a mensagem quando falha. */
   validateFormula?: string;
   validateMessage?: string;
+  /** Fase F2b: campo calculado (só personalizados): não se escreve; junta-se só às transformações do modo fácil. */
+  computeFormula?: string;
 }
 
 /** Um campo de base (do dicionário) com as regras. */
@@ -505,9 +507,13 @@ export interface FieldRulesPreview {
   /** As regras transformam alguma coisa (só então há o que aplicar). */
   transforms: boolean;
   examples: { id: string; before: unknown; after: unknown }[];
+  /** Campo calculado (Fase F2b): registos com erro (`invalid` é quantos). */
+  errors?: { id: string; error: string }[];
 }
 
 export type FieldRuleRunStatus = "RUNNING" | "DONE" | "FAILED" | "INTERRUPTED";
+/** Aplicar as transformações, ou recalcular um campo calculado (Fase F2b: `changed` = registos que mudaram, `skipped` = com erro). */
+export type FieldRuleRunKind = "APPLY" | "RECOMPUTE";
 
 export interface FieldRuleRun {
   id: string;
@@ -515,6 +521,7 @@ export interface FieldRuleRun {
   field: string;
   customFieldId: string | null;
   status: FieldRuleRunStatus;
+  kind: FieldRuleRunKind;
   total: number;
   processed: number;
   changed: number;
@@ -528,6 +535,8 @@ export interface FieldRuleRun {
 export interface CustomFieldValue {
   customFieldId: string;
   value: string | number | boolean | string[] | null;
+  /** Campo calculado (Fase F2b) cuja fórmula deu erro: o valor vem vazio. */
+  computeError?: string;
 }
 
 export interface PipelineSummaryStats {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CustomFieldEntityType, FieldRuleRun } from "@opencrm/shared-types";
-import { applyFieldRules, getFieldRuleRun, listFieldRuleRuns, previewFieldRules } from "@/lib/field-rules-api";
+import { applyFieldRules, getFieldRuleRun, listFieldRuleRuns, previewFieldRules, recomputeField } from "@/lib/field-rules-api";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errors";
 
@@ -12,15 +12,23 @@ const STATUS: Record<FieldRuleRun["status"], string> = {
   INTERRUPTED: "Interrompido (o servidor reiniciou)",
 };
 
+const RECOMPUTE_STATUS: Record<FieldRuleRun["status"], string> = {
+  RUNNING: "A recalcular…",
+  DONE: "Recalculado",
+  FAILED: "Falhou",
+  INTERRUPTED: "Interrompido (o servidor reiniciou)",
+};
+
 const display = (v: unknown) => (v === null || v === undefined ? "(vazio)" : Array.isArray(v) ? v.join(", ") : String(v));
 
 function RunLine({ run }: { run: FieldRuleRun }) {
+  const recompute = run.kind === "RECOMPUTE";
   return (
     <p className="text-sm" aria-live="polite">
-      <span className="font-medium">{STATUS[run.status]}</span>
+      <span className="font-medium">{(recompute ? RECOMPUTE_STATUS : STATUS)[run.status]}</span>
       {" — "}
-      {run.processed} de {run.total} vistos, {run.changed} mudados
-      {run.skipped > 0 && `, ${run.skipped} ficaram como estavam (não cumprem as regras ou mudaram entretanto)`}
+      {run.processed} de {run.total} {recompute ? "registos" : "vistos"}, {run.changed} {recompute ? "mudaram" : "mudados"}
+      {run.skipped > 0 && (recompute ? `, ${run.skipped} com erro na fórmula` : `, ${run.skipped} ficaram como estavam (não cumprem as regras ou mudaram entretanto)`)}
       {run.finishedAt && ` · ${new Date(run.finishedAt).toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "short" })}`}
       {run.error && <span className="block text-red-600">{run.error}</span>}
     </p>
@@ -31,7 +39,7 @@ function RunLine({ run }: { run: FieldRuleRun }) {
  * «Aplicar aos registos existentes» (Fase F1): pré-visualiza quantos registos mudam com as regras GRAVADAS, aplica em
  * segundo plano e mostra o progresso. Só as transformações: não valida nem dispara automações.
  */
-export function ApplyRulesPanel({ entityType, field, blocked }: { entityType: CustomFieldEntityType; field: string; blocked?: string }) {
+export function ApplyRulesPanel({ entityType, field, blocked, computed }: { entityType: CustomFieldEntityType; field: string; blocked?: string; computed?: boolean }) {
   const queryClient = useQueryClient();
   const [runId, setRunId] = useState<string | null>(null);
   const preview = useMutation({ mutationFn: () => previewFieldRules(entityType, field) });
@@ -52,8 +60,60 @@ export function ApplyRulesPanel({ entityType, field, blocked }: { entityType: Cu
       queryClient.invalidateQueries({ queryKey: ["field-rule-runs", entityType, field] });
     },
   });
+  const recompute = useMutation({
+    mutationFn: () => recomputeField(entityType, field),
+    onSuccess: (r) => {
+      preview.reset();
+      setRunId(r.id);
+      queryClient.invalidateQueries({ queryKey: ["field-rule-runs", entityType, field] });
+    },
+  });
   const last = run ?? runs?.[0];
   const running = last?.status === "RUNNING";
+
+  if (computed) {
+    // Campo calculado (Fase F2b): os valores calculam-se sozinhos; aqui vêem-se os erros e recalcula-se tudo.
+    return (
+      <div className="space-y-2 rounded-md border border-border p-3">
+        <p className="text-sm font-medium">Registos que já existem</p>
+        <p className="text-xs text-muted-foreground">
+          Gravar a fórmula recalcula todos os registos; depois, cada um recalcula-se quando muda um campo que a fórmula lê. «Recalcular todos» corrige valores que
+          tenham ficado para trás.
+        </p>
+        {blocked ? (
+          <p className="text-sm text-muted-foreground">{blocked}</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={preview.isPending} onClick={() => preview.mutate()}>
+                {preview.isPending ? "A ver…" : "Ver os erros"}
+              </Button>
+              <Button type="button" size="sm" disabled={recompute.isPending || running} onClick={() => recompute.mutate()}>
+                Recalcular todos
+              </Button>
+            </div>
+            {preview.isError && <p className="text-sm text-red-600">{errorMessage(preview.error, "Não foi possível ver os erros.")}</p>}
+            {preview.data && (
+              <div className="space-y-1 text-sm">
+                <p>
+                  {preview.data.total} registo(s); <strong>{preview.data.invalid}</strong> com erro na fórmula.
+                </p>
+                {(preview.data.errors ?? []).length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-5 text-xs text-red-700">
+                    {preview.data.errors!.map((e) => (
+                      <li key={e.id}>{e.error}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {recompute.isError && <p className="text-sm text-red-600">{errorMessage(recompute.error, "Não foi possível recalcular.")}</p>}
+          </>
+        )}
+        {last && <RunLine run={last} />}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2 rounded-md border border-border p-3">

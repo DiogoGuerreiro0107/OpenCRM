@@ -3,6 +3,7 @@ import * as request from "supertest";
 import { Role } from "@prisma/client";
 import { bearerFor, createTestApp, createUser, prismaOf, resetDatabase } from "./helpers";
 import { ModulesService } from "../src/modules/modules.service";
+import { ComputedFieldsService } from "../src/field-rules/computed-fields.service";
 import { CellValue, readXlsx, ReadSheet, writeXlsx, XLSX_MIME } from "../src/products/catalog/xlsx";
 
 // Fase 8b (docs/plano-fase-8-propostas.md): importar e exportar o catálogo em Excel.
@@ -20,6 +21,8 @@ describe("Catálogo em Excel (e2e)", () => {
   beforeEach(async () => {
     await resetDatabase(prisma());
     await app.get(ModulesService).reload();
+    // Os campos calculados ficam em memória: depois de apagar a base, relêem-se (o teste deles cria um).
+    await app.get(ComputedFieldsService).reload();
     const user = await createUser(prisma(), "ADMINISTRADOR");
     adminId = user.id;
     admin = await bearerFor(app, user);
@@ -418,6 +421,22 @@ describe("Catálogo em Excel (e2e)", () => {
     await upload(book({ Produtos: [["Referência", "Lançamento"], ["TN-1", new Date(Date.UTC(2026, 11, 3))]] }), { dryRun: false }).expect(200);
     const date = await prisma().customFieldValue.findFirstOrThrow({ where: { customFieldId: fields.launched.id, entityId: tn.id } });
     expect(date.valueDate?.toISOString()).toBe("2026-12-03T00:00:00.000Z");
+  });
+
+  it("campos calculados (Fase F2b): a coluna ignora-se; os produtos novos e alterados calculam-se na importação", async () => {
+    await defineField({ fieldLabel: "Rendimento", fieldType: "NUMBER" });
+    const label = await defineField({ fieldLabel: "Etiqueta", fieldType: "TEXT", rules: { computeFormula: '{sku} & " / " & TEXTO(SE_VAZIO({rendimento}; 0))' } });
+    const labelOf = async (sku: string) =>
+      (await prisma().customFieldValue.findUnique({ where: { customFieldId_entityId: { customFieldId: label.id, entityId: (await product(sku)).id } } }))?.valueText;
+    // A coluna do calculado (que a exportação traz) não conta: o valor é o da fórmula.
+    await upload(book({ Produtos: [["Referência", "Nome", "Rendimento", "Etiqueta"], ["NV-1", "Novo", 100, "escrito à mão"]] }), { dryRun: false }).expect(200);
+    expect(await labelOf("NV-1")).toBe("NV-1 / 100");
+    await upload(book({ Produtos: [["Referência", "Rendimento"], ["NV-1", 250]] }), { dryRun: false }).expect(200);
+    expect(await labelOf("NV-1")).toBe("NV-1 / 250");
+    // Exportar e voltar a importar não muda nada (a coluna vem e ignora-se).
+    const exported = sheetsOf(await download());
+    expect(grid(sheet(exported, "Produtos"))[0]).toContain("Etiqueta");
+    expect((await upload(await download()).expect(200)).body.products).toMatchObject({ updated: 0 });
   });
 
   it("permissões, formato e limites", async () => {

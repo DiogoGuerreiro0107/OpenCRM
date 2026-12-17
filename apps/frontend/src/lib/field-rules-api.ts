@@ -55,6 +55,12 @@ export async function applyFieldRules(entityType: CustomFieldEntityType, field: 
   return data;
 }
 
+/** Recalcular um campo calculado em todos os registos (Fase F2b). */
+export async function recomputeField(entityType: CustomFieldEntityType, field: string) {
+  const { data } = await api.post<FieldRuleRun>(`${path(entityType, field)}/recompute`);
+  return data;
+}
+
 export async function listFieldRuleRuns(entityType: CustomFieldEntityType, field: string) {
   const { data } = await api.get<FieldRuleRun[]>("/field-rules/runs", { params: { entityType, field } });
   return data;

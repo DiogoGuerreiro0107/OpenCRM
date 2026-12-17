@@ -26,14 +26,14 @@ export class CustomFieldsController {
 
   @Audit("custom_field.created", { target: "custom_field", fields: ["entityType", "fieldLabel", "fieldType"] })
   @Post()
-  create(@Body() dto: CreateCustomFieldDto) {
-    return this.customFieldsService.create(dto);
+  create(@Body() dto: CreateCustomFieldDto, @CurrentUser() user: { userId: string }) {
+    return this.customFieldsService.create(dto, user.userId);
   }
 
   @Audit("custom_field.updated", { target: "custom_field", fields: ["fieldLabel", "isRequired", "isVisible", "sortOrder"] })
   @Patch(":id")
-  update(@Param("id") id: string, @Body() dto: UpdateCustomFieldDto) {
-    return this.customFieldsService.update(id, dto);
+  update(@Param("id") id: string, @Body() dto: UpdateCustomFieldDto, @CurrentUser() user: { userId: string }) {
+    return this.customFieldsService.update(id, dto, user.userId);
   }
 
   @Audit("custom_field.deleted", { target: "custom_field" })

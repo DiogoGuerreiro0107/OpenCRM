@@ -97,15 +97,22 @@ export interface FieldRules {
   defaultFormula?: string;
   validateFormula?: string;
   validateMessage?: string;
+  // Campo calculado (Fase F2b, só personalizados): não se escreve; junta-se só às transformações do modo fácil.
+  computeFormula?: string;
 }
 
 /** Os campos que as fórmulas de um campo podem ler (referência → tipo) e a referência do próprio campo. */
 export interface RulesFormulaContext {
   fields: ReadonlyMap<string, FieldKind>;
   self?: string;
+  /**
+   * Campo calculado (Fase F2b): só com isto (campos personalizados). `computed` são os outros calculados que o campo
+   * pode ler (referência → campos que eles leem), para recusar os ciclos.
+   */
+  computable?: { computed: ReadonlyMap<string, ReadonlySet<string>> };
 }
 
-const FORMULA_KEYS = ["transformFormula", "defaultFormula", "validateFormula", "validateMessage"] as const;
+const FORMULA_KEYS = ["transformFormula", "defaultFormula", "validateFormula", "validateMessage", "computeFormula"] as const;
 const MAX_MESSAGE = 200;
 
 export class RulesError extends Error {}
@@ -299,7 +306,7 @@ function compiled(source: string): Compiled {
   return c;
 }
 
-const USE_LABELS = { transformFormula: "de transformar", defaultFormula: "do valor por omissão", validateFormula: "de validar" } as const;
+const USE_LABELS = { transformFormula: "de transformar", defaultFormula: "do valor por omissão", validateFormula: "de validar", computeFormula: "de calcular" } as const;
 
 function formulaText(raw: Record<string, unknown>, key: keyof typeof USE_LABELS): string | undefined {
   const v = raw[key];
@@ -334,6 +341,21 @@ function parseFormulas(shape: FieldShape, raw: Record<string, unknown>, rules: F
     rules.defaultFormula = check("defaultFormula", def, null, wanted);
   }
 
+  const compute = formulaText(raw, "computeFormula");
+  if (compute) {
+    // Sem contexto (regras guardadas relidas) só se verifica a sintaxe; com o de um campo de base, recusa-se.
+    if (context && !context.computable) throw new RulesError("Os campos de base não são calculados: para um valor calculado, cria um campo personalizado");
+    const others = (Object.keys(raw) as (keyof FieldRules)[]).filter(
+      (k) => raw[k] !== undefined && raw[k] !== null && raw[k] !== "" && raw[k] !== false && k !== "computeFormula" && !(TRANSFORM_KEYS as readonly string[]).includes(k),
+    );
+    if (others.length > 0) {
+      throw new RulesError("Um campo calculado não se escreve: junta-se só às transformações do modo fácil (sem obrigatório, valor por omissão, validações nem as outras fórmulas)");
+    }
+    rules.computeFormula = check("computeFormula", compute, null, wanted);
+    const cycle = context?.computable ? computeCycle(context.self, compiled(compute).fields, context.computable.computed) : null;
+    if (cycle) throw new RulesError(`Fórmula de calcular: lê-se a si própria (${cycle.join(" → ")})`);
+  }
+
   const validate = formulaText(raw, "validateFormula");
   const message = typeof raw.validateMessage === "string" ? raw.validateMessage.trim() : raw.validateMessage;
   if (validate) {
@@ -345,6 +367,30 @@ function parseFormulas(shape: FieldShape, raw: Record<string, unknown>, rules: F
   }
 }
 
+/**
+ * Um ciclo de cálculo: o caminho do campo `self` de volta a ele próprio, passando pelos calculados que lê (ex.: lucro →
+ * margem → lucro); `null` se não houver. Sem `self` (campo novo) ninguém o lê ainda: não há ciclo.
+ */
+export function computeCycle(self: string | undefined, reads: ReadonlySet<string>, computed: ReadonlyMap<string, ReadonlySet<string>>): string[] | null {
+  if (!self) return null;
+  const seen = new Set<string>();
+  const walk = (ref: string, path: string[]): string[] | null => {
+    if (ref === self) return [...path, ref];
+    if (seen.has(ref)) return null;
+    seen.add(ref);
+    for (const next of computed.get(ref) ?? []) {
+      const found = walk(next, [...path, ref]);
+      if (found) return found;
+    }
+    return null;
+  };
+  for (const ref of reads) {
+    const found = walk(ref, [self]);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** Os valores do registo para as fórmulas (referência → valor no formato do motor). */
 export type FormulaRecord = ReadonlyMap<string, Value> | ((ref: string) => Value);
 
@@ -352,15 +398,21 @@ export type FormulaRecord = ReadonlyMap<string, Value> | ((ref: string) => Value
 export class FieldFormulaError extends Error {}
 
 /** Os campos que as fórmulas das regras leem (para saber se é preciso ler o registo guardado). */
-export function formulaFields(rules: FieldRules, use: "transform" | "default" | "validate"): Set<string> {
-  const source = use === "transform" ? rules.transformFormula : use === "default" ? rules.defaultFormula : rules.validateFormula;
+export function formulaFields(rules: FieldRules, use: "transform" | "default" | "validate" | "compute"): Set<string> {
+  const source =
+    use === "transform" ? rules.transformFormula : use === "default" ? rules.defaultFormula : use === "validate" ? rules.validateFormula : rules.computeFormula;
   return source ? compiled(source).fields : new Set();
+}
+
+/** A fórmula de calcular usa HOJE() ou AGORA(): o valor muda sem se gravar nada (recalcula-se todas as noites). */
+export function computeIsVolatile(rules: FieldRules): boolean {
+  return Boolean(rules.computeFormula && compiled(rules.computeFormula).volatile);
 }
 
 function run(shape: FieldShape, use: keyof typeof USE_LABELS, source: string, value: unknown, record: FormulaRecord, now: Date): Value {
   try {
     return evaluate(compiled(source), {
-      value: use === "defaultFormula" ? undefined : toEngineValue(shape.kind, value),
+      value: use === "defaultFormula" || use === "computeFormula" ? undefined : toEngineValue(shape.kind, value),
       fields: record,
       now: clockOf(now),
     });
@@ -396,6 +448,16 @@ export function transformWithRules(shape: FieldShape, rules: FieldRules, value: 
 export function defaultWithRules(shape: FieldShape, rules: FieldRules, record: FormulaRecord, now: Date): unknown {
   if (rules.defaultFormula) return toField(shape, "defaultFormula", run(shape, "defaultFormula", rules.defaultFormula, undefined, record, now));
   return rules.default;
+}
+
+/**
+ * O valor de um campo calculado (Fase F2b): a fórmula, convertida no tipo do campo e passada pelas transformações do
+ * modo fácil. Lança `FieldFormulaError` se a fórmula der erro.
+ */
+export function computeWithRules(shape: FieldShape, rules: FieldRules, record: FormulaRecord, now: Date): unknown {
+  if (!rules.computeFormula) return undefined;
+  const value = toField(shape, "computeFormula", run(shape, "computeFormula", rules.computeFormula, undefined, record, now));
+  return value === null || value === undefined ? value : transformValue(shape, rules, value);
 }
 
 /** A validação por fórmula: `null` se passa, senão a mensagem («Campo»: mensagem). */

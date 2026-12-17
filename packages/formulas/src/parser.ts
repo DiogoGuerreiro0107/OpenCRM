@@ -253,8 +253,9 @@ export function parse(src: string): Node {
 }
 
 /** Os campos que a fórmula lê e se usa `VALOR`. */
-export function dependencies(node: Node): { fields: Set<string>; usesValue: boolean } {
+export function dependencies(node: Node): { fields: Set<string>; usesValue: boolean; functions: Set<string> } {
   const fields = new Set<string>();
+  const functions = new Set<string>();
   let usesValue = false;
   const walk = (n: Node) => {
     switch (n.type) {
@@ -272,10 +273,11 @@ export function dependencies(node: Node): { fields: Set<string>; usesValue: bool
         walk(n.right);
         break;
       case "call":
+        functions.add(n.name);
         n.args.forEach(walk);
         break;
     }
   };
   walk(node);
-  return { fields, usesValue };
+  return { fields, usesValue, functions };
 }

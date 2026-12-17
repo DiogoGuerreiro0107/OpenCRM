@@ -13,6 +13,7 @@ const ACTION_LABELS: Record<string, string> = {
   "custom_field.deleted": "Campo personalizado eliminado",
   "field_rule.updated": "Regras de um campo alteradas",
   "field_rule.applied": "Regras aplicadas aos registos existentes",
+  "field_rule.recomputed": "Campo calculado recalculado nos registos existentes",
   "work_item_type.created": "Tipo de tarefa criado",
   "work_item_type.updated": "Tipo de tarefa alterado",
   "work_item_type.reordered": "Tipos de tarefa reordenados",
