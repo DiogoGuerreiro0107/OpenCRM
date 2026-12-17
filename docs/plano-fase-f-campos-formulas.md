@@ -1,6 +1,6 @@
 # Fase F — Campos configuráveis, fórmulas e funções
 
-**Estado:** em curso (F1 feito a 2026-12-14; segue-se o F2). Planeada a 2026-12-11. Faz-se **antes do pacote 9g**; cada pacote detalha-se quando chegar a vez dele, como
+**Estado:** em curso (F1 e F2a feitos a 2026-12-14; segue-se o F2b). Planeada a 2026-12-11. Faz-se **antes do pacote 9g**; cada pacote detalha-se quando chegar a vez dele, como
 nas fases anteriores.
 
 ## Pedido do utilizador (2026-12-11)
@@ -376,3 +376,223 @@ Um módulo novo que se esqueça disto faz falhar os testes.
   mensagem do servidor.
 - **Docker:** o Desktop não arrancava (sockets antigos de 9/12 numa cópia privada do `%LOCALAPPDATA%` da app, por ter
   sido lançado de dentro dela); arrancado pelo terminal, ficou bom.
+
+---
+
+## Pacote F2 — dividido em F2a e F2b (plano, 2026-12-14)
+O F2 tal como estava (motor, quatro usos, editor, campos calculados guardados e recalculados) é o maior pacote da
+fase e toca outra vez na gravação de todos os módulos. Divide-se em dois, como os pacotes da Fase 9:
+- **F2a — Motor de fórmulas e três usos:** transformar, valor por omissão e validar. Nenhum destes usos grava nada
+  noutro sítio: corre dentro da gravação que já existe.
+- **F2b — Campos calculados:** o quarto uso. Campos só de leitura, guardados, recalculados quando muda um campo de que
+  dependem (também entre os de base e os personalizados), sem ciclos, com o erro marcado na ficha e na página do campo,
+  e «Recalcular os registos existentes».
+
+## Pacote F2a — Motor de fórmulas: transformar, valor por omissão e validar (plano, 2026-12-14)
+
+### O motor (`packages/formulas`, `@opencrm/formulas`)
+- **TypeScript puro, sem dependências.** Compila para `dist` (CommonJS) para o backend; o frontend usa o código-fonte
+  (alias do Vite e do `tsc`), como faz com os tipos partilhados. Os Dockerfiles e o CI passam a construí-lo antes do
+  backend (`pnpm -r build` já segue a ordem das dependências).
+- **Analisador:** devolve a árvore com a posição de cada pedaço; um erro diz a posição e o que se esperava («falta um
+  `)`», «`.` não é decimal: usa a vírgula»).
+- **Linguagem:**
+  - números com vírgula decimal (`1,5`);
+  - texto entre aspas (`""` para uma aspa);
+  - `VERDADEIRO` e `FALSO`;
+  - `VALOR`, o valor que chegou;
+  - campos `{nif}`;
+  - operadores `+ - * / ^ & = <> < <= > >=` e o `-` à frente;
+  - funções `NOME(a; b)`; os nomes não distinguem maiúsculas.
+- **Tipos:**
+  - texto, número, data, sim/não, lista e vazio;
+  - nas funções que aceitam vários, «qualquer».
+- **Verificação ao gravar a fórmula:**
+  - os campos e as funções existem e o número de argumentos está certo;
+  - os tipos encaixam;
+  - o resultado é do tipo do uso: o do campo ao transformar e na omissão, sim/não ao validar.
+- **Intérprete:**
+  - **números:** com 15 algarismos significativos depois de cada conta, como o Excel (`0,1 + 0,2 = 0,3`);
+  - **vazio:**
+    - nas contas, um vazio vale 0;
+    - ao juntar texto, vale `""`;
+    - ao comparar, só é igual a vazio ou a `""`;
+  - **datas:**
+    - contam-se no relógio de Lisboa;
+    - um campo «data» é o dia;
+    - um campo «data e hora» passa para a hora de Lisboa e volta ao gravar;
+  - **erros:** divisão por zero, conversões impossíveis, argumentos fora do domínio. Cada erro traz a mensagem e a
+    posição da função.
+- **Limites:**
+  - fórmula com até 2 000 caracteres e 64 níveis;
+  - até 10 000 passos por avaliação;
+  - textos até 10 000 caracteres;
+  - sem expressões regulares livres.
+- **Catálogo inicial:** o da secção «Funções pré-definidas», cada função com a categoria, a assinatura, a descrição e
+  um exemplo. Servem o autocompletar e a ajuda do editor; a página do catálogo chega no F3. Acrescentos:
+  - para as regras do F1 caberem em fórmulas: `APARAR_PONTAS`, `JUNTAR_ESPACOS`, `NOME_EMPRESA`, `PRIMEIRA_MAIUSCULA`,
+    `FRASES`, `NIF`, `IBAN`, `MATRICULA`, `MASCARA_VALIDA`, `CODIGO_POSTAL_VALIDO`, `MATRICULA_VALIDA`,
+    `TELEFONE_DIGITOS`, `EMAIL_VALIDO`, `URL`, `MULTIPLO_CIMA`, `MULTIPLO_BAIXO`, `ARRED_HORA`;
+  - também `DIA_UTIL`, `FERIADO`, `SE_ERRO` e `DATA(ano; mês; dia)`.
+- **Feriados:** os nacionais de Portugal, incluindo a Sexta-feira Santa, a Páscoa e o Corpo de Deus, que se calculam a
+  partir da Páscoa. O Carnaval e os feriados municipais ficam de fora.
+- **Uma só implementação das transformações:** as funções portuguesas do F1 (iniciais, nome de empresa, NIF, código
+  postal, IBAN, matrícula, máscara, telefone) passam para o pacote, e as regras do F1 usam-nas daí. O
+  comportamento é o mesmo, e há testes que o garantem.
+
+### Os três usos
+As regras de cada campo (`FieldSetting.rules` nos campos de base e `CustomField.rules` nos personalizados) ganham
+quatro chaves, para todos os tipos de campo:
+- `transformFormula`: transformar. É **em alternativa** às transformações do modo fácil.
+- `defaultFormula`: valor por omissão. É em alternativa ao valor fixo. As datas passam a ter valor por omissão, mas só
+  por fórmula (`HOJE()`, `SOMAR_DIAS_UTEIS(HOJE(); 2)`).
+- `validateFormula` e `validateMessage`: validar. Juntam-se às validações do modo fácil; a mensagem é obrigatória.
+
+Não é precisa uma migração nova: as regras já são JSON com CHECK de objeto.
+
+**Ordem ao gravar:** transformar (o modo fácil ou a fórmula); depois o valor por omissão, só ao criar e se o campo não
+vier; depois validar (o modo fácil, depois a fórmula); depois o que cada módulo já valida.
+
+**Erros:**
+- uma fórmula que dá erro ao transformar ou ao validar recusa a gravação com «Campo: erro na fórmula — …»;
+- uma validação que dá FALSO recusa-a com a mensagem.
+
+**«Validar só quando muda», como no F1:** a fórmula de validação corre quando a escrita traz o campo ou um dos
+campos que ela lê. Se falhar mas nada disso tiver mudado em relação ao que está guardado, deixa gravar.
+
+### Que campos uma fórmula lê
+- **Campos de base:** os outros campos de base do mesmo registo (da mesma tabela).
+  - Ao criar: o que vem na escrita.
+  - Ao alterar: o que vem, completado com o que está guardado. O guardado só se lê quando a fórmula precisa de campos
+    que não vêm.
+  - Numa alteração em massa (`updateMany`) cujas fórmulas leem campos que não vêm: avalia-se registo a registo, e os
+    registos que dão o mesmo resultado gravam-se juntos (o mesmo `next` do middleware, com o filtro restringido aos
+    ids, dentro da transação).
+- **Campos personalizados:** os campos de base do registo (na tarefa, também os da assistência) e os outros
+  personalizados que se aplicam a ele, com os valores que vêm na mesma gravação por cima dos guardados.
+- Um campo de base **não lê personalizados** no F2a, porque estes gravam-se depois da ficha (fica para o F2b, com o
+  recálculo).
+- **Nomes dos campos nas fórmulas:**
+  - campos de base: uma referência portuguesa fixa por campo (`{nome}`, `{nif}`, `{nome_fiscal}`,
+    `{codigo_postal}`…), no dicionário, com um teste que a fixa;
+  - campos personalizados: o seu `fieldName` (`{volume_mensal}`).
+  - Um campo personalizado novo cujo nome coincida com um de base leva um sufixo (`email_2`). Se o nome vier escrito,
+    recusa-se.
+- **Campos em uso:**
+  - um campo personalizado que uma fórmula lê não se apaga, nem muda de tipo, e a mensagem diz onde é usado;
+  - a lista dos campos de base é fixa no código.
+
+### Servidor
+- **Validação:** as regras validam-se com o contexto (os campos que o campo pode ler e os seus tipos) ao gravar as
+  regras. A cada gravação só se analisa a sintaxe, porque a árvore fica em cache.
+- **Aplicação:**
+  - campos de base: o middleware do F1;
+  - campos personalizados: `toValueColumns`, que passa a receber os valores do registo.
+- **«Experimentar»:**
+  - passa a aplicar as fórmulas, e o valor por omissão quando o valor vem vazio;
+  - pode receber um registo (`entityId`) para as fórmulas lerem os campos dele. Com registo, é só para o
+    Administrador.
+- **Escolher o registo:** `GET /field-rules/:entityType/records?search=` (Administrador). Devolve os primeiros 20 que
+  correspondem, pela designação de cada tipo (nome, título, referência ou número).
+- **Valores por omissão dos personalizados na ficha:** `GET /custom-fields/defaults?entityType=&entityId=`, com a
+  mesma permissão de ler os valores. Calcula no servidor o valor fixo ou a fórmula dos campos sem valor guardado. A
+  ficha pré-preenche com isso, em vez de ler as regras.
+- **Pré-visualizar e aplicar aos registos existentes:**
+  - contam com a fórmula de transformar;
+  - nos campos de base, leem também as colunas de que a fórmula precisa;
+  - nos personalizados, leem os valores do registo, aos lotes.
+
+### Interface
+- **Editor de fórmulas** (`FormulaInput`):
+  - à medida que se escreve, o motor do browser verifica a fórmula e mostra o erro com o sítio assinalado;
+  - autocompletar dos campos (ao escrever `{`) e das funções (ao escrever letras), com a assinatura e a descrição;
+  - Tab ou Enter escolhem a sugestão.
+- **Regras do campo:** ganham a secção «Fórmulas (avançado)», com transformar, valor por omissão, validar e a
+  mensagem.
+  - «Ver como fórmula» mostra a fórmula equivalente às transformações do modo fácil.
+  - «Passar a fórmula» copia essa fórmula para a fórmula de transformar e limpa o modo fácil.
+- **«Experimentar»** ganha um seletor com pesquisa de um registo, para as fórmulas lerem os campos dele.
+- **Ajuda das funções:** uma lista com pesquisa, dentro do editor.
+
+### Fora do F2a
+- Campos calculados e o recálculo (F2b).
+- Campos de base que leem personalizados (F2b).
+- Funções do utilizador e das extensões, e a página do catálogo (F3).
+- Campos de registos ligados (F4).
+- Fórmulas nas linhas das propostas e das encomendas.
+
+### Validação prevista
+- **Unitários do motor:**
+  - analisador: posições e mensagens;
+  - tipos;
+  - cada função do catálogo, com casos portugueses;
+  - feriados de vários anos e dias úteis;
+  - datas em Lisboa na mudança da hora;
+  - limites (passos, profundidade, tamanho);
+  - os 15 algarismos.
+- **Equivalência:** para cada combinação de regras do modo fácil, a fórmula de «Ver como fórmula» dá o mesmo que as
+  regras, numa bateria de valores.
+- **Regras:** validação das fórmulas com o contexto (campo inexistente, tipo errado, resultado errado) e a
+  exclusividade entre o modo fácil e a fórmula.
+- **E2E:**
+  - fórmula de transformar, de omissão e de validar num campo de base;
+  - o mesmo num personalizado que lê um campo de base e outro personalizado;
+  - erro ao avaliar recusa a gravação;
+  - validar só quando muda (incluindo quando muda só o campo lido);
+  - `updateMany` com fórmulas que leem outros campos (resultados diferentes por registo);
+  - experimentar com um registo (Administrador sim, os outros não);
+  - pesquisa de registos;
+  - valores por omissão na ficha;
+  - campo personalizado em uso não se apaga;
+  - aplicar com fórmula;
+  - nomes dos personalizados sem colisão com os de base.
+- **Prova por mutação.** O motor também é coberto pelos unitários.
+- **Browser:**
+  - escrever uma fórmula com erro (vê-se a posição);
+  - autocompletar;
+  - «Ver como fórmula» e «Passar a fórmula»;
+  - experimentar com um registo;
+  - gravar uma ficha com transformação, omissão e validação.
+- **Docker:** as três imagens constroem com o pacote novo.
+
+### Execução do F2a (2026-12-14)
+**Implementado como planeado**, com estes pormenores:
+- **Pacote:** `packages/formulas` compila para CommonJS (`dist/`, fora do git). O backend usa o `dist/` (compilado no
+  CI com `pnpm -r build`, no Docker antes do backend e no `pnpm dev` pelo `dev-setup`); o frontend usa o código-fonte
+  (alias do Vite e `paths` do TypeScript) e os testes também (`moduleNameMapper` do Jest). Os testes do motor correm no
+  backend (`src/formulas/formulas.spec.ts`).
+- **As fórmulas leem o registo ao gravar:** no middleware, uma alteração lê do registo guardado as colunas de que as
+  fórmulas precisam e não vêm na escrita. Num `updateMany` que precise delas, a escrita faz-se registo a registo,
+  agrupada pelo resultado (uma escrita por grupo, com o `where` restrito aos ids).
+- **Validar por fórmula ao criar:** corre sempre (não há valor «que já estava»); ao alterar, só quando muda o campo ou
+  um campo que ela lê. Também corre com o campo vazio (para «obrigatório se…»): quem quer deixar passar o vazio
+  escreve `OU(VAZIO(VALOR); …)`.
+- **«Experimentar» com um registo:** `entityId` no `POST /field-rules/try`, só para o Administrador (404 se o registo
+  não existir); a resposta diz se o valor veio do valor por omissão (`defaulted`). Pesquisa dos registos:
+  `GET /field-rules/:entityType/records?search=` (até 20, pelo nome ou pelo número). Campos que as fórmulas podem
+  ler: `GET /field-rules/:entityType/context?field=&scopeId=`.
+- **Ficha:** os valores por omissão dos personalizados vêm do servidor (`GET /custom-fields/defaults`), fixos ou por
+  fórmula; uma fórmula que dá erro deixa o campo sem pré-preenchimento.
+- **Aplicar aos existentes:** a escrita condicional corre fora do middleware (contexto `AsyncLocalStorage`), para a
+  fórmula não se aplicar duas vezes — o e2e com uma fórmula que não é idempotente apanhou que o pedido do Prisma
+  (preguiçoso) saía do contexto; agora é esperado dentro dele.
+- **Limitações** (para o F2b/F3): a validação de um personalizado não volta a correr quando se grava só um campo de
+  base que ela lê; uma fórmula que lê outro campo que vem na mesma gravação vê-o antes de transformado; no seletor de
+  «Experimentar», dois registos com o mesmo nome só se distinguem pela ordem.
+
+**Validação:**
+- 8 e2e novos (`field-formulas.e2e-spec.ts`) e 40 unitários (`formulas.spec.ts`, `field-formulas.spec.ts` — com a
+  equivalência de «Ver como fórmula» com o modo fácil em todas as combinações de texto, números, telefone, URL, email
+  e data e hora —, e as referências do dicionário). Bateria completa: 707 e2e e 524 unitários.
+- **Prova por mutação:** 30 de 31 apanhadas (motor, analisador, feriados, arredondamentos, conversões, regras,
+  middleware, personalizados). A que escapou («`SE_ERRO` esconde o limite de passos») é equivalente: depois de passar
+  o limite, o contador não volta atrás e o segundo argumento volta a falhar; a verificação explícita fica como defesa.
+- **Browser** (base de testes): validação por fórmula do código postal (erro do campo mal escrito com a posição,
+  autocompletar das funções e da assinatura, «Experimentar» com um registo de Portugal recusado com a mensagem);
+  «Ver como fórmula» e «Passar a fórmula» no nome fiscal; ficha nova com o nome fiscal transformado e o código postal
+  recusado pela fórmula; personalizado de data com valor por omissão por fórmula que lê o país (21/12/2026 em
+  Portugal, 14/01/2027 em Espanha), pré-preenchido na ficha. O autocompletar deixava o cursor depois do «)» (posto com
+  `requestAnimationFrame`); passou a `useLayoutEffect`.
+- **Docker:** as quatro imagens constroem; a do backend carrega o motor (`ARREDONDAR(1,005; 2)` = 1,01).
+- **Fora do F2a, encontrado no browser:** criar uma empresa na ficha com o email vazio falha («email must be an
+  email») e a ficha mostra uma mensagem genérica — já acontecia antes; fica para uma correção à parte.

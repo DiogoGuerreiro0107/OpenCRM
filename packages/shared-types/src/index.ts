@@ -437,11 +437,20 @@ export interface FieldRules {
   phoneFormat?: PhoneFormat;
   addHttps?: boolean;
   maxChoices?: number;
+  /** Fase F2a: fórmula de transformar (em vez das transformações do modo fácil). */
+  transformFormula?: string;
+  /** Fase F2a: valor por omissão por fórmula (em vez do fixo). */
+  defaultFormula?: string;
+  /** Fase F2a: validação por fórmula (VERDADEIRO passa) e a mensagem quando falha. */
+  validateFormula?: string;
+  validateMessage?: string;
 }
 
 /** Um campo de base (do dicionário) com as regras. */
 export interface BaseFieldRules {
   key: string;
+  /** Nome do campo nas fórmulas: {ref}. */
+  ref: string;
   label: string;
   kind: FieldKind;
   /** Obrigatório de base: a regra «obrigatório» está sempre ligada e não tem valor por omissão. */
@@ -456,6 +465,34 @@ export interface BaseFieldRules {
 export interface FieldRulesTryResult {
   value: unknown;
   error: string | null;
+  /** O valor veio do valor por omissão (o que se escreveu estava vazio). */
+  defaulted: boolean;
+}
+
+/** Um campo que as fórmulas de um campo podem ler (Fase F2a). */
+export interface FormulaFieldInfo {
+  ref: string;
+  label: string;
+  kind: FieldKind;
+  source: "base" | "custom";
+}
+
+/** Os campos que as fórmulas de um campo podem ler; `self` é o próprio (lê-se com VALOR). */
+export interface FormulaContext {
+  fields: FormulaFieldInfo[];
+  self?: string;
+}
+
+/** Um registo para «Experimentar» com os campos dele. */
+export interface FormulaRecordOption {
+  id: string;
+  label: string;
+}
+
+/** Valor por omissão de um campo personalizado sem valor (fixo ou por fórmula), para pré-preencher a ficha. */
+export interface CustomFieldDefault {
+  customFieldId: string;
+  value: unknown;
 }
 
 export interface FieldRulesPreview {

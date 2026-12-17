@@ -124,7 +124,7 @@ describe("regras dos campos: datas", () => {
     expect(() => parseRules(at, { roundMinutes: 7 })).toThrow(RulesError);
     expect(() => parseRules(day, { roundMinutes: 15 })).toThrow("Regras que não se aplicam a este tipo de campo: roundMinutes");
     expect(() => parseRules(day, { notPast: true, notFuture: true })).toThrow(RulesError);
-    expect(() => parseRules(day, { default: "2026-01-01" })).toThrow("As datas ainda não têm valor por omissão (chega com as fórmulas)");
+    expect(() => parseRules(day, { default: "2026-01-01" })).toThrow("As datas têm valor por omissão por fórmula");
   });
 });
 

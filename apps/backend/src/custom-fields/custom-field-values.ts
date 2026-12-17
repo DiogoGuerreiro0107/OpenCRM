@@ -1,6 +1,17 @@
 import { BadRequestException } from "@nestjs/common";
 import { CustomFieldType, Prisma } from "@prisma/client";
-import { FieldRules, FieldShape, parseRules, sameValue, transformValue, validateValue } from "../field-rules/field-rules";
+import {
+  FieldFormulaError,
+  FieldRules,
+  FieldShape,
+  FormulaRecord,
+  formulaFields,
+  parseRules,
+  sameValue,
+  transformWithRules,
+  validateValue,
+  validateWithFormula,
+} from "../field-rules/field-rules";
 
 /**
  * Validação e conversão dos valores dos campos personalizados, por tipo de campo (Fase 0b). Funções puras.
@@ -66,21 +77,44 @@ function asText(field: FieldForValidation, value: unknown): string {
 }
 
 /**
+ * Os valores do registo para as fórmulas de um campo personalizado (Fase F2a): os campos que elas leem e quais desses
+ * mudam na mesma gravação (por referência).
+ */
+export interface FormulaValues {
+  record: FormulaRecord;
+  changed: (ref: string) => boolean;
+}
+
+const NO_FORMULA_VALUES: FormulaValues = { record: new Map(), changed: () => false };
+
+/**
  * Converte o valor recebido nas colunas a gravar. Lança 400 se o valor não servir para o tipo do campo, ou se o
  * campo for obrigatório e vier vazio.
  *
  * Regras do campo (Fase F1): as transformações aplicam-se sempre; as validações só se o valor for diferente de
  * `previous` (o valor guardado, quando se sabe), para uma regra nova não impedir de gravar o resto de um registo antigo.
+ * Fórmulas (Fase F2a): leem `formula.record`; a de validar corre também quando muda um campo que ela lê.
  */
-export function toValueColumns(field: FieldForValidation, input: unknown, previous?: unknown): ValueColumns {
+export function toValueColumns(field: FieldForValidation, input: unknown, previous?: unknown, formula: FormulaValues = NO_FORMULA_VALUES): ValueColumns {
   const shape = customFieldShape(field);
   const rules = customFieldRules(field);
-  const value = transformValue(shape, rules, input);
-  const columns = baseColumns(field, value);
-  const stored = fromValueColumns(field.fieldType, { ...columns, valueJson: columns.valueJson === Prisma.JsonNull ? null : (columns.valueJson as Prisma.JsonValue) });
-  const reason = validateValue(shape, { ...rules, required: false }, stored, new Date());
-  if (reason && (previous === undefined || !sameValue(previous, stored))) fail(field, reason);
-  return columns;
+  const now = new Date();
+  try {
+    const value = transformWithRules(shape, rules, input, formula.record, now);
+    const columns = baseColumns(field, value);
+    const stored = fromValueColumns(field.fieldType, { ...columns, valueJson: columns.valueJson === Prisma.JsonNull ? null : (columns.valueJson as Prisma.JsonValue) });
+    const changed = previous === undefined || !sameValue(previous, stored);
+    const reason = validateValue(shape, { ...rules, required: false }, stored, now);
+    if (reason && changed) fail(field, reason);
+    if (rules.validateFormula && (changed || [...formulaFields(rules, "validate")].some((ref) => formula.changed(ref)))) {
+      const message = validateWithFormula(shape, rules, stored, formula.record, now);
+      if (message) throw new BadRequestException(message);
+    }
+    return columns;
+  } catch (err) {
+    if (err instanceof FieldFormulaError) throw new BadRequestException(err.message);
+    throw err;
+  }
 }
 
 function baseColumns(field: FieldForValidation, value: unknown): ValueColumns {

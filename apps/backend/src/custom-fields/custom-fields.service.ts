@@ -8,17 +8,19 @@ import { UpdateCustomFieldDto } from "./dto/update-custom-field.dto";
 import { QueryCustomFieldsDto } from "./dto/query-custom-fields.dto";
 import { UpsertCustomFieldValuesDto } from "./dto/upsert-custom-field-values.dto";
 import { CUSTOM_FIELD_ENTITIES, CustomFieldEntity, CustomFieldEntityType } from "./entity-registry";
-import { customFieldShape, fromValueColumns, toValueColumns } from "./custom-field-values";
-import { FieldRules, RulesError, parseRules } from "../field-rules/field-rules";
+import { customFieldRules, customFieldShape, fromValueColumns, toValueColumns } from "./custom-field-values";
+import { FieldRules, RulesError, RulesFormulaContext, defaultWithRules, formulaFields, parseRules, sameValue } from "../field-rules/field-rules";
+import { FieldRulesService } from "../field-rules/field-rules.service";
+import { baseRefs } from "../field-rules/field-dictionary";
 
 /**
  * Valida as regras de um campo personalizado (Fase F1) para o tipo e as opções que o campo vai ter. «Obrigatório» é o
- * do próprio campo, não uma regra.
+ * do próprio campo, não uma regra. As fórmulas (Fase F2a) validam-se com os campos que podem ler.
  */
-function customRules(field: { fieldLabel: string; fieldType: CustomFieldType; options?: unknown }, rules: unknown): FieldRules {
+function customRules(field: { fieldLabel: string; fieldType: CustomFieldType; options?: unknown }, rules: unknown, context?: RulesFormulaContext): FieldRules {
   if (rules && typeof rules === "object" && "required" in rules) throw new BadRequestException("«Obrigatório» é uma propriedade do campo, não uma regra");
   try {
-    return parseRules(customFieldShape({ ...field, options: (field.options ?? null) as Prisma.JsonValue }), rules);
+    return parseRules(customFieldShape({ ...field, options: (field.options ?? null) as Prisma.JsonValue }), rules, context);
   } catch (err) {
     if (err instanceof RulesError) throw new BadRequestException(`Regras do campo: ${err.message}`);
     throw err;
@@ -41,7 +43,24 @@ export class CustomFieldsService {
     private readonly prisma: PrismaService,
     private readonly modules: ModulesService,
     private readonly permissions: PermissionsService,
+    private readonly fieldRules: FieldRulesService,
   ) {}
+
+  /** Os personalizados (de outros campos) cujas fórmulas leem `{fieldName}` (Fase F2a). */
+  private async formulasUsing(entityType: CustomFieldEntityType, fieldName: string, exceptId: string): Promise<string[]> {
+    const others = await this.prisma.customField.findMany({ where: { entityType, id: { not: exceptId } } });
+    return others
+      .filter((f) => {
+        const rules = customFieldRules(f);
+        return (["transform", "default", "validate"] as const).some((use) => formulaFields(rules, use).has(fieldName));
+      })
+      .map((f) => `«${f.fieldLabel}»`);
+  }
+
+  private async assertUnused(entityType: CustomFieldEntityType, field: { id: string; fieldName: string; fieldLabel: string }, action: string) {
+    const users = await this.formulasUsing(entityType, field.fieldName, field.id);
+    if (users.length > 0) throw new BadRequestException(`Não é possível ${action} «${field.fieldLabel}»: é lido pelas fórmulas de ${users.join(", ")}`);
+  }
 
   /** Tipo de registo de um módulo desligado = como se não existisse (404), tal como as rotas do módulo. */
   private entity(entityType: CustomFieldEntityType): CustomFieldEntity {
@@ -60,8 +79,17 @@ export class CustomFieldsService {
 
   async create(dto: CreateCustomFieldDto) {
     const entity = this.entity(dto.entityType);
-    const fieldName = dto.fieldName ? slugify(dto.fieldName) : slugify(dto.fieldLabel);
+    let fieldName = dto.fieldName ? slugify(dto.fieldName) : slugify(dto.fieldLabel);
     if (!fieldName) throw new BadRequestException("Nome do campo inválido");
+    // O nome é a referência nas fórmulas (Fase F2a): não pode ser o de um campo de base. Se vier do rótulo, leva um
+    // sufixo (email → email_2); escrito à mão, recusa-se.
+    const reserved = baseRefs(dto.entityType);
+    if (reserved.has(fieldName)) {
+      if (dto.fieldName) throw new BadRequestException(`«${fieldName}» é o nome de um campo de base: escolhe outro`);
+      let n = 2;
+      while (reserved.has(`${fieldName}_${n}`) || (await this.prisma.customField.count({ where: { entityType: dto.entityType, fieldName: `${fieldName}_${n}` } })) > 0) n++;
+      fieldName = `${fieldName}_${n}`;
+    }
 
     const scopeId = dto.scopeId?.trim() ?? "";
     if (scopeId) {
@@ -76,7 +104,7 @@ export class CustomFieldsService {
     });
     if (existing) throw new BadRequestException("Já existe um campo com este nome para esta entidade");
 
-    const rules = customRules(dto, dto.rules);
+    const rules = customRules(dto, dto.rules, await this.fieldRules.customContext(dto.entityType, { scopeId }));
     return this.prisma.customField.create({
       data: { ...dto, scopeId, fieldName, options: dto.options as Prisma.InputJsonValue, rules: rules as Prisma.InputJsonValue },
     });
@@ -104,10 +132,24 @@ export class CustomFieldsService {
       }
     }
 
+    // Um campo que fórmulas leem não muda de tipo nem de nome (Fase F2a).
+    const entityType = field.entityType as CustomFieldEntityType;
+    if (dto.fieldType && dto.fieldType !== field.fieldType) await this.assertUnused(entityType, field, "mudar o tipo de");
+    if (dto.fieldName !== undefined) {
+      const fieldName = slugify(dto.fieldName);
+      if (!fieldName) throw new BadRequestException("Nome do campo inválido");
+      if (fieldName !== field.fieldName) {
+        if (baseRefs(entityType).has(fieldName)) throw new BadRequestException(`«${fieldName}» é o nome de um campo de base: escolhe outro`);
+        await this.assertUnused(entityType, field, "mudar o nome de");
+      }
+      dto.fieldName = fieldName;
+    }
+
     // As regras têm de servir para o tipo e as opções com que o campo fica (as que já tinha, se não vierem novas).
     const rules = customRules(
       { fieldLabel: dto.fieldLabel ?? field.fieldLabel, fieldType: dto.fieldType ?? field.fieldType, options: dto.options ?? field.options },
       dto.rules ?? field.rules,
+      await this.fieldRules.customContext(entityType, { id: field.id, scopeId: field.scopeId }),
     );
     return this.prisma.customField.update({
       where: { id },
@@ -116,9 +158,36 @@ export class CustomFieldsService {
   }
 
   async remove(id: string) {
-    const exists = await this.prisma.customField.findUnique({ where: { id }, select: { id: true } });
-    if (!exists) throw new NotFoundException("Campo personalizado não encontrado");
+    const field = await this.prisma.customField.findUnique({ where: { id } });
+    if (!field) throw new NotFoundException("Campo personalizado não encontrado");
+    await this.assertUnused(field.entityType as CustomFieldEntityType, field, "apagar");
     await this.prisma.customField.delete({ where: { id } });
+  }
+
+  /**
+   * Os valores por omissão (fixos ou por fórmula) dos campos sem valor guardado, para a ficha os pré-preencher (Fase
+   * F2a). Só ficam gravados quando se guarda a ficha. Uma fórmula que dá erro não pré-preenche (fica no registo).
+   */
+  async getDefaults(entityType: CustomFieldEntityType, entityId: string) {
+    const entity = this.entity(entityType);
+    if (!(await entity.exists(this.prisma, entityId))) throw new NotFoundException("Registo não encontrado");
+    const scopeIds = await this.scopesOf(entityType, entityId);
+    const fields = await this.prisma.customField.findMany({ where: { entityType, scopeId: { in: scopeIds } } });
+    const stored = new Set((await this.prisma.customFieldValue.findMany({ where: { entityId, customFieldId: { in: fields.map((f) => f.id) } }, select: { customFieldId: true } })).map((v) => v.customFieldId));
+    const pending = fields.map((f) => ({ f, rules: customFieldRules(f) })).filter(({ f, rules }) => !stored.has(f.id) && (rules.default !== undefined || rules.defaultFormula));
+    if (pending.length === 0) return [];
+    const record = pending.some(({ rules }) => rules.defaultFormula) ? await this.fieldRules.recordFor(entityType, entityId) : new Map();
+    const out: { customFieldId: string; value: unknown }[] = [];
+    const now = new Date();
+    for (const { f, rules } of pending) {
+      try {
+        const value = defaultWithRules(customFieldShape(f), rules, record, now);
+        if (value !== undefined && value !== null) out.push({ customFieldId: f.id, value: value instanceof Date ? value.toISOString().slice(0, 10) : value });
+      } catch {
+        // A fórmula deu erro (ex.: lê um campo vazio): a ficha fica sem pré-preenchimento neste campo.
+      }
+    }
+    return out;
   }
 
   async getValues(entityType: CustomFieldEntityType, entityId: string) {
@@ -154,6 +223,23 @@ export class CustomFieldsService {
     const stored = await this.prisma.customFieldValue.findMany({ where: { entityId: dto.entityId, customFieldId: { in: fieldIds } } });
     const storedById = new Map(stored.map((v) => [v.customFieldId, v]));
 
+    // Fórmulas (Fase F2a): leem o registo (campos de base e personalizados), com os valores que vêm por cima.
+    const hasFormulas = fields.some((f) => {
+      const rules = customFieldRules(f);
+      return Boolean(rules.transformFormula || rules.validateFormula);
+    });
+    const incoming = new Map(dto.values.map((v) => [v.customFieldId, v.value]));
+    const record = hasFormulas ? await this.fieldRules.recordFor(dto.entityType, dto.entityId, incoming) : new Map();
+    const changedRefs = new Set(
+      fields
+        .filter((f) => {
+          const before = storedById.get(f.id);
+          return !sameValue(before ? fromValueColumns(f.fieldType, before) : null, incoming.get(f.id));
+        })
+        .map((f) => f.fieldName),
+    );
+    const formula = { record, changed: (ref: string) => changedRefs.has(ref) };
+
     // Valida TUDO antes de gravar o que quer que seja.
     const writes = dto.values.map(({ customFieldId, value }) => {
       const field = fieldById.get(customFieldId);
@@ -165,7 +251,7 @@ export class CustomFieldsService {
         throw new BadRequestException(`O campo «${field.fieldLabel}» não se aplica a este ${entity.scopes?.label ?? "registo"}`);
       }
       const before = storedById.get(customFieldId);
-      return { customFieldId, data: toValueColumns(field, value, before ? fromValueColumns(field.fieldType, before) : null) };
+      return { customFieldId, data: toValueColumns(field, value, before ? fromValueColumns(field.fieldType, before) : null, formula) };
     });
 
     await this.prisma.$transaction(

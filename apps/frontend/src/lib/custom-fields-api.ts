@@ -1,4 +1,4 @@
-import type { CustomField, CustomFieldEntityType, CustomFieldType, CustomFieldValue, FieldRules } from "@opencrm/shared-types";
+import type { CustomField, CustomFieldDefault, CustomFieldEntityType, CustomFieldType, CustomFieldValue, FieldRules } from "@opencrm/shared-types";
 import { api } from "./api";
 
 export interface CustomFieldInput {
@@ -42,6 +42,12 @@ export async function getCustomFieldValues(entityType: CustomFieldEntityType, en
   const { data } = await api.get<CustomFieldValue[]>("/custom-fields/values", {
     params: { entityType, entityId },
   });
+  return data;
+}
+
+/** Fase F2a: os valores por omissão (fixos ou por fórmula) dos campos ainda sem valor neste registo. */
+export async function getCustomFieldDefaults(entityType: CustomFieldEntityType, entityId: string) {
+  const { data } = await api.get<CustomFieldDefault[]>("/custom-fields/defaults", { params: { entityType, entityId } });
   return data;
 }
 

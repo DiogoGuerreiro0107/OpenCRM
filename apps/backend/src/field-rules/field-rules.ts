@@ -1,4 +1,19 @@
 import { Prisma } from "@prisma/client";
+import {
+  Compiled,
+  ConversionError,
+  FormulaError,
+  TRANSFORM_KEYS,
+  Value,
+  compile,
+  dates,
+  evaluate,
+  fromEngineValue,
+  pt,
+  toEngineValue,
+  typeOfKind,
+  validationPassed,
+} from "@opencrm/formulas";
 
 /**
  * Regras dos campos por tipo (Fase F1, docs/plano-fase-f-campos-formulas.md). Funções puras.
@@ -77,7 +92,21 @@ export interface FieldRules {
   addHttps?: boolean;
   // Seleção múltipla
   maxChoices?: number;
+  // Fórmulas (Fase F2a): em alternativa às transformações do modo fácil e ao valor fixo; a validação junta-se.
+  transformFormula?: string;
+  defaultFormula?: string;
+  validateFormula?: string;
+  validateMessage?: string;
 }
+
+/** Os campos que as fórmulas de um campo podem ler (referência → tipo) e a referência do próprio campo. */
+export interface RulesFormulaContext {
+  fields: ReadonlyMap<string, FieldKind>;
+  self?: string;
+}
+
+const FORMULA_KEYS = ["transformFormula", "defaultFormula", "validateFormula", "validateMessage"] as const;
+const MAX_MESSAGE = 200;
 
 export class RulesError extends Error {}
 
@@ -142,11 +171,11 @@ const oneOf = <T extends string>(raw: Record<string, unknown>, key: string, labe
 };
 
 /** Valida e normaliza as regras de um campo. Lança `RulesError` com a mensagem a mostrar. */
-export function parseRules(shape: FieldShape, input: unknown): FieldRules {
+export function parseRules(shape: FieldShape, input: unknown, context?: RulesFormulaContext): FieldRules {
   if (input === null || input === undefined) return {};
   if (typeof input !== "object" || Array.isArray(input)) throw new RulesError("As regras têm de ser um objeto");
   const raw = input as Record<string, unknown>;
-  const allowed = new Set<string>(["required", "default", ...KEYS[shape.kind]]);
+  const allowed = new Set<string>(["required", "default", ...KEYS[shape.kind], ...FORMULA_KEYS]);
   const unknown = Object.keys(raw).filter((k) => !allowed.has(k));
   if (unknown.length > 0) throw new RulesError(`Regras que não se aplicam a este tipo de campo: ${unknown.join(", ")}`);
 
@@ -164,7 +193,7 @@ export function parseRules(shape: FieldShape, input: unknown): FieldRules {
     if (rules.format === "MASK") {
       const mask = raw.mask;
       if (typeof mask !== "string" || mask.length === 0 || mask.length > MAX_MASK) throw new RulesError(`A máscara tem de ter de 1 a ${MAX_MASK} caracteres`);
-      if (!/[9A#]/.test(mask)) throw new RulesError("A máscara precisa de pelo menos um 9 (dígito), A (letra) ou # (letra ou dígito)");
+      if (!pt.maskUsable(mask)) throw new RulesError("A máscara precisa de pelo menos um 9 (dígito), A (letra) ou # (letra ou dígito)");
       rules.mask = mask;
     } else if (raw.mask !== undefined && raw.mask !== null && raw.mask !== "") {
       throw new RulesError("A máscara só se usa com o formato «máscara»");
@@ -225,10 +254,14 @@ export function parseRules(shape: FieldShape, input: unknown): FieldRules {
   if (shape.kind === "URL") rules.addHttps = bool(raw, "addHttps");
   if (shape.kind === "MULTISELECT") rules.maxChoices = int(raw, "maxChoices", "O máximo de escolhas", 1, Math.max(1, shape.options?.length ?? 1));
 
+  // Fórmulas (Fase F2a).
+  parseFormulas(shape, raw, rules, context);
+
   // Valor por omissão: do tipo do campo, e passa pelas próprias regras.
   if (raw.default !== undefined && raw.default !== null && raw.default !== "") {
     if (shape.baseRequired) throw new RulesError("Um campo obrigatório de base não tem valor por omissão");
-    if (isDateKind(shape.kind)) throw new RulesError("As datas ainda não têm valor por omissão (chega com as fórmulas)");
+    if (rules.defaultFormula) throw new RulesError("O valor por omissão é fixo ou por fórmula: usa um ou outro");
+    if (isDateKind(shape.kind)) throw new RulesError("As datas têm valor por omissão por fórmula (ex.: HOJE())");
     const d = raw.default;
     const ok =
       isTextual(shape.kind) ? typeof d === "string" :
@@ -250,147 +283,173 @@ export function parseRules(shape: FieldShape, input: unknown): FieldRules {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Fórmulas (Fase F2a)
+
+const compiledCache = new Map<string, Compiled>();
+const MAX_CACHE = 1000;
+
+/** A fórmula analisada (só a sintaxe e as funções; os tipos dos campos verificam-se ao gravar as regras). Em cache. */
+function compiled(source: string): Compiled {
+  let c = compiledCache.get(source);
+  if (!c) {
+    c = compile(source);
+    if (compiledCache.size >= MAX_CACHE) compiledCache.delete(compiledCache.keys().next().value as string);
+    compiledCache.set(source, c);
+  }
+  return c;
+}
+
+const USE_LABELS = { transformFormula: "de transformar", defaultFormula: "do valor por omissão", validateFormula: "de validar" } as const;
+
+function formulaText(raw: Record<string, unknown>, key: keyof typeof USE_LABELS): string | undefined {
+  const v = raw[key];
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return undefined;
+  if (typeof v !== "string") throw new RulesError(`A fórmula ${USE_LABELS[key]} tem de ser texto`);
+  return v.trim();
+}
+
+/** Valida as fórmulas das regras: com o contexto, os campos e os tipos; sem ele, a sintaxe e as funções. */
+function parseFormulas(shape: FieldShape, raw: Record<string, unknown>, rules: FieldRules, context?: RulesFormulaContext) {
+  const wanted = typeOfKind(shape.kind);
+  const check = (key: keyof typeof USE_LABELS, source: string, valueKind: FieldKind | null, expect: "boolean" | ReturnType<typeof typeOfKind>) => {
+    try {
+      compile(source, { fields: context?.fields, self: context?.self, valueKind, expect });
+    } catch (err) {
+      if (err instanceof FormulaError) throw new RulesError(`Fórmula ${USE_LABELS[key]}: ${err.message} (na posição ${err.start + 1})`);
+      throw err;
+    }
+    return source;
+  };
+
+  const transform = formulaText(raw, "transformFormula");
+  if (transform) {
+    const easy = TRANSFORM_KEYS.filter((k) => rules[k as keyof FieldRules] !== undefined);
+    if (easy.length > 0) throw new RulesError("A fórmula de transformar substitui as transformações do modo fácil: usa uma ou outra");
+    rules.transformFormula = check("transformFormula", transform, shape.kind, wanted);
+  }
+
+  const def = formulaText(raw, "defaultFormula");
+  if (def) {
+    if (shape.baseRequired) throw new RulesError("Um campo obrigatório de base não tem valor por omissão");
+    rules.defaultFormula = check("defaultFormula", def, null, wanted);
+  }
+
+  const validate = formulaText(raw, "validateFormula");
+  const message = typeof raw.validateMessage === "string" ? raw.validateMessage.trim() : raw.validateMessage;
+  if (validate) {
+    if (typeof message !== "string" || message === "" || message.length > MAX_MESSAGE) throw new RulesError(`A validação por fórmula precisa da mensagem a mostrar (até ${MAX_MESSAGE} caracteres)`);
+    rules.validateFormula = check("validateFormula", validate, shape.kind, "boolean");
+    rules.validateMessage = message;
+  } else if (message !== undefined && message !== null && message !== "") {
+    throw new RulesError("A mensagem só se usa com a validação por fórmula");
+  }
+}
+
+/** Os valores do registo para as fórmulas (referência → valor no formato do motor). */
+export type FormulaRecord = ReadonlyMap<string, Value> | ((ref: string) => Value);
+
+/** Um erro ao avaliar uma fórmula, com a mensagem pronta a mostrar («Campo»: erro na fórmula …). */
+export class FieldFormulaError extends Error {}
+
+/** Os campos que as fórmulas das regras leem (para saber se é preciso ler o registo guardado). */
+export function formulaFields(rules: FieldRules, use: "transform" | "default" | "validate"): Set<string> {
+  const source = use === "transform" ? rules.transformFormula : use === "default" ? rules.defaultFormula : rules.validateFormula;
+  return source ? compiled(source).fields : new Set();
+}
+
+function run(shape: FieldShape, use: keyof typeof USE_LABELS, source: string, value: unknown, record: FormulaRecord, now: Date): Value {
+  try {
+    return evaluate(compiled(source), {
+      value: use === "defaultFormula" ? undefined : toEngineValue(shape.kind, value),
+      fields: record,
+      now: clockOf(now),
+    });
+  } catch (err) {
+    if (err instanceof FormulaError) throw new FieldFormulaError(`«${shape.label}»: erro na fórmula ${USE_LABELS[use]} — ${err.message}`);
+    throw err;
+  }
+}
+
+/** As fórmulas contam o tempo no relógio de Lisboa. */
+const clockOf = (now: Date) => dates.lisbonClock(now);
+
+function toField(shape: FieldShape, use: keyof typeof USE_LABELS, out: Value): unknown {
+  try {
+    return fromEngineValue(shape.kind, out, { integer: shape.storage === "int" });
+  } catch (err) {
+    if (err instanceof ConversionError) throw new FieldFormulaError(`«${shape.label}»: erro na fórmula ${USE_LABELS[use]} — ${err.message}`);
+    throw err;
+  }
+}
+
+/**
+ * Transforma o valor que se vai gravar: a fórmula de transformar (que lê o registo) ou as transformações do modo
+ * fácil. A fórmula pode falhar (lança `FieldFormulaError`); o modo fácil nunca falha.
+ */
+export function transformWithRules(shape: FieldShape, rules: FieldRules, value: unknown, record: FormulaRecord, now: Date): unknown {
+  if (value === null || value === undefined) return value;
+  if (!rules.transformFormula) return transformValue(shape, rules, value);
+  return toField(shape, "transformFormula", run(shape, "transformFormula", rules.transformFormula, value, record, now));
+}
+
+/** O valor por omissão (fixo ou por fórmula); `undefined` se não houver. */
+export function defaultWithRules(shape: FieldShape, rules: FieldRules, record: FormulaRecord, now: Date): unknown {
+  if (rules.defaultFormula) return toField(shape, "defaultFormula", run(shape, "defaultFormula", rules.defaultFormula, undefined, record, now));
+  return rules.default;
+}
+
+/** A validação por fórmula: `null` se passa, senão a mensagem («Campo»: mensagem). */
+export function validateWithFormula(shape: FieldShape, rules: FieldRules, value: unknown, record: FormulaRecord, now: Date): string | null {
+  if (!rules.validateFormula) return null;
+  const out = run(shape, "validateFormula", rules.validateFormula, value, record, now);
+  let passed: boolean;
+  try {
+    passed = validationPassed(out);
+  } catch (err) {
+    if (err instanceof FormulaError) throw new FieldFormulaError(`«${shape.label}»: erro na fórmula de validar — ${err.message}`);
+    throw err;
+  }
+  return passed ? null : `«${shape.label}»: ${rules.validateMessage ?? "não cumpre a validação"}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Texto
 
-/** Partículas dos nomes portugueses: em minúsculas, exceto no início. */
-const NAME_PARTICLES = new Set(["de", "da", "do", "das", "dos", "e"]);
-const COMPANY_SUFFIXES: Record<string, string> = {
-  lda: "Lda.",
-  "lda.": "Lda.",
-  ldª: "Lda.",
-  sa: "S.A.",
-  "s.a.": "S.A.",
-  "s.a": "S.A.",
-  unipessoal: "Unipessoal",
-  cia: "Cia.",
-  "cia.": "Cia.",
-  crl: "CRL",
-  "c.r.l.": "CRL",
-};
-
-const capitalize = (word: string) => (word ? word.charAt(0).toLocaleUpperCase("pt-PT") + word.slice(1).toLocaleLowerCase("pt-PT") : word);
-const letters = (word: string) => word.replace(/[^\p{L}]/gu, "");
-
-/** Uma palavra (sem espaços) em «Iniciais»: as partes ligadas por hífen também levam maiúscula. */
-function titleWord(word: string, index: number, company: boolean): string {
-  const lower = word.toLocaleLowerCase("pt-PT");
-  if (company && COMPANY_SUFFIXES[lower]) return COMPANY_SUFFIXES[lower];
-  if (index > 0 && NAME_PARTICLES.has(lower)) return lower;
-  // Siglas (só no nome de empresa): até 4 letras, escritas todas em maiúsculas.
-  const only = letters(word);
-  if (company && only.length >= 2 && only.length <= 4 && only === only.toLocaleUpperCase("pt-PT") && only !== only.toLocaleLowerCase("pt-PT")) return word;
-  // «d'Oliveira»: a partícula colada fica em minúsculas (não no início).
-  const elided = /^(d)['’](.+)$/i.exec(word);
-  if (elided && index > 0) return `d'${titleWord(elided[2], 0, false)}`;
-  return word
-    .split("-")
-    .map((part) => capitalize(part))
-    .join("-");
-}
-
-function titleCase(text: string, company: boolean): string {
-  let index = 0;
-  return text
-    .split(/(\s+)/)
-    .map((piece) => (/^\s+$/.test(piece) || piece === "" ? piece : titleWord(piece, index++, company)))
-    .join("");
-}
-
-const firstUpper = (text: string) => text.replace(/^(\s*)(\p{L})/u, (_m, space: string, ch: string) => space + ch.toLocaleUpperCase("pt-PT"));
-const sentences = (text: string) =>
-  text.replace(/(^\s*|[.!?]\s+|\n\s*)(\p{L})/gu, (_m, lead: string, ch: string) => lead + ch.toLocaleUpperCase("pt-PT"));
-const withoutAccents = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC");
-
-// Formatos portugueses. `normalize*` devolve o valor no formato, ou `null` se não couber (fica como veio).
-export function nifValid(nif: string): boolean {
-  if (!/^\d{9}$/.test(nif)) return false;
-  const sum = [...nif.slice(0, 8)].reduce((acc, d, i) => acc + Number(d) * (9 - i), 0);
-  const check = 11 - (sum % 11);
-  return (check >= 10 ? 0 : check) === Number(nif[8]);
-}
-const normalizeNif = (v: string) => {
-  const compact = v.replace(/[\s.\-]/g, "").replace(/^PT/i, "");
-  return /^\d{9}$/.test(compact) ? compact : null;
-};
-const normalizePostalCode = (v: string) => {
-  const digits = v.replace(/\D/g, "");
-  return digits.length === 7 && /^[\d\s\-]+$/.test(v) ? `${digits.slice(0, 4)}-${digits.slice(4)}` : null;
-};
-const ibanCompact = (v: string) => v.replace(/[\s\-]/g, "").toUpperCase();
-export function ibanValid(compact: string): boolean {
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) return false;
-  const rearranged = compact.slice(4) + compact.slice(0, 4);
-  const digits = rearranged.replace(/[A-Z]/g, (ch) => String(ch.charCodeAt(0) - 55));
-  let rest = 0;
-  for (const d of digits) rest = (rest * 10 + Number(d)) % 97;
-  return rest === 1;
-}
-const normalizeIban = (v: string) => {
-  const compact = ibanCompact(v);
-  return /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact) ? compact.replace(/(.{4})(?=.)/g, "$1 ") : null;
-};
-const normalizePlate = (v: string) => {
-  const compact = v.replace(/[\s.\-]/g, "").toUpperCase();
-  return /^[A-Z0-9]{6}$/.test(compact) ? `${compact.slice(0, 2)}-${compact.slice(2, 4)}-${compact.slice(4)}` : null;
-};
-const PLATE = /^([A-Z]{2}|\d{2})-([A-Z]{2}|\d{2})-([A-Z]{2}|\d{2})$/;
-const plateValid = (v: string) => PLATE.test(v) && /[A-Z]{2}/.test(v) && /\d{2}/.test(v);
-
-const slotFits = (slot: string, ch: string) => (slot === "9" ? /\d/.test(ch) : slot === "A" ? /\p{L}/u.test(ch) : /[\p{L}\d]/u.test(ch));
-/** Encaixa os caracteres escritos na máscara; os literais da máscara que vierem escritos consomem-se. */
-function normalizeMask(value: string, mask: string): string | null {
-  const input = [...value].filter((ch) => /[\p{L}\d]/u.test(ch));
-  let i = 0;
-  let out = "";
-  for (const m of mask) {
-    if (m === "9" || m === "A" || m === "#") {
-      if (i >= input.length || !slotFits(m, input[i])) return null;
-      out += input[i++];
-    } else {
-      out += m;
-      if (/[\p{L}\d]/u.test(m) && i < input.length && input[i].toLocaleUpperCase("pt-PT") === m.toLocaleUpperCase("pt-PT")) i++;
-    }
-  }
-  return i === input.length ? out : null;
-}
-function maskValid(value: string, mask: string): boolean {
-  const chars = [...value];
-  const slots = [...mask];
-  if (chars.length !== slots.length) return false;
-  return slots.every((m, i) => (m === "9" || m === "A" || m === "#" ? slotFits(m, chars[i]) : chars[i] === m));
-}
+// As transformações portuguesas vivem no motor das fórmulas (Fase F2a): as regras e as funções usam as mesmas.
+export const nifValid = pt.nifValid;
+export const ibanValid = pt.ibanValid;
 
 function transformText(rules: FieldRules, value: string, kind: FieldKind): string {
   let v = value;
   if (rules.trim) v = v.trim();
-  if (rules.collapseSpaces) v = v.replace(/\s+/g, " ");
-  if (rules.stripAccents) v = withoutAccents(v);
+  if (rules.collapseSpaces) v = pt.collapseSpaces(v);
+  if (rules.stripAccents) v = pt.withoutAccents(v);
   switch (rules.case) {
     case "TITLE":
-      v = titleCase(v, false);
+      v = pt.titleCase(v, false);
       break;
     case "COMPANY":
-      v = titleCase(v, true);
+      v = pt.titleCase(v, true);
       break;
     case "UPPER":
-      v = v.toLocaleUpperCase("pt-PT");
+      v = pt.upperCase(v);
       break;
     case "LOWER":
-      v = v.toLocaleLowerCase("pt-PT");
+      v = pt.lowerCase(v);
       break;
     case "FIRST":
-      v = firstUpper(v);
+      v = pt.firstUpper(v);
       break;
     case "SENTENCES":
-      if (kind === "TEXTAREA") v = sentences(v);
+      if (kind === "TEXTAREA") v = pt.sentences(v);
       break;
   }
   const normalized =
-    rules.format === "NIF" ? normalizeNif(v) :
-    rules.format === "POSTAL_CODE" ? normalizePostalCode(v) :
-    rules.format === "IBAN" ? normalizeIban(v) :
-    rules.format === "PLATE" ? normalizePlate(v) :
-    rules.format === "MASK" && rules.mask ? normalizeMask(v, rules.mask) : null;
+    rules.format === "NIF" ? pt.normalizeNif(v) :
+    rules.format === "POSTAL_CODE" ? pt.normalizePostalCode(v) :
+    rules.format === "IBAN" ? pt.normalizeIban(v) :
+    rules.format === "PLATE" ? pt.normalizePlate(v) :
+    rules.format === "MASK" && rules.mask ? pt.normalizeMask(v, rules.mask) : null;
   return normalized ?? v;
 }
 
@@ -450,16 +509,7 @@ function transformDate(shape: FieldShape, rules: FieldRules, value: unknown): un
 }
 
 function transformPhone(rules: FieldRules, value: string): string {
-  if (!rules.phoneFormat) return value;
-  const trimmed = value.trim();
-  let compact = trimmed.replace(/[\s.\-()/]/g, "");
-  if (compact.startsWith("00")) compact = `+${compact.slice(2)}`;
-  if (!/^\+?\d+$/.test(compact)) return value;
-  if (rules.phoneFormat === "DIGITS") return compact;
-  if (/^\d{9}$/.test(compact)) compact = `+351${compact}`;
-  const pt = /^\+351(\d{3})(\d{3})(\d{3})$/.exec(compact);
-  if (pt) return `+351 ${pt[1]} ${pt[2]} ${pt[3]}`;
-  return compact.startsWith("+") ? compact : value;
+  return rules.phoneFormat ? pt.formatPhone(value, rules.phoneFormat) : value;
 }
 
 /** Aplica as transformações ao valor que se vai gravar. Nunca falha. */
@@ -472,7 +522,7 @@ export function transformValue(shape: FieldShape, rules: FieldRules, value: unkn
     case "EMAIL": {
       if (typeof value !== "string") return value;
       let v = rules.trim ? value.trim() : value;
-      if (rules.lowercase) v = v.toLowerCase();
+      if (rules.lowercase) v = pt.lowerCase(v);
       return v;
     }
     case "PHONE":
@@ -480,7 +530,7 @@ export function transformValue(shape: FieldShape, rules: FieldRules, value: unkn
     case "URL": {
       if (typeof value !== "string") return value;
       const v = rules.trim ? value.trim() : value;
-      return rules.addHttps && v !== "" && !/^[a-z][a-z0-9+.\-]*:\/\//i.test(v) ? `https://${v}` : v;
+      return rules.addHttps ? pt.withHttps(v) : v;
     }
     case "NUMBER":
     case "CURRENCY":
@@ -511,11 +561,11 @@ export function validateValue(shape: FieldShape, rules: FieldRules, value: unkno
     if (rules.maxLength && length > rules.maxLength) return `tem no máximo ${rules.maxLength} caracteres`;
     if (shape.kind === "TEXT" && rules.format) {
       const ok =
-        rules.format === "NIF" ? nifValid(value) :
-        rules.format === "POSTAL_CODE" ? /^\d{4}-\d{3}$/.test(value) :
-        rules.format === "IBAN" ? ibanValid(ibanCompact(value)) && normalizeIban(value) === value :
-        rules.format === "PLATE" ? plateValid(value) :
-        maskValid(value, rules.mask ?? "");
+        rules.format === "NIF" ? pt.nifValid(value) :
+        rules.format === "POSTAL_CODE" ? pt.postalCodeValid(value) :
+        rules.format === "IBAN" ? pt.ibanValid(pt.ibanCompact(value)) && pt.normalizeIban(value) === value :
+        rules.format === "PLATE" ? pt.plateValid(value) :
+        pt.maskValid(value, rules.mask ?? "");
       if (!ok) return rules.format === "MASK" ? `não segue o formato «${rules.mask}»` : FORMAT_LABEL[rules.format];
     }
   }
@@ -551,7 +601,7 @@ export function validateValue(shape: FieldShape, rules: FieldRules, value: unkno
   }
 
   if (shape.kind === "PHONE" && typeof value === "string" && rules.phoneFormat) {
-    if (!/^\+?\d{6,15}$/.test(value.replace(/\s/g, ""))) return "não é um telefone válido";
+    if (!pt.phoneValid(value)) return "não é um telefone válido";
   }
 
   if (shape.kind === "MULTISELECT" && Array.isArray(value) && rules.maxChoices && value.length > rules.maxChoices) {
@@ -563,6 +613,7 @@ export function validateValue(shape: FieldShape, rules: FieldRules, value: unkno
 /** As regras transformam alguma coisa? (Para «aplicar aos registos existentes».) */
 export function hasTransforms(rules: FieldRules): boolean {
   return Boolean(
+    rules.transformFormula ||
     rules.trim || rules.collapseSpaces || rules.stripAccents || rules.case || rules.format || rules.decimals !== undefined || rules.multiple !== undefined ||
       rules.roundMinutes || rules.lowercase || rules.phoneFormat || rules.addHttps,
   );

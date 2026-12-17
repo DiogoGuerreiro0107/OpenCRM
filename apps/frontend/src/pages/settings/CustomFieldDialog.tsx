@@ -204,6 +204,7 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
                 showRequired={false}
                 options={needsOptions ? form.optionsText.split(",").map((o) => o.trim()).filter(Boolean) : []}
                 idPrefix="custom-rules"
+                formulas={{ entityType, field: field ? customFieldKey(field.id) : undefined, scopeId: field ? undefined : scopeId }}
               />
               {field ? (
                 <FieldRulesTry entityType={entityType} field={customFieldKey(field.id)} kind={form.fieldType} rules={rules} />

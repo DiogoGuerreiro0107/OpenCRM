@@ -82,4 +82,37 @@ describe("dicionário dos campos (Fase F1)", () => {
     const name = FIELD_DICTIONARY.COMPANY.find((f) => f.key === "name")!;
     expect(() => parseRules(name, { default: "x" })).toThrow();
   });
+
+  it("as referências das fórmulas são fixas, únicas e sem acentos (mudá-las parte as fórmulas gravadas)", () => {
+    const refs = Object.fromEntries(Object.entries(FIELD_DICTIONARY).map(([type, list]) => [type, list.map((f) => f.ref)]));
+    expect(refs).toEqual({
+      COMPANY: ["nome", "nome_fiscal", "nif", "telefone", "email", "website", "morada", "codigo_postal", "localidade", "pais", "observacoes"],
+      CONTACT: ["nome", "cargo", "departamento", "telefone", "telemovel", "email", "observacoes"],
+      LEAD: ["nome", "empresa", "nif", "cargo", "telefone", "email", "proxima_acao", "observacoes"],
+      DEAL: ["titulo", "valor", "margem_estimada", "motivo_da_perda"],
+      WORK_ITEM: [
+        "titulo",
+        "descricao",
+        "resultado",
+        "prazo",
+        "marcado_inicio",
+        "marcado_fim",
+        "assistencia_marca",
+        "assistencia_modelo",
+        "assistencia_numero_serie",
+        "assistencia_problema",
+        "assistencia_diagnostico",
+        "assistencia_resolucao",
+      ],
+      PRODUCT: ["sku", "codigo_de_barras", "nome", "descricao", "preco_de_venda", "stock_minimo"],
+      ORDER: ["referencia_do_cliente", "morada_de_entrega", "observacoes"],
+      PROPOSAL: ["titulo", "referencia_externa", "valida_ate", "observacoes"],
+      EQUIPMENT: ["nome", "marca", "modelo", "numero_serie", "localizacao", "data_de_compra", "garantia_ate", "observacoes"],
+      CONTRACT: ["titulo", "mensalidade", "paginas_preto", "paginas_cores", "preco_pagina_preto", "preco_pagina_cores", "inicio", "fim", "observacoes"],
+    });
+    for (const list of Object.values(refs)) {
+      expect(new Set(list).size).toBe(list.length);
+      for (const ref of list) expect(ref).toMatch(/^[a-z][a-z0-9_]*$/);
+    }
+  });
 });

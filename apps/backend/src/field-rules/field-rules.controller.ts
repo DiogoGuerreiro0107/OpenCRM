@@ -6,11 +6,12 @@ import { Roles, WriteArea } from "../auth/decorators/roles.decorator";
 import { ADMIN_ONLY } from "../auth/permissions";
 import { Audit } from "../audit/audit.decorator";
 import { FieldRulesService } from "./field-rules.service";
-import { QueryFieldRuleRunsDto, TryFieldRulesDto, UpdateFieldRulesDto } from "./dto/field-rules.dto";
+import { Role } from "@prisma/client";
+import { FormulaContextQueryDto, FormulaRecordsQueryDto, QueryFieldRuleRunsDto, TryFieldRulesDto, UpdateFieldRulesDto } from "./dto/field-rules.dto";
 
 /**
- * Regras dos campos (Fase F1). Configuração: só o Administrador. «Experimentar» não lê registos nem grava nada (é só
- * o cálculo das regras), por isso serve a quem tiver sessão.
+ * Regras e fórmulas dos campos (Fases F1 e F2a). Configuração: só o Administrador. «Experimentar» não grava nada (é
+ * só o cálculo das regras), por isso serve a quem trabalha nas fichas; com os campos de um registo, só o Administrador.
  */
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller("field-rules")
@@ -20,8 +21,8 @@ export class FieldRulesController {
   // Não grava nada: quem trabalha nas fichas pode experimentar (a área de trabalho do dia a dia).
   @Post("try")
   @WriteArea("dailyWork")
-  try(@Body() dto: TryFieldRulesDto) {
-    return this.fieldRules.try(dto);
+  try(@Body() dto: TryFieldRulesDto, @CurrentUser() user: { role: Role }) {
+    return this.fieldRules.try(dto, user);
   }
 
   @Get("runs")
@@ -34,6 +35,20 @@ export class FieldRulesController {
   @Roles(...ADMIN_ONLY)
   run(@Param("id") id: string) {
     return this.fieldRules.run(id);
+  }
+
+  // Fase F2a: os campos que as fórmulas de um campo podem ler (autocompletar do editor).
+  @Get(":entityType/context")
+  @Roles(...ADMIN_ONLY)
+  context(@Param("entityType") entityType: string, @Query() query: FormulaContextQueryDto) {
+    return this.fieldRules.context(entityType, query.field, query.scopeId);
+  }
+
+  // Fase F2a: procurar um registo para experimentar as fórmulas com os campos dele.
+  @Get(":entityType/records")
+  @Roles(...ADMIN_ONLY)
+  records(@Param("entityType") entityType: string, @Query() query: FormulaRecordsQueryDto) {
+    return this.fieldRules.records(entityType, query.search);
   }
 
   @Get(":entityType")
