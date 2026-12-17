@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PreferredChannel } from "@opencrm/shared-types";
 import { createContact } from "@/lib/contacts-api";
+import { blankToUndefined } from "@/lib/forms";
+import { errorMessage } from "@/lib/errors";
 import { CompanyPicker, UserPicker } from "@/components/pickers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,7 +43,9 @@ export function NewContactPage() {
   const mutation = useMutation({
     mutationFn: () =>
       createContact({
-        ...form,
+        // Os campos em branco não vão (um email vazio era recusado pela validação).
+        ...blankToUndefined(form),
+        name: form.name,
         companyId: form.companyId || undefined,
         ownerId: form.ownerId || undefined,
         preferredChannel: form.preferredChannel || undefined,
@@ -151,7 +155,7 @@ export function NewContactPage() {
               <Textarea id="notes" value={form.notes} onChange={handleChange("notes")} />
             </div>
             {mutation.isError && (
-              <p className="text-sm text-red-600">Não foi possível criar o contacto. Tenta novamente.</p>
+              <p className="text-sm text-red-600">{errorMessage(mutation.error, "Não foi possível criar o contacto. Tenta novamente.")}</p>
             )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => navigate("/contactos")}>

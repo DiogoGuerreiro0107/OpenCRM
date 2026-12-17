@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CompanySource, CompanyStatus } from "@opencrm/shared-types";
 import { createCompany } from "@/lib/companies-api";
+import { blankToUndefined } from "@/lib/forms";
+import { errorMessage } from "@/lib/errors";
 import { UserPicker } from "@/components/pickers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +53,9 @@ export function NewCompanyPage() {
   const mutation = useMutation({
     mutationFn: () =>
       createCompany({
-        ...form,
+        // Os campos em branco não vão (um email vazio era recusado pela validação).
+        ...blankToUndefined(form),
+        name: form.name,
         source: form.source || undefined,
         ownerId: form.ownerId || undefined,
       }),
@@ -159,7 +163,7 @@ export function NewCompanyPage() {
               <Textarea id="notes" value={form.notes} onChange={handleChange("notes")} />
             </div>
             {mutation.isError && (
-              <p className="text-sm text-red-600">Não foi possível criar a empresa. Tenta novamente.</p>
+              <p className="text-sm text-red-600">{errorMessage(mutation.error, "Não foi possível criar a empresa. Tenta novamente.")}</p>
             )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => navigate("/empresas")}>

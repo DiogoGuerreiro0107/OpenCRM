@@ -1,14 +1,19 @@
 import { PreferredChannel } from "@prisma/client";
-import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, MinLength } from "class-validator";
+import { Transform } from "class-transformer";
+import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, MinLength, ValidateIf } from "class-validator";
+import { emptyToNull } from "../../common/dto-transforms";
 
 export class CreateContactDto {
   @IsString()
   @MinLength(1)
   name!: string;
 
+  // Vazio = sem email (a ficha manda «» quando o campo fica em branco).
   @IsOptional()
-  @IsEmail()
-  email?: string;
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @IsEmail({}, { message: "O email não é válido" })
+  email?: string | null;
 
   @IsOptional()
   @IsString()
