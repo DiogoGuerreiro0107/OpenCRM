@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { Role } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { Audit } from "../audit/audit.decorator";
@@ -40,6 +40,12 @@ export class CustomFieldsController {
   @Delete(":id")
   remove(@Param("id") id: string) {
     return this.customFieldsService.remove(id);
+  }
+
+  // Fase F2a: os valores por omissão (fixos ou por fórmula) dos campos sem valor, para a ficha os pré-preencher.
+  @Get("defaults")
+  getDefaults(@Query() query: QueryCustomFieldsDto, @Query("entityId", new ParseUUIDPipe()) entityId: string) {
+    return this.customFieldsService.getDefaults(query.entityType as CustomFieldEntityType, entityId);
   }
 
   @Get("values")

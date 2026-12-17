@@ -1069,6 +1069,52 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
   reversão) e aplicada à base de desenvolvimento depois de uma cópia de segurança; verificado no browser. Detalhe em
   [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md) («Execução do F1»).
 
+## Fase F2a: motor de fórmulas — transformar, valor por omissão e validar (2026-12-14)
+
+- **Motor próprio, sem dependências** (`packages/formulas`, `@opencrm/formulas`): o mesmo código avalia no servidor (ao
+  gravar) e verifica e completa no browser (editor). TypeScript puro; o backend usa o `dist/` (compilado no CI, no
+  Docker e no `pnpm dev`), o frontend e os testes usam o código-fonte. Nenhuma avaliação de código arbitrário: um
+  analisador próprio e um intérprete com limites (2000 caracteres, 64 níveis, 10 000 passos, textos até 10 000
+  caracteres). O limite de passos não se esconde com `SE_ERRO`.
+- **Linguagem à Excel em português:** vírgula decimal, `;` entre argumentos, textos entre aspas, `VERDADEIRO`/`FALSO`,
+  os campos entre chavetas (`{nif}`) e `VALOR` para o próprio campo; operadores `+ - * / ^ & = <> < <= > >=`. Contas com
+  15 algarismos significativos (0,1 + 0,2 = 0,3) e arredondamentos decimais exatos (ARREDONDAR(1,005; 2) = 1,01).
+  Vazio vale 0 nas contas e "" no texto, e só é igual a vazio. Texto compara-se sem distinguir maiúsculas (os acentos
+  contam).
+- **Tipos verificados antes de gravar** (texto, número, data, sim/não, lista): os erros dizem o quê e onde (posição),
+  e a fórmula tem de dar o tipo do campo (ou sim/não na validação).
+- **Catálogo de funções** (texto, Portugal, números, datas, lógica, conversão), cada uma com descrição e exemplo — a
+  ajuda do editor vem daqui e um teste confere os exemplos. **Funções novas** acrescentam-se ao catálogo
+  (`functions.ts`): nome, parâmetros, tipo do resultado, descrição, exemplo e implementação.
+- **Datas:** dias e horas de relógio de Lisboa (a mudança da hora não mexe na hora do relógio); feriados nacionais
+  (incluindo Sexta-feira Santa, Páscoa e Corpo de Deus; não o Carnaval nem os municipais) nos dias úteis.
+- **Três usos nas regras de qualquer campo** (de base ou personalizado):
+  - **transformar** — substitui as transformações do modo fácil (uma ou outra; «Passar a fórmula» troca);
+  - **valor por omissão** — substitui o fixo; é a única forma de dar valor por omissão às datas;
+  - **validar** — VERDADEIRO aceita, FALSO recusa com a mensagem configurada; soma-se às validações do modo fácil.
+  As regras continuam em JSON (sem migração).
+- **Que campos lê:** um campo de base lê os campos de base da mesma tabela (na tarefa, a assistência é outra tabela);
+  um personalizado lê os de base do registo e os outros personalizados que se aplicam. Os campos de base têm um nome
+  fixo no dicionário (`ref`); um personalizado com o nome de um de base leva um sufixo (`email_2`) ou é recusado. Um
+  personalizado lido por fórmulas não se apaga nem muda de tipo ou de nome.
+- **Quando corre:** transformar quando o campo vem na gravação (os outros campos vêm da gravação ou do registo
+  guardado); valor por omissão ao criar, se o campo não vier; validar ao criar sempre e, ao alterar, quando muda o campo
+  ou um campo que a fórmula lê (um registo antigo continua a gravar-se tal como está). Uma fórmula que dá erro recusa a
+  gravação com a mensagem. Um `updateMany` cujas fórmulas precisam de colunas que não vêm faz-se registo a registo
+  (agrupados pelo resultado; dentro da mesma transação).
+- **Aplicar aos registos existentes** com fórmulas: a escrita não volta a passar pelas regras (uma fórmula aplica-se
+  uma só vez); um registo cuja fórmula dá erro fica como está.
+- **Experimentar** ganha um registo à escolha (com pesquisa) para as fórmulas lerem os campos dele — só o
+  Administrador, porque mostra dados do registo; sem registo, os outros campos estão vazios. As fichas pré-preenchem
+  os valores por omissão calculados no servidor (`GET /custom-fields/defaults`).
+- **Limitações conhecidas** (para o F2b/F3): a validação por fórmula de um personalizado não volta a correr quando se
+  grava só um campo de base que ela lê; uma fórmula que lê outro campo que vem na mesma gravação vê o valor dele antes
+  de transformado.
+- **Validação:** 707 e2e e 524 unitários (8 e 40 novos, incluindo a equivalência entre «Ver como fórmula» e o modo
+  fácil em centenas de combinações); 30 de 31 mutações apanhadas — a que escapou é equivalente (depois de passar o
+  limite de passos, o contador não volta atrás); verificado no browser. Detalhe em
+  [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md) («Execução do F2a»).
+
 ## Correção: campos em branco nas fichas novas de empresa e contacto (2026-12-17)
 
 - **O problema:** criar uma empresa ou um contacto pela ficha com o email em branco falhava sempre. A ficha mandava

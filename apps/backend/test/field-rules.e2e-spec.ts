@@ -234,10 +234,12 @@ describe("Regras dos campos (e2e)", () => {
     expect((await api().post("/field-rules/try").set("Authorization", comercial).send({ entityType: "COMPANY", field: `custom:${field.id}`, value: "pt50 0002 0123 1234 5678 9015 4" }).expect(201)).body).toEqual({
       value: "PT50 0002 0123 1234 5678 9015 4",
       error: null,
+      defaulted: false,
     });
     expect((await api().post("/field-rules/try").set("Authorization", comercial).send({ entityType: "COMPANY", field: "name", rules: { case: "TITLE" }, value: "ANA DA SILVA" }).expect(201)).body).toEqual({
       value: "Ana da Silva",
       error: null,
+      defaulted: false,
     });
     expect((await api().post("/field-rules/try").set("Authorization", comercial).send({ entityType: "COMPANY", field: "taxId", rules: { format: "NIF" }, value: "1" }).expect(201)).body.error).toBe("«NIF»: não é um NIF válido");
   });

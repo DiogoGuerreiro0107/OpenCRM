@@ -30,6 +30,7 @@
     "@nestjs/schedule": "^6.1.3",
     "@nestjs/throttler": "^6.7.1",
     "@nestjs/websockets": "^10.4.22",
+    "@opencrm/formulas": "workspace:*",
     "@prisma/client": "^5.20.0",
     "axios": "^1.21.0",
     "bcrypt": "^6.0.0",
@@ -76,6 +77,9 @@
       "js",
       "json",
       "ts"
-    ]
+    ],
+    "moduleNameMapper": {
+      "^@opencrm/formulas$": "<rootDir>/../../../packages/formulas/src"
+    }
   }
 }

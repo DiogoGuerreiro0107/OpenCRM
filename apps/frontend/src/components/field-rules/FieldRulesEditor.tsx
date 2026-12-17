@@ -2,6 +2,7 @@ import type { FieldKind, FieldRules } from "@opencrm/shared-types";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { FieldFormulasSection, type FormulaTarget } from "./FieldFormulasSection";
 
 /**
  * Editor das regras de um campo (Fase F1): as opções que o tipo do campo aceita. O servidor valida tudo de novo ao
@@ -21,6 +22,8 @@ interface FieldRulesEditorProps {
   /** Opções das listas (valor por omissão). */
   options?: string[];
   idPrefix?: string;
+  /** Onde está o campo: com isto aparece a secção «Fórmulas (avançado)» (Fase F2a). */
+  formulas?: FormulaTarget;
 }
 
 export const CASE_LABELS: Record<string, string> = {
@@ -48,7 +51,12 @@ const toNumber = (text: string) => {
 };
 const numberText = (n: number | undefined) => (n === undefined ? "" : String(n).replace(".", ","));
 
-export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequired = true, scale, storage, options = [], idPrefix = "rules" }: FieldRulesEditorProps) {
+/** As regras que transformam (desligadas quando a transformação é por fórmula). */
+const TRANSFORMS = new Set<keyof FieldRules>(["trim", "collapseSpaces", "stripAccents", "case", "format", "mask", "decimals", "roundMode", "multiple", "roundMinutes", "lowercase", "phoneFormat", "addHttps"]);
+
+export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequired = true, scale, storage, options = [], idPrefix = "rules", formulas }: FieldRulesEditorProps) {
+  // Com a fórmula de transformar, as transformações do modo fácil ficam desligadas (uma ou outra).
+  const viaFormula = Boolean(value.transformFormula);
   function set<K extends keyof FieldRules>(key: K, v: FieldRules[K] | undefined | "" | false) {
     const next: FieldRules = { ...value };
     if (v === undefined || v === "" || v === false || (Array.isArray(v) && v.length === 0)) delete next[key];
@@ -58,7 +66,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
   const id = (name: string) => `${idPrefix}-${name}`;
   const check = (key: keyof FieldRules, label: string) => (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={Boolean(value[key])} onChange={(e) => set(key, e.target.checked)} />
+      <input type="checkbox" checked={Boolean(value[key])} disabled={viaFormula && TRANSFORMS.has(key)} onChange={(e) => set(key, e.target.checked)} />
       {label}
     </label>
   );
@@ -69,6 +77,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
         id={id(key)}
         inputMode="decimal"
         placeholder={placeholder}
+        disabled={viaFormula && TRANSFORMS.has(key)}
         value={numberText(value[key] as number | undefined)}
         onChange={(e) => set(key, toNumber(e.target.value))}
       />
@@ -84,6 +93,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
 
   return (
     <div className="space-y-4">
+      {viaFormula && <p className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">As transformações estão na fórmula de transformar (em «Fórmulas», mais abaixo).</p>}
       {(isText || isLong || kind === "EMAIL" || kind === "URL") && (
         <div className="grid grid-cols-2 gap-2">
           {check("trim", "Aparar os espaços")}
@@ -91,7 +101,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
           {isText && check("stripAccents", "Tirar os acentos")}
           {isLong && (
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={value.case === "SENTENCES"} onChange={(e) => set("case", e.target.checked ? "SENTENCES" : undefined)} />
+              <input type="checkbox" checked={value.case === "SENTENCES"} disabled={viaFormula} onChange={(e) => set("case", e.target.checked ? "SENTENCES" : undefined)} />
               Maiúscula no início de cada frase
             </label>
           )}
@@ -104,7 +114,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label htmlFor={id("case")}>Maiúsculas</Label>
-            <Select id={id("case")} value={value.case ?? ""} onChange={(e) => set("case", (e.target.value || undefined) as FieldRules["case"])}>
+            <Select id={id("case")} value={value.case ?? ""} disabled={viaFormula} onChange={(e) => set("case", (e.target.value || undefined) as FieldRules["case"])}>
               <option value="">Como se escreveu</option>
               {["TITLE", "COMPANY", "UPPER", "LOWER", "FIRST"].map((c) => (
                 <option key={c} value={c}>
@@ -118,6 +128,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
             <Select
               id={id("format")}
               value={value.format ?? ""}
+              disabled={viaFormula}
               onChange={(e) => {
                 const format = (e.target.value || undefined) as FieldRules["format"];
                 const next: FieldRules = { ...value, format };
@@ -137,7 +148,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
           {value.format === "MASK" && (
             <div className="col-span-2 space-y-1">
               <Label htmlFor={id("mask")}>Máscara</Label>
-              <Input id={id("mask")} value={value.mask ?? ""} maxLength={50} placeholder="ex.: 999-AA (9 dígito, A letra, # letra ou dígito)" onChange={(e) => set("mask", e.target.value)} />
+              <Input id={id("mask")} value={value.mask ?? ""} disabled={viaFormula} maxLength={50} placeholder="ex.: 999-AA (9 dígito, A letra, # letra ou dígito)" onChange={(e) => set("mask", e.target.value)} />
             </div>
           )}
         </div>
@@ -154,7 +165,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label htmlFor={id("decimals")}>Casas decimais</Label>
-            <Select id={id("decimals")} value={value.decimals ?? ""} onChange={(e) => set("decimals", e.target.value === "" ? undefined : Number(e.target.value))}>
+            <Select id={id("decimals")} value={value.decimals ?? ""} disabled={viaFormula} onChange={(e) => set("decimals", e.target.value === "" ? undefined : Number(e.target.value))}>
               <option value="">Não arredondar</option>
               {Array.from({ length: maxDecimals + 1 }, (_, n) => (
                 <option key={n} value={n}>
@@ -165,7 +176,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
           </div>
           <div className="space-y-1">
             <Label htmlFor={id("roundMode")}>Arredondar</Label>
-            <Select id={id("roundMode")} value={value.roundMode ?? ""} onChange={(e) => set("roundMode", (e.target.value || undefined) as FieldRules["roundMode"])}>
+            <Select id={id("roundMode")} value={value.roundMode ?? ""} disabled={viaFormula} onChange={(e) => set("roundMode", (e.target.value || undefined) as FieldRules["roundMode"])}>
               <option value="">Ao mais próximo</option>
               <option value="UP">Para cima</option>
               <option value="DOWN">Para baixo</option>
@@ -188,7 +199,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
           {kind === "DATETIME" && (
             <div className="space-y-1">
               <Label htmlFor={id("roundMinutes")}>Arredondar a hora</Label>
-              <Select id={id("roundMinutes")} value={value.roundMinutes ?? ""} onChange={(e) => set("roundMinutes", e.target.value ? (Number(e.target.value) as FieldRules["roundMinutes"]) : undefined)}>
+              <Select id={id("roundMinutes")} value={value.roundMinutes ?? ""} disabled={viaFormula} onChange={(e) => set("roundMinutes", e.target.value ? (Number(e.target.value) as FieldRules["roundMinutes"]) : undefined)}>
                 <option value="">Não arredondar</option>
                 {[5, 10, 15, 30, 60].map((m) => (
                   <option key={m} value={m}>
@@ -224,7 +235,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
       {kind === "PHONE" && (
         <div className="space-y-1">
           <Label htmlFor={id("phoneFormat")}>Formato do telefone</Label>
-          <Select id={id("phoneFormat")} value={value.phoneFormat ?? ""} onChange={(e) => set("phoneFormat", (e.target.value || undefined) as FieldRules["phoneFormat"])}>
+          <Select id={id("phoneFormat")} value={value.phoneFormat ?? ""} disabled={viaFormula} onChange={(e) => set("phoneFormat", (e.target.value || undefined) as FieldRules["phoneFormat"])}>
             <option value="">Como se escreveu</option>
             <option value="INTERNATIONAL">Internacional (+351 912 345 678)</option>
             <option value="DIGITS">Só os dígitos</option>
@@ -241,7 +252,8 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
             Obrigatório{baseRequired ? " (sempre)" : ""}
           </label>
         )}
-        {canDefault && (
+        {canDefault && value.defaultFormula && <p className="col-span-2 text-sm text-muted-foreground">O valor por omissão é calculado pela fórmula (em «Fórmulas», mais abaixo).</p>}
+        {canDefault && !value.defaultFormula && (
           <div className="col-span-2 space-y-1">
             <Label htmlFor={id("default")}>Valor por omissão (ao criar)</Label>
             {kind === "BOOLEAN" ? (
@@ -279,6 +291,8 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
           </div>
         )}
       </div>
+
+      {formulas && <FieldFormulasSection kind={kind} value={value} onChange={onChange} baseRequired={baseRequired} target={formulas} idPrefix={`${idPrefix}-formula`} />}
     </div>
   );
 }
@@ -306,5 +320,8 @@ export function rulesSummary(rules: FieldRules, baseRequired = false): string[] 
   if (rules.addHttps) out.push("https://");
   if (rules.maxChoices) out.push(`Até ${rules.maxChoices} escolhas`);
   if (rules.default !== undefined) out.push("Valor por omissão");
+  if (rules.transformFormula) out.push("Fórmula de transformar");
+  if (rules.defaultFormula) out.push("Valor por omissão por fórmula");
+  if (rules.validateFormula) out.push("Validação por fórmula");
   return out;
 }

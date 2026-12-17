@@ -16,12 +16,27 @@ export interface BaseField extends FieldShape {
   key: string;
   model: Prisma.ModelName;
   column: string;
+  /**
+   * Referência nas fórmulas (Fase F2a): `{nif}`. Portuguesa e estável (o rótulo em minúsculas, sem acentos, com _),
+   * fixada no teste do dicionário: mudar um rótulo não pode mudar a referência das fórmulas gravadas.
+   */
+  ref: string;
 }
 
-type Spec = Omit<BaseField, "model" | "key"> & { key?: string };
+type Spec = Omit<BaseField, "model" | "key" | "ref"> & { key?: string; ref?: string };
+
+/** O rótulo como referência das fórmulas: «Código postal» → `codigo_postal`. */
+export function refOf(label: string): string {
+  return label
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
 
 const fields = (model: Prisma.ModelName, specs: Spec[], prefix = ""): BaseField[] =>
-  specs.map((s) => ({ ...s, model, key: s.key ?? `${prefix}${s.column}` }));
+  specs.map((s) => ({ ...s, model, key: s.key ?? `${prefix}${s.column}`, ref: s.ref ?? refOf(s.label) }));
 
 const text = (column: string, label: string, extra: Partial<Spec> = {}): Spec => ({ column, label, kind: "TEXT", ...extra });
 const long = (column: string, label: string, extra: Partial<Spec> = {}): Spec => ({ column, label, kind: "TEXTAREA", ...extra });
@@ -78,15 +93,15 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
       long("description", "Descrição"),
       long("result", "Resultado"),
       datetime("dueDate", "Prazo"),
-      datetime("scheduledStart", "Marcado para (início)"),
-      datetime("scheduledEnd", "Marcado para (fim)"),
+      { ...datetime("scheduledStart", "Marcado para (início)"), ref: "marcado_inicio" },
+      { ...datetime("scheduledEnd", "Marcado para (fim)"), ref: "marcado_fim" },
     ]),
     ...fields(
       "ServiceCase",
       [
         text("brand", "Assistência: marca"),
         text("model", "Assistência: modelo"),
-        text("serialNumber", "Assistência: n.º de série"),
+        text("serialNumber", "Assistência: n.º de série", { ref: "assistencia_numero_serie" }),
         long("reportedProblem", "Assistência: problema", required),
         long("diagnosis", "Assistência: diagnóstico"),
         long("resolution", "Assistência: resolução"),
@@ -95,7 +110,7 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
     ),
   ],
   PRODUCT: fields("Product", [
-    text("sku", "Referência (SKU)", required),
+    text("sku", "Referência (SKU)", { ...required, ref: "sku" }),
     text("barcode", "Código de barras"),
     text("name", "Nome", required),
     long("description", "Descrição"),
@@ -117,7 +132,7 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
     text("name", "Nome"),
     text("brand", "Marca"),
     text("model", "Modelo"),
-    text("serialNumber", "N.º de série"),
+    text("serialNumber", "N.º de série", { ref: "numero_serie" }),
     text("location", "Localização"),
     date("purchaseDate", "Data de compra"),
     date("warrantyUntil", "Garantia até"),
@@ -126,10 +141,10 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
   CONTRACT: fields("Contract", [
     text("title", "Título", required),
     money("fee", "Mensalidade", "decimal", 2),
-    number("includedMono", "Páginas incluídas a preto", "int"),
-    number("includedColor", "Páginas incluídas a cores", "int"),
-    money("priceMono", "Preço por página a mais, preto", "decimal", 5),
-    money("priceColor", "Preço por página a mais, cores", "decimal", 5),
+    { ...number("includedMono", "Páginas incluídas a preto", "int"), ref: "paginas_preto" },
+    { ...number("includedColor", "Páginas incluídas a cores", "int"), ref: "paginas_cores" },
+    { ...money("priceMono", "Preço por página a mais, preto", "decimal", 5), ref: "preco_pagina_preto" },
+    { ...money("priceColor", "Preço por página a mais, cores", "decimal", 5), ref: "preco_pagina_cores" },
     date("startDate", "Início", required),
     date("endDate", "Fim"),
     long("notes", "Observações"),
@@ -143,4 +158,14 @@ export const ENTITY_OF_MODEL: Partial<Record<Prisma.ModelName, CustomFieldEntity
 
 export function baseField(entityType: CustomFieldEntityType, key: string): BaseField | undefined {
   return FIELD_DICTIONARY[entityType].find((f) => f.key === key);
+}
+
+/** As referências de todos os campos de base de um tipo de registo (para os nomes dos personalizados não colidirem). */
+export function baseRefs(entityType: CustomFieldEntityType): Set<string> {
+  return new Set(FIELD_DICTIONARY[entityType].map((f) => f.ref));
+}
+
+/** Os campos de base que a fórmula de um campo de base pode ler: os da mesma tabela (Fase F2a). */
+export function sameModelFields(entityType: CustomFieldEntityType, model: Prisma.ModelName): BaseField[] {
+  return FIELD_DICTIONARY[entityType].filter((f) => f.model === model);
 }

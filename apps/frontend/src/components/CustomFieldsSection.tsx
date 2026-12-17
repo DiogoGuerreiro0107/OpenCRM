@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CustomFieldEntityType, CustomFieldValue } from "@opencrm/shared-types";
-import { getCustomFieldValues, listCustomFields, saveCustomFieldValues } from "@/lib/custom-fields-api";
+import { getCustomFieldDefaults, getCustomFieldValues, listCustomFields, saveCustomFieldValues } from "@/lib/custom-fields-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,6 +48,13 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
     queryKey: ["custom-field-values", entityType, entityId, scopeId],
     queryFn: () => getCustomFieldValues(entityType, entityId),
   });
+  // Fase F2a: os valores por omissão (fixos ou por fórmula, que podem ler os campos do registo) vêm do servidor.
+  const hasDefaults = (fields ?? []).some((f) => f.rules?.default !== undefined || f.rules?.defaultFormula);
+  const { data: defaults } = useQuery({
+    queryKey: ["custom-field-values", entityType, entityId, scopeId, "defaults"],
+    queryFn: () => getCustomFieldDefaults(entityType, entityId),
+    enabled: hasDefaults,
+  });
 
   const [form, setForm] = useState<Record<string, unknown>>({});
   // Campos sem valor guardado que vêm com o valor por omissão das regras (Fase F1): só ficam gravados ao guardar.
@@ -58,15 +65,15 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
     const map: Record<string, unknown> = {};
     for (const v of values) map[v.customFieldId] = v.value;
     const fromDefaults = new Set<string>();
-    for (const f of fields ?? []) {
-      if (f.rules?.default !== undefined && !values.some((v) => v.customFieldId === f.id)) {
-        map[f.id] = f.rules.default;
-        fromDefaults.add(f.id);
+    for (const d of hasDefaults ? (defaults ?? []) : []) {
+      if (!values.some((v) => v.customFieldId === d.customFieldId)) {
+        map[d.customFieldId] = d.value;
+        fromDefaults.add(d.customFieldId);
       }
     }
     setForm(map);
     setDefaulted(fromDefaults);
-  }, [values, fields]);
+  }, [values, defaults, hasDefaults]);
 
   const saveMutation = useMutation({
     mutationFn: () => {
