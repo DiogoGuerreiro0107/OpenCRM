@@ -1068,3 +1068,19 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Validação:** 699 e2e e 484 unitários (9 e 20 novos); 35 de 35 mutações apanhadas; migração ensaiada numa cópia (com
   reversão) e aplicada à base de desenvolvimento depois de uma cópia de segurança; verificado no browser. Detalhe em
   [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md) («Execução do F1»).
+
+## Correção: campos em branco nas fichas novas de empresa e contacto (2026-12-17)
+
+- **O problema:** criar uma empresa ou um contacto pela ficha com o email em branco falhava sempre. A ficha mandava
+  `email: ""`, e o `@IsOptional()` do class-validator só ignora `null`/`undefined`, por isso o `@IsEmail()` recusava o
+  vazio (400). A ficha mostrava só «Não foi possível criar…», sem dizer porquê. As fichas de edição já mandavam os vazios
+  como `null` (`blankToNull`).
+- **Nas fichas:** as de criação mandam os campos em branco como `undefined` (`blankToUndefined` em
+  `apps/frontend/src/lib/forms.ts`) e mostram a mensagem do servidor (`errorMessage`).
+- **No servidor:** o email da empresa e do contacto aceita o vazio (ou só espaços) como «sem email»: passa a `null`, que
+  ao criar fica vazio e ao alterar apaga, como já se fazia na entrada por email. A transformação fica em
+  `src/common/dto-transforms.ts`. Assim, um pedido da API com `""` também funciona. Um email inválido continua recusado,
+  agora com a mensagem em português («O email não é válido»), porque passa a aparecer na ficha.
+- **Validação:** um e2e novo (`companies-contacts.e2e-spec.ts`): criar com email em branco ou só com espaços; apagar ao
+  alterar; recusar um inválido. Verificado no browser: uma empresa e um contacto só com o nome gravam; com um email
+  inválido, as duas fichas mostram a mensagem do servidor.
