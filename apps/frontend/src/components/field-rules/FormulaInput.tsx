@@ -1,7 +1,9 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FUNCTIONS, FormulaError, compile, signature, type FieldKind as FormulaFieldKind, type FormulaType, type FunctionDef } from "@opencrm/formulas";
+import { Link } from "react-router-dom";
+import { FormulaError, TYPE_LABELS, compile, signature, type FieldKind as FormulaFieldKind, type FormulaType, type FunctionDef } from "@opencrm/formulas";
 import type { FormulaFieldInfo } from "@opencrm/shared-types";
 import { Input } from "@/components/ui/input";
+import { CATEGORY_ORDER, useFormulaFunctions } from "@/lib/formula-functions-api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,6 +26,13 @@ export interface FormulaInputProps {
   placeholder?: string;
   disabled?: boolean;
   "aria-describedby"?: string;
+  /**
+   * Corpo de uma função do utilizador (Fase F3a): os parâmetros, que se escrevem pelo nome. Com isto, a fórmula não lê
+   * campos nem VALOR.
+   */
+  params?: { name: string; type: FormulaType }[];
+  /** Uma função que não aparece (a própria, ao editar o corpo dela). */
+  exclude?: string;
 }
 
 const fold = (s: string) =>
@@ -61,7 +70,7 @@ function contextAt(text: string, caret: number): { type: "field"; start: number;
 }
 
 /** A função em cujos argumentos está o cursor, e qual o argumento (conta os «;» ao mesmo nível). */
-function callAt(text: string, caret: number): { def: FunctionDef; arg: number } | null {
+function callAt(text: string, caret: number, functions: ReadonlyMap<string, FunctionDef>): { def: FunctionDef; arg: number } | null {
   let depth = 0;
   let arg = 0;
   let inString = false;
@@ -74,7 +83,7 @@ function callAt(text: string, caret: number): { def: FunctionDef; arg: number } 
     else if (c === "(") {
       if (depth === 0) {
         const name = /([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(text.slice(0, i));
-        const def = name ? FUNCTIONS.get(name[1].toUpperCase()) : undefined;
+        const def = name ? functions.get(name[1].toUpperCase()) : undefined;
         return def ? { def, arg } : null;
       }
       depth--;
@@ -83,8 +92,27 @@ function callAt(text: string, caret: number): { def: FunctionDef; arg: number } 
   return null;
 }
 
-export function FormulaInput({ id, value, onChange, fields, self, valueKind, expect, placeholder, disabled, ...aria }: FormulaInputProps) {
+export function FormulaInput({ id, value, onChange, fields, self, valueKind, expect, placeholder, disabled, params, exclude, ...aria }: FormulaInputProps) {
   const listId = useId();
+  // As pré-definidas e as do utilizador (Fase F3a).
+  const catalog = useFormulaFunctions();
+  const functions = useMemo(() => {
+    if (!exclude || !catalog.has(exclude)) return catalog;
+    const out = new Map(catalog);
+    out.delete(exclude);
+    return out;
+  }, [catalog, exclude]);
+  const paramMap = useMemo(() => (params ? new Map(params.filter((p) => p.name.trim()).map((p) => [p.name.trim().toUpperCase(), p.type])) : undefined), [params]);
+  const words = useMemo(
+    () =>
+      params
+        ? [
+            ...params.filter((p) => p.name.trim()).map((p) => ({ word: p.name.trim(), description: `Parâmetro (${TYPE_LABELS[p.type]}).` })),
+            ...WORDS.filter((w) => w.word !== "VALOR"),
+          ]
+        : WORDS.filter((w) => valueKind !== null || w.word !== "VALOR"),
+    [params, valueKind],
+  );
   const ref = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -107,12 +135,12 @@ export function FormulaInput({ id, value, onChange, fields, self, valueKind, exp
   const result = useMemo(() => {
     if (value.trim() === "") return null;
     try {
-      return { type: compile(value, { fields: fieldMap, self, valueKind, expect }).type, error: null };
+      return { type: compile(value, { fields: paramMap ? undefined : fieldMap, self, valueKind, expect, functions, params: paramMap }).type, error: null };
     } catch (err) {
       if (err instanceof FormulaError) return { type: null, error: err };
       return { type: null, error: new FormulaError(String(err), 0, value.length, "syntax") };
     }
-  }, [value, fieldMap, self, valueKind, expect]);
+  }, [value, fieldMap, self, valueKind, expect, functions, paramMap]);
 
   const ctx = focused ? contextAt(value, caret) : null;
   const suggestions: Suggestion[] = useMemo(() => {
@@ -125,18 +153,18 @@ export function FormulaInput({ id, value, onChange, fields, self, valueKind, exp
         .map((field) => ({ kind: "field" as const, field }));
     }
     if (p.length < 1) return [];
-    const words = WORDS.filter((w) => (valueKind !== null || w.word !== "VALOR") && fold(w.word).startsWith(p)).map((w) => ({ kind: "word" as const, ...w }));
-    const fns = [...FUNCTIONS.values()]
+    const matching = words.filter((w) => fold(w.word).startsWith(p)).map((w) => ({ kind: "word" as const, ...w }));
+    const fns = [...functions.values()]
       .filter((d) => fold(d.name).startsWith(p))
       .slice(0, 12)
       .map((def) => ({ kind: "function" as const, def }));
     // Já escrita por inteiro (e sem mais nenhuma): não há nada a sugerir.
-    const all = [...words, ...fns];
+    const all = [...matching, ...fns];
     return all.length === 1 && fold(all[0].kind === "function" ? all[0].def.name : all[0].kind === "word" ? all[0].word : "") === p ? [] : all;
-  }, [ctx?.type, ctx?.prefix, fields, valueKind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ctx?.type, ctx?.prefix, fields, words, functions]); // eslint-disable-line react-hooks/exhaustive-deps
   const contextKey = ctx ? `${ctx.type}:${ctx.start}:${ctx.prefix}` : null;
   const open = suggestions.length > 0 && contextKey !== dismissed;
-  const call = focused && !open ? callAt(value, caret) : null;
+  const call = focused && !open ? callAt(value, caret, functions) : null;
 
   function syncCaret() {
     const el = ref.current;
@@ -283,7 +311,7 @@ export function FormulaInput({ id, value, onChange, fields, self, valueKind, exp
       <button type="button" className="text-xs text-primary underline-offset-2 hover:underline" aria-expanded={help} onClick={() => setHelp((h) => !h)}>
         {help ? "Esconder a ajuda das funções" : "Ajuda das funções"}
       </button>
-      {help && <FunctionsHelp onInsert={insertFunction} fields={fields} />}
+      {help && <FunctionsHelp onInsert={insertFunction} fields={params ? undefined : fields} functions={functions} />}
     </div>
   );
 }
@@ -322,16 +350,19 @@ function CallHint({ def, arg }: { def: FunctionDef; arg: number }) {
   );
 }
 
-const CATEGORY_ORDER = ["Texto", "Portugal", "Números", "Datas", "Lógica", "Conversão"];
-
 /** Ajuda das funções: todas, por categoria, com pesquisa; e os campos que a fórmula pode ler. */
-function FunctionsHelp({ onInsert, fields }: { onInsert: (def: FunctionDef) => void; fields?: FormulaFieldInfo[] }) {
+function FunctionsHelp({ onInsert, fields, functions }: { onInsert: (def: FunctionDef) => void; fields?: FormulaFieldInfo[]; functions: ReadonlyMap<string, FunctionDef> }) {
   const [term, setTerm] = useState("");
   const t = fold(term.trim());
-  const defs = [...FUNCTIONS.values()].filter((d) => !t || fold(d.name).includes(t) || fold(d.description).includes(t));
+  const defs = [...functions.values()].filter((d) => !t || fold(d.name).includes(t) || fold(d.description).includes(t));
   return (
     <div className="space-y-2 rounded-md border border-border p-2">
-      <Input aria-label="Pesquisar funções" placeholder="Pesquisar funções (ex.: data, arredondar)" value={term} onChange={(e) => setTerm(e.target.value)} />
+      <div className="flex items-center gap-2">
+        <Input aria-label="Pesquisar funções" placeholder="Pesquisar funções (ex.: data, arredondar)" value={term} onChange={(e) => setTerm(e.target.value)} />
+        <Link to="/configuracoes/funcoes" target="_blank" rel="noreferrer" className="shrink-0 text-xs text-primary hover:underline">
+          Funções do utilizador
+        </Link>
+      </div>
       <div className="max-h-72 space-y-3 overflow-auto pr-1 text-sm">
         {CATEGORY_ORDER.map((category) => {
           const list = defs.filter((d) => d.category === category);

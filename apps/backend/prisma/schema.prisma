@@ -66,6 +66,7 @@ model User {
   emailIntakeRules      EmailIntakeRule[]
   emailIntakes          EmailIntake[]
   fieldSettings         FieldSetting[]
+  formulaFunctions      FormulaFunction[]
   fieldRuleRuns         FieldRuleRun[]
 }
 
@@ -810,6 +811,24 @@ model FieldSetting {
   updatedAt   DateTime @updatedAt
 
   @@unique([entityType, field])
+}
+
+/// Funções do utilizador nas fórmulas (Fase F3a, docs/plano-fase-f-campos-formulas.md): o corpo é uma fórmula que lê
+/// os parâmetros pelo nome. O nome não muda depois de criada (partiria as fórmulas que a usam).
+model FormulaFunction {
+  id          String   @id @default(uuid())
+  /// Em maiúsculas: os nomes das funções não distinguem maiúsculas.
+  name        String   @unique
+  /// [{ "name": "preco", "type": "number" }] — os tipos do motor (text, number, date, boolean, list, any).
+  params      Json     @default("[]")
+  returns     String
+  description String
+  example     String?
+  body        String
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 enum FieldRuleRunStatus {

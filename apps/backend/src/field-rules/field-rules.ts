@@ -3,17 +3,21 @@ import {
   Compiled,
   ConversionError,
   FormulaError,
+  FunctionDef,
   TRANSFORM_KEYS,
   Value,
   compile,
   dates,
+  dependencies,
   evaluate,
   fromEngineValue,
   pt,
   toEngineValue,
   typeOfKind,
   validationPassed,
+  parse,
 } from "@opencrm/formulas";
+import { formulaFunctions, onFormulaFunctionsChanged } from "../formulas/function-registry";
 
 /**
  * Regras dos campos por tipo (Fase F1, docs/plano-fase-f-campos-formulas.md). Funções puras.
@@ -110,6 +114,8 @@ export interface RulesFormulaContext {
    * pode ler (referência → campos que eles leem), para recusar os ciclos.
    */
   computable?: { computed: ReadonlyMap<string, ReadonlySet<string>> };
+  /** Outro catálogo de funções (Fase F3a: verificar as fórmulas antes de mudar uma função). Sem isto, o que está em uso. */
+  functions?: ReadonlyMap<string, FunctionDef>;
 }
 
 const FORMULA_KEYS = ["transformFormula", "defaultFormula", "validateFormula", "validateMessage", "computeFormula"] as const;
@@ -294,12 +300,14 @@ export function parseRules(shape: FieldShape, input: unknown, context?: RulesFor
 
 const compiledCache = new Map<string, Compiled>();
 const MAX_CACHE = 1000;
+// As funções do utilizador mudaram (Fase F3a): o que estava compilado pode ter outro «volátil» ou deixar de servir.
+onFormulaFunctionsChanged(() => compiledCache.clear());
 
 /** A fórmula analisada (só a sintaxe e as funções; os tipos dos campos verificam-se ao gravar as regras). Em cache. */
 function compiled(source: string): Compiled {
   let c = compiledCache.get(source);
   if (!c) {
-    c = compile(source);
+    c = compile(source, { functions: formulaFunctions() });
     if (compiledCache.size >= MAX_CACHE) compiledCache.delete(compiledCache.keys().next().value as string);
     compiledCache.set(source, c);
   }
@@ -318,15 +326,17 @@ function formulaText(raw: Record<string, unknown>, key: keyof typeof USE_LABELS)
 /** Valida as fórmulas das regras: com o contexto, os campos e os tipos; sem ele, a sintaxe e as funções. */
 function parseFormulas(shape: FieldShape, raw: Record<string, unknown>, rules: FieldRules, context?: RulesFormulaContext) {
   const wanted = typeOfKind(shape.kind);
-  const check = (key: keyof typeof USE_LABELS, source: string, valueKind: FieldKind | null, expect: "boolean" | ReturnType<typeof typeOfKind>) => {
+  const functions = context?.functions ?? formulaFunctions();
+  const compiledOf = (key: keyof typeof USE_LABELS, source: string, valueKind: FieldKind | null, expect: "boolean" | ReturnType<typeof typeOfKind>) => {
     try {
-      compile(source, { fields: context?.fields, self: context?.self, valueKind, expect });
+      return compile(source, { fields: context?.fields, self: context?.self, valueKind, expect, functions });
     } catch (err) {
       if (err instanceof FormulaError) throw new RulesError(`Fórmula ${USE_LABELS[key]}: ${err.message} (na posição ${err.start + 1})`);
       throw err;
     }
-    return source;
   };
+  const check = (key: keyof typeof USE_LABELS, source: string, valueKind: FieldKind | null, expect: "boolean" | ReturnType<typeof typeOfKind>) =>
+    compiledOf(key, source, valueKind, expect).source;
 
   const transform = formulaText(raw, "transformFormula");
   if (transform) {
@@ -351,8 +361,9 @@ function parseFormulas(shape: FieldShape, raw: Record<string, unknown>, rules: F
     if (others.length > 0) {
       throw new RulesError("Um campo calculado não se escreve: junta-se só às transformações do modo fácil (sem obrigatório, valor por omissão, validações nem as outras fórmulas)");
     }
-    rules.computeFormula = check("computeFormula", compute, null, wanted);
-    const cycle = context?.computable ? computeCycle(context.self, compiled(compute).fields, context.computable.computed) : null;
+    const c = compiledOf("computeFormula", compute, null, wanted);
+    rules.computeFormula = c.source;
+    const cycle = context?.computable ? computeCycle(context.self, c.fields, context.computable.computed) : null;
     if (cycle) throw new RulesError(`Fórmula de calcular: lê-se a si própria (${cycle.join(" → ")})`);
   }
 
@@ -404,6 +415,33 @@ export function formulaFields(rules: FieldRules, use: "transform" | "default" | 
   return source ? compiled(source).fields : new Set();
 }
 
+export type FormulaUse = "transform" | "default" | "validate" | "compute";
+const USE_KEYS: [FormulaUse, keyof FieldRules][] = [
+  ["transform", "transformFormula"],
+  ["default", "defaultFormula"],
+  ["compute", "computeFormula"],
+  ["validate", "validateFormula"],
+];
+
+/**
+ * As funções que cada fórmula das regras chama (Fase F3a: onde se usa cada função). Lê as regras como estão gravadas e
+ * só analisa a sintaxe, por isso não depende do catálogo (uma fórmula que chama uma função que já não existe conta).
+ */
+export function formulaCalls(rules: unknown): { use: FormulaUse; functions: Set<string> }[] {
+  if (!rules || typeof rules !== "object") return [];
+  const out: { use: FormulaUse; functions: Set<string> }[] = [];
+  for (const [use, key] of USE_KEYS) {
+    const source = (rules as Record<string, unknown>)[key];
+    if (typeof source !== "string" || source.trim() === "") continue;
+    try {
+      out.push({ use, functions: dependencies(parse(source)).functions });
+    } catch {
+      // Uma fórmula que já não se analisa não chama nada.
+    }
+  }
+  return out;
+}
+
 /** A fórmula de calcular usa HOJE() ou AGORA(): o valor muda sem se gravar nada (recalcula-se todas as noites). */
 export function computeIsVolatile(rules: FieldRules): boolean {
   return Boolean(rules.computeFormula && compiled(rules.computeFormula).volatile);
@@ -415,6 +453,7 @@ function run(shape: FieldShape, use: keyof typeof USE_LABELS, source: string, va
       value: use === "defaultFormula" || use === "computeFormula" ? undefined : toEngineValue(shape.kind, value),
       fields: record,
       now: clockOf(now),
+      functions: formulaFunctions(),
     });
   } catch (err) {
     if (err instanceof FormulaError) throw new FieldFormulaError(`«${shape.label}»: erro na fórmula ${USE_LABELS[use]} — ${err.message}`);

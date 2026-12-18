@@ -1171,3 +1171,45 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
   (recalcular quando a escrita não toca no que os calculados leem dá os mesmos valores e não grava nada); verificado
   no browser; as imagens Docker constroem. Detalhe em [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md)
   («Execução do F2b»).
+
+## Fase F3a: funções do utilizador nas fórmulas (2026-12-18)
+
+- **O F3 dividiu-se em dois:** F3a (funções do utilizador e catálogo) e F3b (funções em código, dos módulos e das
+  extensões, com o SDK 1.1.0). São independentes e têm riscos diferentes.
+- **Uma função do utilizador é uma fórmula com parâmetros** (`PRECO_COM_IVA(preco; taxa)` =
+  `ARREDONDAR(preco * (1 + taxa); 2)`), como o `LAMBDA` do Excel:
+  - os parâmetros escrevem-se pelo nome, sem chavetas, e têm tipo (texto, número, data, sim/não, lista ou qualquer),
+    tal como o resultado;
+  - o corpo **só lê os parâmetros**: não lê campos nem `VALOR`. Assim, a mesma função serve em qualquer campo de
+    qualquer módulo;
+  - chama as pré-definidas e outras funções do utilizador, sem recursão (os ciclos recusam-se com o caminho), até 8
+    níveis;
+  - até 10 parâmetros, todos obrigatórios; até 200 funções. A lista vem completa, como as outras listas de
+    configuração, porque o editor precisa de todas para verificar e completar;
+  - **o nome não muda** depois de criada, porque partiria as fórmulas que a usam.
+- **Um só motor:** `buildUserFunctions` (em `@opencrm/formulas`) junta as funções do utilizador ao catálogo no
+  servidor e no browser. O intérprete corre o corpo com os parâmetros, com os passos a contar para o mesmo limite da
+  fórmula. Um erro dentro do corpo aparece na chamada, com o nome da função. Uma função é «volátil» se chamar
+  `HOJE`/`AGORA`, mesmo através de outra, e os calculados que a usam recalculam-se de noite.
+- **O catálogo em uso é um só por processo** (`formulaFunctions()`). Carrega-se no arranque antes das regras dos
+  campos (o módulo das regras importa o das funções) e volta a carregar-se quando uma função muda, limpando a cache
+  das fórmulas compiladas e relendo as regras de base e os calculados.
+- **Mudar uma função** volta a verificar, com o catálogo novo, todas as fórmulas que a usam, direta ou
+  indiretamente: as dos campos, cada uma com o seu contexto, e os corpos das outras funções. Se alguma deixar de
+  servir, recusa e diz qual. Os campos calculados que a usam **não se recalculam sozinhos**: a interface oferece
+  «Recalcular os campos que a usam» (`POST /formula-functions/:id/recompute`). Uma mudança pode ser só de
+  arredondamento e o Administrador decide quando reescrever os valores.
+- **Apagar** recusa-se enquanto alguma fórmula (de um campo ou de outra função) a usar.
+- **«Experimentar»** avalia no servidor uma chamada (ex.: `PRECO_COM_IVA(100; 0,23)`) com a função tal como está no
+  diálogo, ainda por gravar. No F3b as funções das extensões só correm no servidor, por isso o servidor é o caminho
+  certo desde já. Como é um `POST` só do Administrador, fica na auditoria (`formula_function.tried`), tal como
+  criar, mudar, apagar e recalcular.
+- **Interface:** Configurações › Funções lista as cerca de 90 pré-definidas e as do utilizador, com pesquisa sem
+  acentos, filtro por categoria, paginação na página e «Usada em» com as ligações para os campos. O editor de
+  fórmulas dos campos completa, verifica e mostra na ajuda as funções do utilizador. No corpo de uma função completa
+  os parâmetros.
+- **Migração:** a tabela nova `FormulaFunction`, com CHECKs (nome em maiúsculas, até 10 parâmetros, tipos conhecidos,
+  textos), ensaiada numa base sombra (`migrate diff` vazio).
+- **Validação:** 720 e2e e 547 unitários (6 e 15 novos); 21 de 22 mutações apanhadas. A que escapou (reler as regras
+  de base depois de mudar uma função) é equivalente no F3a e serve o F3b. Verificado no browser; as imagens Docker
+  constroem. Detalhe em [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md) («Execução do F3a»).

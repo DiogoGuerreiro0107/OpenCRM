@@ -6,7 +6,8 @@ import { FormulaError } from "./types";
  * - campos entre chavetas (`{nif}`);
  * - operadores `+ - * / ^ & = <> < <= > >=` e o `-` à frente;
  * - funções `NOME(a; b)` (os nomes não distinguem maiúsculas);
- * - um `=` no início (como no Excel) é aceite e ignorado.
+ * - um `=` no início (como no Excel) é aceite e ignorado;
+ * - no corpo de uma função do utilizador (Fase F3a), os parâmetros escrevem-se pelo nome, sem chavetas (`preco`).
  */
 
 export const MAX_FORMULA_LENGTH = 2000;
@@ -22,6 +23,7 @@ export type Node =
   | (Base & { type: "boolean"; value: boolean })
   | (Base & { type: "value" })
   | (Base & { type: "field"; name: string })
+  | (Base & { type: "param"; name: string })
   | (Base & { type: "unary"; op: "-" | "+"; arg: Node })
   | (Base & { type: "binary"; op: BinaryOp; left: Node; right: Node })
   | (Base & { type: "call"; name: string; args: Node[]; nameEnd: number });
@@ -111,8 +113,14 @@ function tokenize(src: string): Token[] {
 
 const COMPARE = new Set(["=", "<>", "<", "<=", ">", ">="]);
 
+export interface ParseOptions {
+  /** Os parâmetros da função do utilizador cujo corpo se analisa (os nomes não distinguem maiúsculas). */
+  params?: readonly string[];
+}
+
 /** Analisa uma fórmula. Lança `FormulaError` (fase "syntax") com a posição. */
-export function parse(src: string): Node {
+export function parse(src: string, options: ParseOptions = {}): Node {
+  const params = options.params ? new Set(options.params.map((p) => p.toUpperCase())) : null;
   if (src.length > MAX_FORMULA_LENGTH) throw syntax(`A fórmula tem mais de ${MAX_FORMULA_LENGTH} caracteres`, MAX_FORMULA_LENGTH, src.length);
   const tokens = tokenize(src);
   let pos = 0;
@@ -207,6 +215,11 @@ export function parse(src: string): Node {
         if (isOp("(")) return call(t.name, t.start, t.end);
         if (t.name === "VERDADEIRO" || t.name === "FALSO") return { type: "boolean", value: t.name === "VERDADEIRO", start: t.start, end: t.end };
         if (t.name === "VALOR") return { type: "value", start: t.start, end: t.end };
+        if (params?.has(t.name)) return { type: "param", name: t.name, start: t.start, end: t.end };
+        if (params) {
+          const list = [...params].map((p) => p.toLowerCase()).join(", ");
+          throw syntax(`«${src.slice(t.start, t.end)}» não é um parâmetro da função (${list || "não tem parâmetros"}); as funções levam parênteses`, t.start, t.end);
+        }
         throw syntax(`«${src.slice(t.start, t.end)}» não é conhecido: os campos escrevem-se entre chavetas ({${t.name.toLowerCase()}}) e as funções levam parênteses`, t.start, t.end);
       }
       case "op":

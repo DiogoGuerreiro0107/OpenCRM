@@ -485,6 +485,73 @@ export interface FormulaContext {
   self?: string;
 }
 
+/** Tipos de um parâmetro ou do resultado de uma função do utilizador (Fase F3a). */
+export type FormulaValueType = "text" | "number" | "date" | "boolean" | "list" | "any";
+
+export interface FormulaFunctionParam {
+  name: string;
+  type: FormulaValueType;
+}
+
+/** Função do utilizador nas fórmulas (Fase F3a): o corpo é uma fórmula que lê os parâmetros pelo nome. */
+export interface FormulaFunction {
+  id: string;
+  /** Em maiúsculas; não muda depois de criada. */
+  name: string;
+  params: FormulaFunctionParam[];
+  returns: FormulaValueType;
+  description: string;
+  example: string | null;
+  body: string;
+  updatedAt: string;
+  /** Ficou fora do catálogo por um erro (não devia acontecer: as gravações verificam-se). */
+  error: string | null;
+}
+
+export interface FormulaFunctionList {
+  items: FormulaFunction[];
+  /** Funções em código, dos módulos e das extensões (Fase F3b). */
+  code: unknown[];
+}
+
+export interface FormulaFunctionInput {
+  name?: string;
+  params: FormulaFunctionParam[];
+  returns: FormulaValueType;
+  description: string;
+  example?: string | null;
+  body: string;
+}
+
+/** Um campo calculado (personalizado) que usa uma função. */
+export interface FormulaFunctionComputedField {
+  entityType: CustomFieldEntityType;
+  entityLabel: string;
+  /** `custom:<id>`. */
+  field: string;
+  label: string;
+}
+
+export interface FormulaFunctionUpdateResult extends FormulaFunction {
+  /** Os campos calculados que a usam (direta ou indiretamente): a interface oferece recalculá-los. */
+  computedFields: FormulaFunctionComputedField[];
+}
+
+/** Onde se usa uma função: numa fórmula de um campo (chave de base ou `custom:<id>`), ou no corpo de outra função. */
+export type FormulaFunctionUsage =
+  | {
+      kind: "field";
+      entityType: CustomFieldEntityType;
+      entityLabel: string;
+      field: string;
+      label: string;
+      scopeId: string;
+      uses: ("transform" | "default" | "compute" | "validate")[];
+    }
+  | { kind: "function"; name: string };
+
+export type FormulaFunctionTryResult = { ok: true; value: string; type: string } | { ok: false; error: string; start: number; end: number };
+
 /** Um registo para «Experimentar» com os campos dele. */
 export interface FormulaRecordOption {
   id: string;

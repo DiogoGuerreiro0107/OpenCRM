@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { CustomField, Prisma, Role } from "@prisma/client";
-import { Value, isEmpty, toEngineValue } from "@opencrm/formulas";
+import { FunctionDef, Value, isEmpty, toEngineValue } from "@opencrm/formulas";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { ADMIN_ONLY } from "../auth/permissions";
@@ -12,10 +12,12 @@ import {
   FieldFormulaError,
   FieldRules,
   FieldShape,
+  FormulaUse,
   RulesError,
   RulesFormulaContext,
   computeWithRules,
   defaultWithRules,
+  formulaCalls,
   formulaFields,
   hasTransforms,
   parseRules,
@@ -45,6 +47,20 @@ type Next = (params: Prisma.MiddlewareParams) => Promise<unknown>;
 type Target =
   | { kind: "base"; entityType: CustomFieldEntityType; key: string; shape: BaseField; rules: FieldRules }
   | { kind: "custom"; entityType: CustomFieldEntityType; key: string; shape: FieldShape; rules: FieldRules; field: CustomField };
+
+/**
+ * Um campo com fórmulas gravadas e as funções que cada uma chama (Fase F3a: onde se usa cada função e o que verificar
+ * quando uma muda). `key` = chave de base ou `custom:<id>`.
+ */
+export interface StoredFormulas {
+  entityType: CustomFieldEntityType;
+  key: string;
+  label: string;
+  scopeId: string;
+  calls: { use: FormulaUse; functions: Set<string> }[];
+  base?: { field: BaseField; rules: unknown };
+  custom?: CustomField;
+}
 
 /** Um campo que uma fórmula pode ler (o editor mostra-os no autocompletar). */
 export interface FormulaFieldInfo {
@@ -556,6 +572,42 @@ export class FieldRulesService implements OnModuleInit {
       if (rules.computeFormula) computed.set(c.fieldName, formulaFields(rules, "compute"));
     }
     return { fields: new Map(fields.map((f) => [f.ref, f.kind])), self, computable: { computed } };
+  }
+
+  /** Os campos (de base e personalizados) com fórmulas gravadas, com as funções que chamam (Fase F3a). */
+  async storedFormulas(): Promise<StoredFormulas[]> {
+    const out: StoredFormulas[] = [];
+    for (const row of await this.prisma.fieldSetting.findMany({ orderBy: [{ entityType: "asc" }, { field: "asc" }] })) {
+      const field = row.entityType in FIELD_DICTIONARY ? baseField(row.entityType as CustomFieldEntityType, row.field) : undefined;
+      const calls = formulaCalls(row.rules);
+      if (!field || calls.length === 0) continue;
+      out.push({ entityType: row.entityType as CustomFieldEntityType, key: row.field, label: field.label, scopeId: "", calls, base: { field, rules: row.rules } });
+    }
+    for (const c of await this.prisma.customField.findMany({ orderBy: [{ entityType: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }] })) {
+      const calls = formulaCalls(c.rules);
+      if (calls.length === 0 || !(c.entityType in FIELD_DICTIONARY)) continue;
+      out.push({ entityType: c.entityType as CustomFieldEntityType, key: `${CUSTOM_PREFIX}${c.id}`, label: c.fieldLabel, scopeId: c.scopeId, calls, custom: c });
+    }
+    return out;
+  }
+
+  /**
+   * Volta a validar as regras de um campo com outro catálogo de funções (Fase F3a: antes de mudar uma função). Devolve
+   * a mensagem do problema, ou `null` se as fórmulas continuam a servir.
+   */
+  async recheck(stored: StoredFormulas, functions: ReadonlyMap<string, FunctionDef>): Promise<string | null> {
+    try {
+      if (stored.base) {
+        parseRules(stored.base.field, stored.base.rules, { ...this.baseContext(stored.entityType, stored.base.field), functions });
+      } else if (stored.custom) {
+        const context = await this.customContext(stored.entityType, { id: stored.custom.id, scopeId: stored.custom.scopeId });
+        parseRules(customFieldShape(stored.custom), stored.custom.rules, { ...context, functions });
+      }
+      return null;
+    } catch (err) {
+      if (err instanceof RulesError) return err.message;
+      throw err;
+    }
   }
 
   // -------------------------------------------------------------------------------------------------------------
