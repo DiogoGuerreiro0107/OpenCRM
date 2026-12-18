@@ -184,6 +184,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Entrada por email: regras (caixa, destino, assunto, só conhecidos) que criam uma assistência, uma lead ou uma tarefa ligada ao contacto do remetente, com o email e os anexos na ficha; as respostas juntam-se à mesma ficha; registo das entradas com «tentar outra vez» (Fase 9f)
   - [x] Regras dos campos: em todos os módulos, cada campo (de base ou personalizado) com regras pelo tipo — maiúsculas, formatos (NIF, código postal, IBAN, matrícula, máscara), arredondamentos, limites, datas em dias úteis, obrigatório e valor por omissão — aplicadas em qualquer gravação, com «experimentar» e «aplicar aos registos existentes» (Fase F1)
   - [x] Fórmulas nos campos: qualquer campo pode ser transformado, ter o valor por omissão ou ser validado por uma fórmula à Excel (em português), com funções pré-definidas (texto, Portugal, números, datas com feriados, lógica) e editor com verificação, autocompletar e ajuda; novas funções acrescentam-se ao catálogo (Fase F2a)
+  - [x] Campos calculados: um campo personalizado pode ser calculado por fórmula a partir dos outros campos do registo; o valor fica guardado (entra na pesquisa e nos filtros) e recalcula-se na mesma gravação quando muda o que lê, todas as noites se usar a data de hoje, e em todos os registos ao mudar a fórmula; um erro fica à vista sem impedir de gravar (Fase F2b)
 
 ### Por fazer (backlog)
 

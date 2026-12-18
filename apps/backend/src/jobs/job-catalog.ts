@@ -144,6 +144,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: true,
   },
+  "fields.recompute-today": {
+    id: "fields.recompute-today",
+    label: "Campos calculados com a data de hoje",
+    description: "Recalcula os campos calculados cuja fórmula usa HOJE() ou AGORA() (mudam sem se gravar nada), em todos os registos.",
+    extension: null,
+    cron: "0 5 0 * * *",
+    scheduleText: "Todos os dias às 0:05",
+    timeoutMs: 30 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: false,
+  },
 } as const satisfies Record<string, JobDefinition>;
 
 export type JobId = keyof typeof JOBS;

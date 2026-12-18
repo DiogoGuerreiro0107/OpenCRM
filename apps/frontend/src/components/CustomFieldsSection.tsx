@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CustomFieldEntityType, CustomFieldValue } from "@opencrm/shared-types";
+import type { CustomFieldEntityType, CustomFieldType, CustomFieldValue } from "@opencrm/shared-types";
 import { getCustomFieldDefaults, getCustomFieldValues, listCustomFields, saveCustomFieldValues } from "@/lib/custom-fields-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,12 +75,18 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
     setDefaulted(fromDefaults);
   }, [values, defaults, hasDefaults]);
 
+  // Campos calculados (Fase F2b): só se mostram; não se enviam (o servidor calcula-os).
+  const computedIds = new Set((fields ?? []).filter((f) => f.rules?.computeFormula).map((f) => f.id));
+  const errors = new Map((values ?? []).filter((v) => v.computeError).map((v) => [v.customFieldId, v.computeError!]));
+
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload: CustomFieldValue[] = Object.entries(form).map(([customFieldId, value]) => ({
-        customFieldId,
-        value: value as CustomFieldValue["value"],
-      }));
+      const payload: CustomFieldValue[] = Object.entries(form)
+        .filter(([customFieldId]) => !computedIds.has(customFieldId))
+        .map(([customFieldId, value]) => ({
+          customFieldId,
+          value: value as CustomFieldValue["value"],
+        }));
       return saveCustomFieldValues(entityType, entityId, payload);
     },
     onSuccess: () => {
@@ -90,6 +96,7 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
 
   const visibleFields = fields?.filter((f) => f.isVisible && (f.scopeId === "" || f.scopeId === scopeId)) ?? [];
   if (visibleFields.length === 0) return null;
+  const editable = visibleFields.some((f) => !computedIds.has(f.id));
 
   function setValue(fieldId: string, value: unknown) {
     setForm((prev) => ({ ...prev, [fieldId]: value }));
@@ -108,6 +115,22 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
     <ReadOnlyFieldset disabled={!canEdit}>
       {visibleFields.map((field) => {
         const value = form[field.id];
+        if (computedIds.has(field.id)) {
+          const error = errors.get(field.id);
+          return (
+            <div key={field.id} className="space-y-1">
+              <p className="text-sm font-medium" id={field.id}>
+                {field.fieldLabel}
+                <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground" title="Calculado por fórmula: não se escreve">
+                  calculado
+                </span>
+              </p>
+              <p className="min-h-9 rounded-md border border-dashed border-border px-3 py-2 text-sm" aria-labelledby={field.id}>
+                {error ? <span className="text-red-600">{error}</span> : computedText(field.fieldType, value)}
+              </p>
+            </div>
+          );
+        }
         return (
           <div key={field.id} className="space-y-2">
             <Label htmlFor={field.id}>
@@ -205,11 +228,22 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
       {saveMutation.isError && (
         <p className="text-sm text-red-600">{errorMessage(saveMutation.error, "Não foi possível guardar os campos.")}</p>
       )}
-      {canEdit && (
+      {canEdit && editable && (
         <Button type="button" size="sm" disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
           {saveMutation.isPending ? "A guardar..." : "Guardar campos"}
         </Button>
       )}
     </ReadOnlyFieldset>
   );
+}
+
+/** O valor de um campo calculado, para ler (a ficha não o deixa escrever). */
+function computedText(type: CustomFieldType, value: unknown): string {
+  if (value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) return "—";
+  if (Array.isArray(value)) return value.join(", ");
+  if (type === "BOOLEAN") return value ? "Sim" : "Não";
+  if (type === "CURRENCY" && typeof value === "number") return value.toLocaleString("pt-PT", { style: "currency", currency: "EUR" });
+  if (type === "NUMBER" && typeof value === "number") return value.toLocaleString("pt-PT", { maximumFractionDigits: 6 });
+  if (type === "DATE") return new Date(String(value)).toLocaleDateString("pt-PT", { timeZone: "UTC" });
+  return String(value);
 }

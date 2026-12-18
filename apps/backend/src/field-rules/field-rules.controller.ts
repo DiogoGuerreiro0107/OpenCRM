@@ -70,6 +70,14 @@ export class FieldRulesController {
     return this.fieldRules.preview(entityType, field);
   }
 
+  // Fase F2b: recalcular um campo calculado em todos os registos.
+  @Post(":entityType/:field/recompute")
+  @Roles(...ADMIN_ONLY)
+  @Audit("field_rule.recomputed", { target: "field_rule", param: "field" })
+  recompute(@Param("entityType") entityType: string, @Param("field") field: string, @CurrentUser() user: { userId: string }) {
+    return this.fieldRules.recompute(entityType, field, user.userId);
+  }
+
   @Post(":entityType/:field/apply")
   @Roles(...ADMIN_ONLY)
   @Audit("field_rule.applied", { target: "field_rule", param: "field" })

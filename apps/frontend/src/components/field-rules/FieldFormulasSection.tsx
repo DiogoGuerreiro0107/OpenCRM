@@ -16,6 +16,9 @@ export interface FormulaTarget {
   scopeId?: string;
 }
 
+/** Os campos personalizados podem ser calculados (Fase F2b); os de base não. */
+export const canCompute = (target: FormulaTarget) => !target.field || target.field.startsWith("custom:");
+
 /** As transformações do modo fácil que estão ligadas. */
 export const easyTransforms = (rules: FieldRules) => TRANSFORM_KEYS.filter((k) => rules[k as keyof FieldRules] !== undefined);
 
@@ -44,11 +47,13 @@ export function FieldFormulasSection({
     queryFn: () => getFormulaContext(target.entityType, target.field, target.scopeId),
     staleTime: 30_000,
   });
-  const hasFormula = Boolean(value.transformFormula || value.defaultFormula || value.validateFormula);
+  const hasFormula = Boolean(value.transformFormula || value.defaultFormula || value.validateFormula || value.computeFormula);
+  const computed = Boolean(value.computeFormula);
+  const computable = canCompute(target);
   const [open, setOpen] = useState(hasFormula);
   const [showEquivalent, setShowEquivalent] = useState(false);
 
-  function set(key: "transformFormula" | "defaultFormula" | "validateFormula" | "validateMessage", text: string) {
+  function set(key: "transformFormula" | "defaultFormula" | "validateFormula" | "validateMessage" | "computeFormula", text: string) {
     const next: FieldRules = { ...value };
     if (text.trim() === "") delete next[key];
     else next[key] = text;
@@ -90,75 +95,102 @@ export function FieldFormulasSection({
           </p>
           {context.isError && <p className="text-xs text-amber-700">Não foi possível obter os campos: só se verifica a escrita das fórmulas (o servidor verifica tudo ao gravar).</p>}
 
-          <div className="space-y-1">
-            <Label htmlFor={id("transformFormula")}>Transformar (o que fica gravado)</Label>
-            {easy.length > 0 && !value.transformFormula ? (
-              <div className="space-y-2 rounded-md bg-muted/50 p-2 text-sm">
-                <p className="text-muted-foreground">As transformações do modo fácil estão ligadas. A fórmula de transformar substitui-as: usa uma ou outra.</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => setShowEquivalent((s) => !s)}>
-                    {showEquivalent ? "Esconder a fórmula" : "Ver como fórmula"}
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={toFormula} disabled={!equivalent}>
-                    Passar a fórmula
-                  </Button>
-                </div>
-                {showEquivalent && equivalent && <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-background px-2 py-1 font-mono text-xs">{equivalent}</pre>}
-              </div>
-            ) : (
+          {computable && (
+            <div className="space-y-1">
+              <Label htmlFor={id("computeFormula")}>Calcular (o campo deixa de se escrever)</Label>
               <FormulaInput
-                id={id("transformFormula")}
-                value={value.transformFormula ?? ""}
-                onChange={(t) => set("transformFormula", t)}
+                id={id("computeFormula")}
+                value={value.computeFormula ?? ""}
+                onChange={(t) => set("computeFormula", t)}
                 fields={fields}
                 self={self}
-                valueKind={kind}
+                valueKind={null}
                 expect={wanted}
-                placeholder={kind === "TEXT" ? "ex.: NOME_EMPRESA(APARAR(VALOR))" : "ex.: ARREDONDAR(VALOR; 2)"}
+                placeholder={kind === "TEXT" ? 'ex.: {nome} & " (" & {nif} & ")"' : "ex.: {valor} - {custo}"}
               />
-            )}
-          </div>
-
-          {!baseRequired && (
-            <div className="space-y-1">
-              <Label htmlFor={id("defaultFormula")}>Valor por omissão (ao criar, se vier vazio)</Label>
-              {value.default !== undefined ? (
-                <p className="text-sm text-muted-foreground">Este campo tem um valor por omissão fixo. Para o calcular por fórmula, tira primeiro o valor fixo.</p>
-              ) : (
-                <FormulaInput
-                  id={id("defaultFormula")}
-                  value={value.defaultFormula ?? ""}
-                  onChange={(t) => set("defaultFormula", t)}
-                  fields={fields}
-                  self={self}
-                  valueKind={null}
-                  expect={wanted}
-                  placeholder={kind === "DATE" || kind === "DATETIME" ? "ex.: SOMAR_DIAS_UTEIS(HOJE(); 2)" : 'ex.: "Cliente " & {nome}'}
-                />
+              {computed && (
+                <p className="text-xs text-muted-foreground">
+                  O valor guarda-se e volta a calcular-se quando muda um campo que a fórmula lê; com HOJE() ou AGORA(), também todas as noites. Gravar a fórmula
+                  recalcula todos os registos. Só as transformações do modo fácil se juntam (ex.: arredondar). Se a fórmula der erro, o campo fica vazio e mostra o
+                  erro.
+                </p>
               )}
             </div>
           )}
 
-          <div className="space-y-1">
-            <Label htmlFor={id("validateFormula")}>Validar (VERDADEIRO aceita; FALSO recusa com a mensagem)</Label>
-            <FormulaInput
-              id={id("validateFormula")}
-              value={value.validateFormula ?? ""}
-              onChange={(t) => set("validateFormula", t)}
-              fields={fields}
-              self={self}
-              valueKind={kind}
-              expect="boolean"
-              placeholder='ex.: OU(VAZIO(VALOR); {pais} <> "Portugal"; CODIGO_POSTAL_VALIDO(VALOR))'
-            />
-            {(value.validateFormula || value.validateMessage) && (
-              <div className="space-y-1 pt-1">
-                <Label htmlFor={id("validateMessage")}>Mensagem quando a validação falha</Label>
-                <Input id={id("validateMessage")} maxLength={200} value={value.validateMessage ?? ""} placeholder="ex.: em Portugal, o código postal é 0000-000" onChange={(e) => set("validateMessage", e.target.value)} />
-                {value.validateFormula && !value.validateMessage?.trim() && <p className="text-xs text-red-600">A validação por fórmula precisa da mensagem.</p>}
+          {!computed && (
+            <>
+              <div className="space-y-1">
+                <Label htmlFor={id("transformFormula")}>Transformar (o que fica gravado)</Label>
+                {easy.length > 0 && !value.transformFormula ? (
+                  <div className="space-y-2 rounded-md bg-muted/50 p-2 text-sm">
+                    <p className="text-muted-foreground">As transformações do modo fácil estão ligadas. A fórmula de transformar substitui-as: usa uma ou outra.</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" size="sm" onClick={() => setShowEquivalent((s) => !s)}>
+                        {showEquivalent ? "Esconder a fórmula" : "Ver como fórmula"}
+                      </Button>
+                      <Button type="button" variant="outline" size="sm" onClick={toFormula} disabled={!equivalent}>
+                        Passar a fórmula
+                      </Button>
+                    </div>
+                    {showEquivalent && equivalent && <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-background px-2 py-1 font-mono text-xs">{equivalent}</pre>}
+                  </div>
+                ) : (
+                  <FormulaInput
+                    id={id("transformFormula")}
+                    value={value.transformFormula ?? ""}
+                    onChange={(t) => set("transformFormula", t)}
+                    fields={fields}
+                    self={self}
+                    valueKind={kind}
+                    expect={wanted}
+                    placeholder={kind === "TEXT" ? "ex.: NOME_EMPRESA(APARAR(VALOR))" : "ex.: ARREDONDAR(VALOR; 2)"}
+                  />
+                )}
               </div>
-            )}
-          </div>
+
+              {!baseRequired && (
+                <div className="space-y-1">
+                  <Label htmlFor={id("defaultFormula")}>Valor por omissão (ao criar, se vier vazio)</Label>
+                  {value.default !== undefined ? (
+                    <p className="text-sm text-muted-foreground">Este campo tem um valor por omissão fixo. Para o calcular por fórmula, tira primeiro o valor fixo.</p>
+                  ) : (
+                    <FormulaInput
+                      id={id("defaultFormula")}
+                      value={value.defaultFormula ?? ""}
+                      onChange={(t) => set("defaultFormula", t)}
+                      fields={fields}
+                      self={self}
+                      valueKind={null}
+                      expect={wanted}
+                      placeholder={kind === "DATE" || kind === "DATETIME" ? "ex.: SOMAR_DIAS_UTEIS(HOJE(); 2)" : 'ex.: "Cliente " & {nome}'}
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <Label htmlFor={id("validateFormula")}>Validar (VERDADEIRO aceita; FALSO recusa com a mensagem)</Label>
+                <FormulaInput
+                  id={id("validateFormula")}
+                  value={value.validateFormula ?? ""}
+                  onChange={(t) => set("validateFormula", t)}
+                  fields={fields}
+                  self={self}
+                  valueKind={kind}
+                  expect="boolean"
+                  placeholder='ex.: OU(VAZIO(VALOR); {pais} <> "Portugal"; CODIGO_POSTAL_VALIDO(VALOR))'
+                />
+                {(value.validateFormula || value.validateMessage) && (
+                  <div className="space-y-1 pt-1">
+                    <Label htmlFor={id("validateMessage")}>Mensagem quando a validação falha</Label>
+                    <Input id={id("validateMessage")} maxLength={200} value={value.validateMessage ?? ""} placeholder="ex.: em Portugal, o código postal é 0000-000" onChange={(e) => set("validateMessage", e.target.value)} />
+                    {value.validateFormula && !value.validateMessage?.trim() && <p className="text-xs text-red-600">A validação por fórmula precisa da mensagem.</p>}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

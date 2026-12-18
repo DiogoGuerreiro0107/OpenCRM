@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { WriteArea } from "../auth/permissions";
 import { ModuleId } from "../modules/module-manifest";
 import { PrismaService } from "../prisma/prisma.service";
@@ -26,6 +27,8 @@ export interface CustomFieldEntity {
     isValid: (prisma: PrismaService, scopeId: string) => Promise<boolean>;
     /** Âmbito de um registo (o tipo da tarefa); `null` se o registo não existir. */
     of: (prisma: PrismaService, entityId: string) => Promise<string | null>;
+    /** Onde está o âmbito (Fase F2b: os campos calculados leem-no dentro da transação da gravação). */
+    column: { model: Prisma.ModelName; column: string };
   };
 }
 
@@ -64,6 +67,7 @@ export const CUSTOM_FIELD_ENTITIES = {
       label: "tipo de tarefa",
       isValid: async (prisma, scopeId) => (await prisma.workItemType.count({ where: { id: scopeId } })) > 0,
       of: async (prisma, entityId) => (await prisma.workItem.findUnique({ where: { id: entityId }, select: { typeId: true } }))?.typeId ?? null,
+      column: { model: "WorkItem", column: "typeId" },
     },
   },
   /** Produtos do catálogo (Fase 5a). */

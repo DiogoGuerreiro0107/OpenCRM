@@ -70,9 +70,13 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
     setShowRules(Object.keys(field?.rules ?? {}).length > 0);
   }, [open, field]);
   const rulesDirty = JSON.stringify(rules) !== JSON.stringify(field?.rules ?? {});
+  // Campo calculado (Fase F2b): não se escreve, por isso não é obrigatório.
+  const computed = Boolean(rules.computeFormula);
 
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ["custom-fields", entityType] });
+    // Gravar a fórmula de um calculado começa um recálculo: a linha do progresso aparece no painel.
+    queryClient.invalidateQueries({ queryKey: ["field-rule-runs", entityType] });
   }
 
   const needsOptions = form.fieldType === "SELECT" || form.fieldType === "MULTISELECT";
@@ -86,7 +90,7 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
         options: needsOptions
           ? form.optionsText.split(",").map((o) => o.trim()).filter(Boolean)
           : undefined,
-        isRequired: form.isRequired,
+        isRequired: computed ? false : form.isRequired,
         isVisible: form.isVisible,
         isSearchable: form.isSearchable,
         isFilterable: form.isFilterable,
@@ -174,8 +178,8 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
         </div>
         <div className="grid grid-cols-2 gap-2 text-sm">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={form.isRequired} onChange={handleChange("isRequired")} />
-            Obrigatório
+            <input type="checkbox" checked={form.isRequired && !computed} disabled={computed} onChange={handleChange("isRequired")} />
+            Obrigatório{computed ? " (não num calculado)" : ""}
           </label>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={form.isVisible} onChange={handleChange("isVisible")} />
@@ -242,7 +246,12 @@ export function CustomFieldDialog({ open, onClose, entityType, scopeId = "", sco
       </form>
       {field && showRules && (
         <div className="mt-4">
-          <ApplyRulesPanel entityType={entityType} field={customFieldKey(field.id)} blocked={rulesDirty ? "Grava primeiro as regras para as aplicar aos valores que já existem." : undefined} />
+          <ApplyRulesPanel
+            entityType={entityType}
+            field={customFieldKey(field.id)}
+            computed={Boolean(field.rules?.computeFormula)}
+            blocked={rulesDirty ? "Grava primeiro as regras para as aplicar aos valores que já existem." : undefined}
+          />
         </div>
       )}
     </Dialog>

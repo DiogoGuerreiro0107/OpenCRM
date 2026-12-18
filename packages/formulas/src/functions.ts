@@ -37,6 +37,8 @@ export interface FunctionDef {
   example: string;
   /** Argumentos avaliados só quando a função os pede (SE, E, OU, SE_VAZIO, SE_ERRO, ESCOLHER). */
   lazy?: boolean;
+  /** O resultado depende do momento em que corre (HOJE, AGORA): um campo calculado com ela muda sem se gravar nada. */
+  volatile?: boolean;
   /** Verificação extra do número de argumentos (ex.: DATA aceita 1 ou 3). */
   arity?: (count: number) => string | null;
   impl(args: Value[], ctx: CallContext): Value;
@@ -465,8 +467,8 @@ const dateFn = (name: string, params: Param[], returns: FormulaType, description
       return date === null ? null : f(date, rest, ctx);
     },
   });
-fn({ name: "HOJE", category: "Datas", params: [], returns: "date", description: "O dia de hoje (em Lisboa).", example: "SOMAR_DIAS(HOJE(); 30)", impl: (_args, ctx) => dates.startOfDay(ctx.now) });
-fn({ name: "AGORA", category: "Datas", params: [], returns: "date", description: "O dia e a hora de agora (em Lisboa).", example: "AGORA()", impl: (_args, ctx) => ctx.now });
+fn({ name: "HOJE", category: "Datas", params: [], returns: "date", volatile: true, description: "O dia de hoje (em Lisboa).", example: "SOMAR_DIAS(HOJE(); 30)", impl: (_args, ctx) => dates.startOfDay(ctx.now) });
+fn({ name: "AGORA", category: "Datas", params: [], returns: "date", volatile: true, description: "O dia e a hora de agora (em Lisboa).", example: "AGORA()", impl: (_args, ctx) => ctx.now });
 dateFn("ANO", [d("data")], "number", "O ano da data.", "ANO(HOJE())", (x) => x.getUTCFullYear());
 dateFn("MES", [d("data")], "number", "O mês da data (1 a 12).", "MES(HOJE())", (x) => x.getUTCMonth() + 1);
 dateFn("DIA", [d("data")], "number", "O dia do mês da data.", "DIA(HOJE())", (x) => x.getUTCDate());

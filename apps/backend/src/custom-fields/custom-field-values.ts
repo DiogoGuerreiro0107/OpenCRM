@@ -181,6 +181,15 @@ function baseColumns(field: FieldForValidation, value: unknown): ValueColumns {
   }
 }
 
+/**
+ * As colunas de um valor calculado (Fase F2b): o resultado da fórmula tem de servir para o tipo do campo (ex.: uma das
+ * opções). Lança 400 com a razão (que fica guardada como erro do campo). Um calculado nunca é obrigatório.
+ */
+export function computedColumns(field: FieldForValidation, value: unknown): ValueColumns {
+  const input = value instanceof Date && field.fieldType === "DATE" ? value.toISOString().slice(0, 10) : value;
+  return baseColumns({ ...field, isRequired: false }, input);
+}
+
 /** Lê o valor guardado na coluna certa para o tipo do campo. */
 export function fromValueColumns(
   fieldType: CustomFieldType,

@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { ModulesService } from "../../modules/modules.service";
 import { AuditService } from "../../audit/audit.service";
-import { FormulaValues, fromValueColumns, toValueColumns, ValueColumns } from "../../custom-fields/custom-field-values";
+import { customFieldRules, FormulaValues, fromValueColumns, toValueColumns, ValueColumns } from "../../custom-fields/custom-field-values";
+import { ComputedFieldsService, execOf } from "../../field-rules/computed-fields.service";
 import { FIELD_DICTIONARY } from "../../field-rules/field-dictionary";
 import { sameValue } from "../../field-rules/field-rules";
 import { Value, toEngineValue } from "@opencrm/formulas";
@@ -213,6 +214,7 @@ export class CatalogService {
     private readonly products: ProductsService,
     private readonly modules: ModulesService,
     private readonly audit: AuditService,
+    private readonly computed: ComputedFieldsService,
   ) {}
 
   private productFields() {
@@ -443,7 +445,8 @@ export class CatalogService {
     const custom = new Map(ctx.fields.map((f) => [fold(ctx.headers.get(f.id)!), f]));
     const header = mapHeader<ProductCol>(sheet, errors, (key, text) => {
       if (fixed.has(key)) return { kind: "field", key: fixed.get(key)! };
-      if (custom.has(key)) return { kind: "custom", field: custom.get(key)! };
+      // Um campo calculado (Fase F2b) não se escreve: a coluna (que a exportação traz) ignora-se.
+      if (custom.has(key)) return customFieldRules(custom.get(key)!).computeFormula ? { kind: "ignore" } : { kind: "custom", field: custom.get(key)! };
       if (isReadOnlyHeader(text)) return { kind: "ignore" };
       return "unknown";
     });
@@ -873,6 +876,8 @@ export class CatalogService {
             const data = { ...(p.data as Prisma.ProductUncheckedUpdateInput), ...withCategory(p) };
             if (Object.keys(data).length > 0) await tx.product.update({ where: { id: p.id }, data });
           }
+          const nameOf = new Map((await tx.customField.findMany({ where: { entityType: "PRODUCT" }, select: { id: true, fieldName: true } })).map((f) => [f.id, f.fieldName]));
+          const customChanged = new Map<string, Set<string>>();
           for (const p of planned.values()) {
             for (const { fieldId, columns } of p.customValues) {
               await tx.customFieldValue.upsert({
@@ -880,6 +885,23 @@ export class CatalogService {
                 update: columns,
                 create: { customFieldId: fieldId, entityType: "PRODUCT", entityId: p.id, ...columns },
               });
+              const set = customChanged.get(p.id) ?? new Set<string>();
+              set.add(nameOf.get(fieldId) ?? "");
+              customChanged.set(p.id, set);
+            }
+          }
+          // Os calculados que leem os personalizados importados (Fase F2b); os de base já foram com a escrita do produto.
+          if (this.computed.has("PRODUCT")) {
+            // Aos lotes: os produtos com os mesmos campos mudados recalculam-se juntos.
+            const groups = new Map<string, { names: Set<string>; ids: string[] }>();
+            for (const [id, names] of customChanged) {
+              const key = [...names].sort().join("|");
+              const g = groups.get(key) ?? { names, ids: [] };
+              g.ids.push(id);
+              groups.set(key, g);
+            }
+            for (const { names, ids } of groups.values()) {
+              for (let i = 0; i < ids.length; i += 500) await this.computed.recompute("PRODUCT", ids.slice(i, i + 500), names, execOf(tx));
             }
           }
           if (links) {

@@ -6,7 +6,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { ADMIN_ONLY } from "../auth/permissions";
 import { CUSTOM_FIELD_ENTITIES, CustomFieldEntity, CustomFieldEntityType } from "../custom-fields/entity-registry";
-import { customFieldRules, customFieldShape, fromValueColumns } from "../custom-fields/custom-field-values";
+import { computedColumns, customFieldRules, customFieldShape, fromValueColumns } from "../custom-fields/custom-field-values";
 import { BaseField, ENTITY_OF_MODEL, FIELD_DICTIONARY, baseField, baseRefs, sameModelFields } from "./field-dictionary";
 import {
   FieldFormulaError,
@@ -14,6 +14,7 @@ import {
   FieldShape,
   RulesError,
   RulesFormulaContext,
+  computeWithRules,
   defaultWithRules,
   formulaFields,
   hasTransforms,
@@ -24,6 +25,7 @@ import {
   validateWithFormula,
 } from "./field-rules";
 import { TryFieldRulesDto } from "./dto/field-rules.dto";
+import { ComputedFieldsService, Exec, execOf } from "./computed-fields.service";
 
 const WRITE_ACTIONS = new Set<Prisma.PrismaAction>(["create", "createMany", "update", "updateMany", "upsert"]);
 const BATCH = 500;
@@ -37,6 +39,7 @@ type Ruled = { f: BaseField; rules: FieldRules };
 type Failure = { message: string; cols: string[] };
 type Row = { id: string; value: unknown; record: Record<string, unknown> | null; entityId?: string };
 type Columns = Record<string, unknown>;
+type Next = (params: Prisma.MiddlewareParams) => Promise<unknown>;
 
 /** O campo a que se aplicam as regras: de base (dicionário) ou personalizado. */
 type Target =
@@ -64,6 +67,20 @@ function written(data: Columns, col: string): unknown {
   const raw = data[col];
   const value = isPlainObject(raw) && Object.keys(raw).length === 1 && "set" in raw ? raw.set : raw;
   return isPlainObject(value) ? undefined : value;
+}
+
+/** As colunas que uma escrita mexe: as escalares e as chaves estrangeiras das relações (`type: { connect }` → typeId). */
+function writtenColumns(model: Prisma.ModelName, data: unknown): Set<string> {
+  const out = new Set<string>();
+  if (!isPlainObject(data)) return out;
+  const fields = Prisma.dmmf.datamodel.models.find((m) => m.name === model)?.fields ?? [];
+  for (const key of Object.keys(data)) {
+    const f = fields.find((x) => x.name === key);
+    if (!f) continue;
+    if (f.kind === "object") (f.relationFromFields ?? []).forEach((c) => out.add(c));
+    else out.add(key);
+  }
+  return out;
 }
 
 /** Valor para mostrar (pré-visualização e «experimentar»). */
@@ -120,6 +137,7 @@ export class FieldRulesService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly modules: ModulesService,
+    private readonly computed: ComputedFieldsService,
   ) {}
 
   async onModuleInit() {
@@ -173,8 +191,78 @@ export class FieldRulesService implements OnModuleInit {
       const rules = f.model === model ? this.rules.get(`${entityType}|${f.key}`) : undefined;
       if (rules) ruled.push({ f, rules });
     }
-    if (ruled.length === 0) return next(params);
+    const computed = this.computed.has(entityType);
+    if (ruled.length === 0 && !computed) return next(params);
+    if (!computed) return this.withRules(entityType, model, ruled, params, next);
+    return this.withComputed(entityType, model, ruled, params, next);
+  }
 
+  /**
+   * Campos calculados (Fase F2b): a escrita (com as regras) e, a seguir, o recálculo dos calculados afetados, com o
+   * mesmo `next` — as leituras e as escritas extra correm dentro da transação da gravação, se houver.
+   */
+  private async withComputed(entityType: CustomFieldEntityType, model: Prisma.ModelName, ruled: Ruled[], params: Prisma.MiddlewareParams, next: Next) {
+    const exec: Exec = (m, action, args) => next({ ...params, model: m, action: action as Prisma.PrismaAction, args });
+    const idCol = idColumn(model);
+    const args = params.args ?? {};
+    const write = (p: Prisma.MiddlewareParams, final: Next = next) => (ruled.length > 0 ? this.withRules(entityType, model, ruled, p, final) : final(p));
+    // O id tem de vir no resultado (para saber que registo recalcular).
+    const withId = () => {
+      if (isPlainObject(args.select) && !args.select[idCol]) args.select = { ...args.select, [idCol]: true };
+      params.args = args;
+    };
+    const watched = this.computed.watched(entityType, model);
+    const scopeCol = this.computed.scopeColumn(entityType, model);
+    const changedOf = (data: unknown): Set<string> | "all" | null => {
+      const cols = writtenColumns(model, data);
+      if (scopeCol && cols.has(scopeCol)) return "all";
+      const hit = [...cols].filter((c) => watched.has(c));
+      return hit.length > 0 ? this.computed.refsOfColumns(entityType, model, hit) : null;
+    };
+
+    switch (params.action) {
+      case "create": {
+        withId();
+        const result = (await write(params)) as Columns | null;
+        await this.computed.recompute(entityType, [result?.[idCol] as string], "all", exec);
+        return result;
+      }
+      case "createMany": {
+        // Para se saber que registos nasceram: `createManyAndReturn`, só com os ids; quem chamou recebe a contagem.
+        const rows = (await write(params, (p) => next({ ...p, action: "createManyAndReturn" as Prisma.PrismaAction, args: { ...p.args, select: { [idCol]: true } } }))) as Columns[];
+        await this.computed.recompute(entityType, rows.map((r) => r[idCol] as string), "all", exec);
+        return { count: rows.length };
+      }
+      case "update": {
+        const changed = changedOf(args.data);
+        if (!changed) return write(params);
+        withId();
+        const result = (await write(params)) as Columns | null;
+        const id = (result?.[idCol] as string | undefined) ?? ((await exec(model, "findUnique", { where: args.where, select: { [idCol]: true } })) as Columns | null)?.[idCol];
+        await this.computed.recompute(entityType, [id as string], changed, exec);
+        return result;
+      }
+      case "updateMany": {
+        const changed = changedOf(args.data);
+        if (!changed) return write(params);
+        const rows = (await exec(model, "findMany", { where: args.where, select: { [idCol]: true } })) as Columns[];
+        const result = await write(params);
+        await this.computed.recompute(entityType, rows.map((r) => r[idCol] as string), changed, exec);
+        return result;
+      }
+      case "upsert": {
+        withId();
+        const result = (await write(params)) as Columns | null;
+        await this.computed.recompute(entityType, [result?.[idCol] as string], "all", exec);
+        return result;
+      }
+      default:
+        return write(params);
+    }
+  }
+
+  /** As regras dos campos de base (Fases F1 e F2a) numa escrita; `next` faz a escrita. */
+  private async withRules(entityType: CustomFieldEntityType, model: Prisma.ModelName, ruled: Ruled[], params: Prisma.MiddlewareParams, next: Next) {
     const args = params.args ?? {};
     const delegate = delegateOf(this.prisma, model);
     switch (params.action) {
@@ -458,7 +546,16 @@ export class FieldRulesService implements OnModuleInit {
   /** O contexto das fórmulas de um personalizado, para validar as regras ao gravar o campo. */
   async customContext(entityType: CustomFieldEntityType, field: { id?: string; scopeId?: string }): Promise<RulesFormulaContext> {
     const { fields, self } = await this.formulaFields(entityType, field);
-    return { fields: new Map(fields.map((f) => [f.ref, f.kind])), self };
+    // Os outros calculados que ele pode ler, com o que eles leem (Fase F2b: recusar os ciclos).
+    const scopeId = field.scopeId ?? "";
+    const custom = await this.customFieldsFor(entityType, scopeId ? ["", scopeId] : [""]);
+    const computed = new Map<string, ReadonlySet<string>>();
+    for (const c of custom) {
+      if (c.id === field.id) continue;
+      const rules = customFieldRules(c);
+      if (rules.computeFormula) computed.set(c.fieldName, formulaFields(rules, "compute"));
+    }
+    return { fields: new Map(fields.map((f) => [f.ref, f.kind])), self, computable: { computed } };
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -590,6 +687,12 @@ export class FieldRulesService implements OnModuleInit {
     const required = target.kind === "custom" ? target.field.isRequired : rules.required;
     const now = new Date();
     try {
+      // Campo calculado (Fase F2b): o valor é o da fórmula, com os campos do registo (o valor escrito não conta).
+      if (rules.computeFormula && target.kind === "custom") {
+        const computed = computeWithRules(target.shape, rules, record, now);
+        computedColumns(target.field, computed);
+        return { value: display(computed), error: null, defaulted: false };
+      }
       let value: unknown = dto.value ?? null;
       let defaulted = false;
       if (isEmpty(value as Value) && (rules.default !== undefined || rules.defaultFormula)) {
@@ -603,6 +706,7 @@ export class FieldRulesService implements OnModuleInit {
       return { value: display(value), error, defaulted };
     } catch (err) {
       if (err instanceof FieldFormulaError) return { value: null, error: err.message, defaulted: false };
+      if (err instanceof BadRequestException && rules.computeFormula) return { value: null, error: err.message, defaulted: false };
       throw err;
     }
   }
@@ -669,6 +773,16 @@ export class FieldRulesService implements OnModuleInit {
   /** Quantos registos mudam com as regras gravadas, exemplos, e quantos não as cumprem (ficam como estão). */
   async preview(entityType: string, key: string) {
     const target = await this.target(entityType, key);
+    // Campo calculado (Fase F2b): não há o que transformar; o que conta são os registos com erro.
+    if (target.kind === "custom" && target.rules.computeFormula) {
+      const where = { customFieldId: target.field.id, NOT: { computeError: null } };
+      const [total, invalid, failing] = await Promise.all([
+        this.prisma.customFieldValue.count({ where: { customFieldId: target.field.id } }),
+        this.prisma.customFieldValue.count({ where }),
+        this.prisma.customFieldValue.findMany({ where, select: { entityId: true, computeError: true }, orderBy: { updatedAt: "desc" }, take: MAX_EXAMPLES }),
+      ]);
+      return { total, changed: 0, invalid, transforms: false, examples: [], errors: failing.map((f) => ({ id: f.entityId, error: f.computeError })) };
+    }
     const now = new Date();
     let total = 0;
     let changed = 0;
@@ -691,9 +805,70 @@ export class FieldRulesService implements OnModuleInit {
     return { total, changed, invalid, transforms: hasTransforms(target.rules), examples };
   }
 
+  /** Um campo personalizado mudou (criado, alterado ou apagado): relê os calculados (Fase F2b). */
+  customFieldsChanged() {
+    return this.computed.reload();
+  }
+
+  /** Começa a recalcular um campo calculado (e os que dependem dele) em todos os registos, em segundo plano. */
+  async recompute(entityType: string, key: string, userId: string) {
+    const target = await this.target(entityType, key);
+    if (target.kind !== "custom" || !target.rules.computeFormula) throw new BadRequestException("Este campo não é calculado");
+    return this.startRecompute(target.field, userId);
+  }
+
+  /**
+   * O recálculo de um calculado (pedido, ou ao gravar a fórmula). Um de cada vez por campo (409). Ao gravar a fórmula
+   * (`quiet`), se já houver um a correr não falha: esse continua, já com a fórmula nova nos lotes seguintes.
+   */
+  async startRecompute(field: CustomField, userId: string, quiet = false) {
+    await this.computed.reload();
+    let run;
+    try {
+      run = await this.prisma.fieldRuleRun.create({
+        data: { entityType: field.entityType, field: `${CUSTOM_PREFIX}${field.id}`, customFieldId: field.id, kind: "RECOMPUTE", startedById: userId },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        if (quiet) return null;
+        throw new ConflictException("Este campo já se está a recalcular");
+      }
+      throw err;
+    }
+    setImmediate(() => void this.executeRecompute(run.id, field));
+    return run;
+  }
+
+  private async executeRecompute(runId: string, field: CustomField) {
+    const entityType = field.entityType as CustomFieldEntityType;
+    let last = { records: 0, changed: 0, errors: 0 };
+    try {
+      const total = await this.computed.count(entityType);
+      await this.prisma.fieldRuleRun.update({ where: { id: runId }, data: { total } });
+      last = await this.computed.recomputeAll(entityType, new Set([field.id]), (r) => {
+        last = r;
+        return this.prisma.fieldRuleRun.update({ where: { id: runId }, data: { processed: r.records, changed: r.changed, skipped: r.errors } });
+      });
+      await this.prisma.fieldRuleRun.update({
+        where: { id: runId },
+        data: { status: "DONE", processed: last.records, changed: last.changed, skipped: last.errors, total: Math.max(total, last.records), finishedAt: new Date() },
+      });
+    } catch (err) {
+      this.logger.error(`Falha ao recalcular ${entityType}.${field.fieldName}: ${(err as Error).message}`);
+      await this.prisma.fieldRuleRun
+        .update({
+          where: { id: runId },
+          data: { status: "FAILED", processed: last.records, changed: last.changed, skipped: last.errors, error: ((err as Error).message || "Erro").slice(0, MAX_ERROR), finishedAt: new Date() },
+        })
+        .catch(() => undefined);
+    }
+  }
+
   /** Começa a aplicar as transformações gravadas aos registos existentes, em segundo plano. */
   async apply(entityType: string, key: string, userId: string) {
     const target = await this.target(entityType, key);
+    // Num calculado, as transformações aplicam-se ao resultado: aplicar é recalcular.
+    if (target.kind === "custom" && target.rules.computeFormula) return this.startRecompute(target.field, userId);
     if (!hasTransforms(target.rules)) throw new BadRequestException("Estas regras não transformam nada: não há o que aplicar");
     let run;
     try {
@@ -769,12 +944,15 @@ export class FieldRulesService implements OnModuleInit {
         // O pedido do Prisma só corre ao ser esperado: tem de ser aqui dentro, senão sai do contexto do bypass.
         await delegateOf(this.prisma, target.shape.model).updateMany({ where: { [idCol]: row.id, [col]: row.value }, data: { [col]: after } }),
       );
+      // Os calculados que leem o campo (Fase F2b): a escrita saltou o middleware.
+      if (r.count === 1) await this.computed.recompute(target.entityType, [row.id], new Set([target.shape.ref]), execOf(this.prisma));
       return r.count === 1;
     }
     const col = customColumn(target.field);
     const value = col === "valueJson" ? (after as Prisma.InputJsonValue) : after;
     const was = col === "valueJson" ? { equals: row.value as Prisma.InputJsonValue } : row.value;
     const r = await this.prisma.customFieldValue.updateMany({ where: { id: row.id, [col]: was }, data: { [col]: value } });
+    if (r.count === 1 && row.entityId) await this.computed.recompute(target.entityType, [row.entityId], new Set([target.field.fieldName]), execOf(this.prisma));
     return r.count === 1;
   }
 

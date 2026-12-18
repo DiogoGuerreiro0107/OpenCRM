@@ -785,6 +785,8 @@ model CustomFieldValue {
   valueDate     DateTime?
   valueBoolean  Boolean?
   valueJson     Json?
+  /// Campo calculado (Fase F2b): o erro da fórmula, com o valor vazio. Só um calculado o tem.
+  computeError  String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
@@ -817,6 +819,12 @@ enum FieldRuleRunStatus {
   INTERRUPTED
 }
 
+/// Aplicar as transformações (Fase F1) ou recalcular um campo calculado (Fase F2b).
+enum FieldRuleRunKind {
+  APPLY
+  RECOMPUTE
+}
+
 /// «Aplicar aos registos existentes» (Fase F1): uma execução em segundo plano das transformações de um campo. Só uma
 /// a correr por campo (índice único parcial na migração).
 model FieldRuleRun {
@@ -827,6 +835,7 @@ model FieldRuleRun {
   customFieldId String?
   customField   CustomField?       @relation(fields: [customFieldId], references: [id], onDelete: Cascade)
   status        FieldRuleRunStatus @default(RUNNING)
+  kind          FieldRuleRunKind   @default(APPLY)
   /// Registos com valor no início.
   total         Int                @default(0)
   processed     Int                @default(0)

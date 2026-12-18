@@ -57,6 +57,9 @@ const TRANSFORMS = new Set<keyof FieldRules>(["trim", "collapseSpaces", "stripAc
 export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequired = true, scale, storage, options = [], idPrefix = "rules", formulas }: FieldRulesEditorProps) {
   // Com a fórmula de transformar, as transformações do modo fácil ficam desligadas (uma ou outra).
   const viaFormula = Boolean(value.transformFormula);
+  // Campo calculado (Fase F2b): não se escreve; ficam só as transformações (aplicadas ao resultado).
+  const computed = Boolean(value.computeFormula);
+  const off = (key: keyof FieldRules) => (viaFormula && TRANSFORMS.has(key)) || (computed && !TRANSFORMS.has(key));
   function set<K extends keyof FieldRules>(key: K, v: FieldRules[K] | undefined | "" | false) {
     const next: FieldRules = { ...value };
     if (v === undefined || v === "" || v === false || (Array.isArray(v) && v.length === 0)) delete next[key];
@@ -66,7 +69,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
   const id = (name: string) => `${idPrefix}-${name}`;
   const check = (key: keyof FieldRules, label: string) => (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={Boolean(value[key])} disabled={viaFormula && TRANSFORMS.has(key)} onChange={(e) => set(key, e.target.checked)} />
+      <input type="checkbox" checked={Boolean(value[key])} disabled={off(key)} onChange={(e) => set(key, e.target.checked)} />
       {label}
     </label>
   );
@@ -77,7 +80,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
         id={id(key)}
         inputMode="decimal"
         placeholder={placeholder}
-        disabled={viaFormula && TRANSFORMS.has(key)}
+        disabled={off(key)}
         value={numberText(value[key] as number | undefined)}
         onChange={(e) => set(key, toNumber(e.target.value))}
       />
@@ -94,6 +97,11 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
   return (
     <div className="space-y-4">
       {viaFormula && <p className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">As transformações estão na fórmula de transformar (em «Fórmulas», mais abaixo).</p>}
+      {computed && (
+        <p className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+          Campo calculado (em «Fórmulas», mais abaixo): as transformações aplicam-se ao resultado; as validações, o obrigatório e o valor por omissão não se usam.
+        </p>
+      )}
       {(isText || isLong || kind === "EMAIL" || kind === "URL") && (
         <div className="grid grid-cols-2 gap-2">
           {check("trim", "Aparar os espaços")}
@@ -217,6 +225,7 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
           <Label htmlFor={id("blockedDomains")}>Domínios recusados (separados por vírgula)</Label>
           <Input
             id={id("blockedDomains")}
+            disabled={computed}
             placeholder="ex.: gmail.com, hotmail.com"
             value={(value.blockedDomains ?? []).join(", ")}
             onChange={(e) =>
@@ -245,52 +254,54 @@ export function FieldRulesEditor({ kind, value, onChange, baseRequired, showRequ
 
       {kind === "MULTISELECT" && <div className="grid grid-cols-2 gap-3">{numberInput("maxChoices", "Máximo de escolhas")}</div>}
 
-      <div className="grid grid-cols-2 gap-3 border-t border-border pt-3">
-        {showRequired && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={Boolean(baseRequired || value.required)} disabled={baseRequired} onChange={(e) => set("required", e.target.checked)} />
-            Obrigatório{baseRequired ? " (sempre)" : ""}
-          </label>
-        )}
-        {canDefault && value.defaultFormula && <p className="col-span-2 text-sm text-muted-foreground">O valor por omissão é calculado pela fórmula (em «Fórmulas», mais abaixo).</p>}
-        {canDefault && !value.defaultFormula && (
-          <div className="col-span-2 space-y-1">
-            <Label htmlFor={id("default")}>Valor por omissão (ao criar)</Label>
-            {kind === "BOOLEAN" ? (
-              <Select id={id("default")} value={value.default === undefined ? "" : String(value.default)} onChange={(e) => set("default", e.target.value === "" ? undefined : e.target.value === "true")}>
-                <option value="">Sem valor</option>
-                <option value="true">Sim</option>
-                <option value="false">Não</option>
-              </Select>
-            ) : kind === "SELECT" ? (
-              <Select id={id("default")} value={(value.default as string) ?? ""} onChange={(e) => set("default", e.target.value || undefined)}>
-                <option value="">Sem valor</option>
-                {options.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
-                ))}
-              </Select>
-            ) : kind === "MULTISELECT" ? (
-              <div className="flex flex-wrap gap-3">
-                {options.map((o) => {
-                  const selected = Array.isArray(value.default) ? value.default : [];
-                  return (
-                    <label key={o} className="flex items-center gap-1 text-sm">
-                      <input type="checkbox" checked={selected.includes(o)} onChange={(e) => set("default", e.target.checked ? [...selected, o] : selected.filter((x) => x !== o))} />
+      {!computed && (
+        <div className="grid grid-cols-2 gap-3 border-t border-border pt-3">
+          {showRequired && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={Boolean(baseRequired || value.required)} disabled={baseRequired} onChange={(e) => set("required", e.target.checked)} />
+              Obrigatório{baseRequired ? " (sempre)" : ""}
+            </label>
+          )}
+          {canDefault && value.defaultFormula && <p className="col-span-2 text-sm text-muted-foreground">O valor por omissão é calculado pela fórmula (em «Fórmulas», mais abaixo).</p>}
+          {canDefault && !value.defaultFormula && (
+            <div className="col-span-2 space-y-1">
+              <Label htmlFor={id("default")}>Valor por omissão (ao criar)</Label>
+              {kind === "BOOLEAN" ? (
+                <Select id={id("default")} value={value.default === undefined ? "" : String(value.default)} onChange={(e) => set("default", e.target.value === "" ? undefined : e.target.value === "true")}>
+                  <option value="">Sem valor</option>
+                  <option value="true">Sim</option>
+                  <option value="false">Não</option>
+                </Select>
+              ) : kind === "SELECT" ? (
+                <Select id={id("default")} value={(value.default as string) ?? ""} onChange={(e) => set("default", e.target.value || undefined)}>
+                  <option value="">Sem valor</option>
+                  {options.map((o) => (
+                    <option key={o} value={o}>
                       {o}
-                    </label>
-                  );
-                })}
-              </div>
-            ) : isNumber ? (
-              <Input id={id("default")} inputMode="decimal" value={numberText(value.default as number | undefined)} onChange={(e) => set("default", toNumber(e.target.value))} />
-            ) : (
-              <Input id={id("default")} value={(value.default as string) ?? ""} onChange={(e) => set("default", e.target.value || undefined)} />
-            )}
-          </div>
-        )}
-      </div>
+                    </option>
+                  ))}
+                </Select>
+              ) : kind === "MULTISELECT" ? (
+                <div className="flex flex-wrap gap-3">
+                  {options.map((o) => {
+                    const selected = Array.isArray(value.default) ? value.default : [];
+                    return (
+                      <label key={o} className="flex items-center gap-1 text-sm">
+                        <input type="checkbox" checked={selected.includes(o)} onChange={(e) => set("default", e.target.checked ? [...selected, o] : selected.filter((x) => x !== o))} />
+                        {o}
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : isNumber ? (
+                <Input id={id("default")} inputMode="decimal" value={numberText(value.default as number | undefined)} onChange={(e) => set("default", toNumber(e.target.value))} />
+              ) : (
+                <Input id={id("default")} value={(value.default as string) ?? ""} onChange={(e) => set("default", e.target.value || undefined)} />
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {formulas && <FieldFormulasSection kind={kind} value={value} onChange={onChange} baseRequired={baseRequired} target={formulas} idPrefix={`${idPrefix}-formula`} />}
     </div>
@@ -323,5 +334,6 @@ export function rulesSummary(rules: FieldRules, baseRequired = false): string[] 
   if (rules.transformFormula) out.push("Fórmula de transformar");
   if (rules.defaultFormula) out.push("Valor por omissão por fórmula");
   if (rules.validateFormula) out.push("Validação por fórmula");
+  if (rules.computeFormula) out.unshift("Calculado");
   return out;
 }

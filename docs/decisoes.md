@@ -1130,3 +1130,44 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Validação:** um e2e novo (`companies-contacts.e2e-spec.ts`): criar com email em branco ou só com espaços; apagar ao
   alterar; recusar um inválido. Verificado no browser: uma empresa e um contacto só com o nome gravam; com um email
   inválido, as duas fichas mostram a mensagem do servidor.
+
+## Fase F2b: campos calculados (2026-12-17)
+
+- **Só os campos personalizados** podem ser calculados (`computeFormula` nas regras), de qualquer tipo. Os de base
+  não: cada módulo escreve os seus com regras próprias e as fichas não os sabem pôr só de leitura. Os campos de base
+  que leem personalizados também ficaram de fora (passam para o F4, com os campos de registos ligados).
+- **A regra:** a fórmula lê os campos de base e os outros personalizados (incluindo outros calculados), não tem `VALOR`
+  e tem de dar o tipo do campo. Junta-se só às transformações do modo fácil (aplicadas ao resultado); não se junta à
+  fórmula de transformar, aos valores por omissão, às validações nem ao «obrigatório». Ciclos recusam-se com o caminho
+  («a → b → a»). Um campo lido por um calculado não se apaga (como no F2a).
+- **Guardado, não calculado ao ler:** o valor fica em `CustomFieldValue`, por isso entra na pesquisa e nos filtros.
+  Recalcula-se **na mesma transação** da gravação que o provoca (se ela for revertida, o valor também volta):
+  - campos de base: no middleware do Prisma, a seguir à escrita, os calculados que leem uma coluna escrita (ao criar,
+    todos); as leituras e escritas extra passam pelo `next` do middleware, para ficarem na transação. O `updateMany`
+    lê antes os ids; o `createMany` passa a `createManyAndReturn` (devolve na mesma `{count}`);
+  - campos personalizados: `POST /custom-fields/values` passa a uma transação interativa; a importação do catálogo
+    recalcula os produtos importados dentro da transação dela;
+  - mudar o tipo de uma tarefa recalcula os calculados dela (passam a aplicar-se outros);
+  - pela ordem das dependências; só se escreve quando o valor (ou o erro) muda. Sem calculados, nada a mais.
+- **Um erro nunca impede de gravar** (o calculado é derivado): o valor fica vazio e o erro fica em
+  `CustomFieldValue.computeError`, que a ficha mostra no lugar do valor e a página do campo conta («Ver os erros»).
+- **`HOJE()`/`AGORA()`:** o motor marca as funções que dependem do momento (`volatile`); os calculados que as usam
+  (e os que dependem deles) recalculam-se todas as noites, na tarefa do núcleo `fields.recompute-today` (0:05).
+- **Escrever um calculado:** igual ao guardado ignora-se (fichas antigas mandam tudo); diferente recusa-se (400). Na
+  importação do catálogo a coluna ignora-se, para exportar e voltar a importar continuar a não mudar nada.
+- **Registos que já existem:** gravar ou mudar a fórmula recalcula logo todos em segundo plano (um calculado com a
+  fórmula antiga estaria errado); há também «Recalcular todos» (auditado: `field_rule.recomputed`). Usa o registo das
+  aplicações (`FieldRuleRun.kind = RECOMPUTE`), contado por registo (os que mudaram e os que ficaram com erro). Não
+  dispara automações.
+- **Interface:** «Calcular» na secção das fórmulas dos campos personalizados (esconde as outras, o valor por omissão,
+  as validações e o «obrigatório»); na ficha, só de leitura, marcado «calculado», sem ir no pedido de gravar; depois de
+  qualquer gravação, a interface volta a pedir os valores personalizados à vista (podem ter mudado).
+- **Migração:** `CustomFieldValue.computeError` e `FieldRuleRun.kind` (com o valor por omissão `APPLY`), só
+  acrescenta. **Incidente:** durante o desenvolvimento, esta migração foi aplicada por engano à base de
+  desenvolvimento local (`prisma migrate deploy` corrido na pasta do backend, cujo `.env` aponta para ela) sem o
+  ensaio numa cópia. Como só acrescenta colunas com valores por omissão, ficou aplicada; a partir de agora as migrações
+  só se correm através do script das cópias de ensaio.
+- **Validação:** 714 e2e e 533 unitários (6 e 9 novos); 13 de 14 mutações apanhadas — a que escapou é equivalente
+  (recalcular quando a escrita não toca no que os calculados leem dá os mesmos valores e não grava nada); verificado
+  no browser; as imagens Docker constroem. Detalhe em [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md)
+  («Execução do F2b»).

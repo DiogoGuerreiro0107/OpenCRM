@@ -11,6 +11,7 @@ import { CUSTOM_FIELD_ENTITIES, CustomFieldEntity, CustomFieldEntityType } from 
 import { customFieldRules, customFieldShape, fromValueColumns, toValueColumns } from "./custom-field-values";
 import { FieldRules, RulesError, RulesFormulaContext, defaultWithRules, formulaFields, parseRules, sameValue } from "../field-rules/field-rules";
 import { FieldRulesService } from "../field-rules/field-rules.service";
+import { ComputedFieldsService, execOf } from "../field-rules/computed-fields.service";
 import { baseRefs } from "../field-rules/field-dictionary";
 
 /**
@@ -44,6 +45,7 @@ export class CustomFieldsService {
     private readonly modules: ModulesService,
     private readonly permissions: PermissionsService,
     private readonly fieldRules: FieldRulesService,
+    private readonly computed: ComputedFieldsService,
   ) {}
 
   /** Os personalizados (de outros campos) cujas fórmulas leem `{fieldName}` (Fase F2a). */
@@ -52,7 +54,7 @@ export class CustomFieldsService {
     return others
       .filter((f) => {
         const rules = customFieldRules(f);
-        return (["transform", "default", "validate"] as const).some((use) => formulaFields(rules, use).has(fieldName));
+        return (["transform", "default", "validate", "compute"] as const).some((use) => formulaFields(rules, use).has(fieldName));
       })
       .map((f) => `«${f.fieldLabel}»`);
   }
@@ -77,7 +79,7 @@ export class CustomFieldsService {
     });
   }
 
-  async create(dto: CreateCustomFieldDto) {
+  async create(dto: CreateCustomFieldDto, userId: string) {
     const entity = this.entity(dto.entityType);
     let fieldName = dto.fieldName ? slugify(dto.fieldName) : slugify(dto.fieldLabel);
     if (!fieldName) throw new BadRequestException("Nome do campo inválido");
@@ -105,9 +107,14 @@ export class CustomFieldsService {
     if (existing) throw new BadRequestException("Já existe um campo com este nome para esta entidade");
 
     const rules = customRules(dto, dto.rules, await this.fieldRules.customContext(dto.entityType, { scopeId }));
-    return this.prisma.customField.create({
+    if (rules.computeFormula && dto.isRequired) throw new BadRequestException("Um campo calculado não é obrigatório (não se escreve)");
+    const created = await this.prisma.customField.create({
       data: { ...dto, scopeId, fieldName, options: dto.options as Prisma.InputJsonValue, rules: rules as Prisma.InputJsonValue },
     });
+    await this.fieldRules.customFieldsChanged();
+    // Um calculado novo calcula-se logo em todos os registos (Fase F2b).
+    if (rules.computeFormula) await this.fieldRules.startRecompute(created, userId, true);
+    return created;
   }
 
   /** Âmbitos cujos campos se aplicam a um registo: todos ("") e, nos tipos com âmbitos, o do registo. */
@@ -118,7 +125,7 @@ export class CustomFieldsService {
     return scope ? ["", scope] : [""];
   }
 
-  async update(id: string, dto: UpdateCustomFieldDto) {
+  async update(id: string, dto: UpdateCustomFieldDto, userId: string) {
     const field = await this.prisma.customField.findUnique({ where: { id } });
     if (!field) throw new NotFoundException("Campo personalizado não encontrado");
 
@@ -151,10 +158,19 @@ export class CustomFieldsService {
       dto.rules ?? field.rules,
       await this.fieldRules.customContext(entityType, { id: field.id, scopeId: field.scopeId }),
     );
-    return this.prisma.customField.update({
+    if (rules.computeFormula && (dto.isRequired ?? field.isRequired)) throw new BadRequestException("Um campo calculado não é obrigatório (não se escreve)");
+    const wasComputed = Boolean(customFieldRules(field).computeFormula);
+    const updated = await this.prisma.customField.update({
       where: { id },
       data: { ...dto, options: dto.options as Prisma.InputJsonValue | undefined, rules: rules as Prisma.InputJsonValue },
     });
+    await this.fieldRules.customFieldsChanged();
+    // Campo calculado (Fase F2b): mudar a fórmula, as transformações ou as opções recalcula todos os registos; deixar
+    // de ser calculado deixa os valores como estão (passam a escrever-se), sem os erros.
+    const changed = dto.rules !== undefined || dto.options !== undefined || dto.fieldType !== undefined;
+    if (rules.computeFormula && (changed || !wasComputed)) await this.fieldRules.startRecompute(updated, userId, true);
+    else if (wasComputed && !rules.computeFormula) await this.prisma.customFieldValue.updateMany({ where: { customFieldId: id, NOT: { computeError: null } }, data: { computeError: null } });
+    return updated;
   }
 
   async remove(id: string) {
@@ -162,6 +178,7 @@ export class CustomFieldsService {
     if (!field) throw new NotFoundException("Campo personalizado não encontrado");
     await this.assertUnused(field.entityType as CustomFieldEntityType, field, "apagar");
     await this.prisma.customField.delete({ where: { id } });
+    await this.fieldRules.customFieldsChanged();
   }
 
   /**
@@ -199,7 +216,8 @@ export class CustomFieldsService {
       where: { entityType, entityId, customField: { entityType, scopeId: { in: scopeIds } } },
       include: { customField: true },
     });
-    return values.map((v) => ({ customFieldId: v.customFieldId, value: fromValueColumns(v.customField.fieldType, v) }));
+    // Um calculado com erro (Fase F2b) vem vazio, com o erro.
+    return values.map((v) => ({ customFieldId: v.customFieldId, value: fromValueColumns(v.customField.fieldType, v), ...(v.computeError ? { computeError: v.computeError } : {}) }));
   }
 
   /**
@@ -241,7 +259,7 @@ export class CustomFieldsService {
     const formula = { record, changed: (ref: string) => changedRefs.has(ref) };
 
     // Valida TUDO antes de gravar o que quer que seja.
-    const writes = dto.values.map(({ customFieldId, value }) => {
+    const writes = dto.values.flatMap(({ customFieldId, value }) => {
       const field = fieldById.get(customFieldId);
       if (!field) throw new NotFoundException(`Campo personalizado ${customFieldId} não encontrado`);
       if (field.entityType !== dto.entityType) {
@@ -251,18 +269,26 @@ export class CustomFieldsService {
         throw new BadRequestException(`O campo «${field.fieldLabel}» não se aplica a este ${entity.scopes?.label ?? "registo"}`);
       }
       const before = storedById.get(customFieldId);
-      return { customFieldId, data: toValueColumns(field, value, before ? fromValueColumns(field.fieldType, before) : null, formula) };
+      // Um calculado (Fase F2b) não se escreve: o valor que já tem passa (uma ficha antiga manda todos) e ignora-se.
+      if (customFieldRules(field).computeFormula) {
+        if (sameValue(before ? fromValueColumns(field.fieldType, before) : null, value)) return [];
+        throw new BadRequestException(`«${field.fieldLabel}» é um campo calculado: não se escreve`);
+      }
+      return [{ customFieldId, fieldName: field.fieldName, data: toValueColumns(field, value, before ? fromValueColumns(field.fieldType, before) : null, formula) }];
     });
 
-    await this.prisma.$transaction(
-      writes.map(({ customFieldId, data }) =>
-        this.prisma.customFieldValue.upsert({
+    // Os calculados que leem um campo que mudou recalculam-se na mesma transação.
+    const changedNames = new Set(writes.filter((w) => changedRefs.has(w.fieldName)).map((w) => w.fieldName));
+    await this.prisma.$transaction(async (tx) => {
+      for (const { customFieldId, data } of writes) {
+        await tx.customFieldValue.upsert({
           where: { customFieldId_entityId: { customFieldId, entityId: dto.entityId } },
           update: data,
           create: { customFieldId, entityType: dto.entityType, entityId: dto.entityId, ...data },
-        }),
-      ),
-    );
+        });
+      }
+      if (changedNames.size > 0) await this.computed.recompute(dto.entityType, [dto.entityId], changedNames, execOf(tx));
+    });
 
     return this.getValues(dto.entityType, dto.entityId);
   }
