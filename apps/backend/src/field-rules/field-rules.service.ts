@@ -28,6 +28,7 @@ import {
 } from "./field-rules";
 import { TryFieldRulesDto } from "./dto/field-rules.dto";
 import { ComputedFieldsService, Exec, execOf } from "./computed-fields.service";
+import { FormulaRegistryService } from "../formulas/formula-registry.service";
 
 const WRITE_ACTIONS = new Set<Prisma.PrismaAction>(["create", "createMany", "update", "updateMany", "upsert"]);
 const BATCH = 500;
@@ -154,10 +155,17 @@ export class FieldRulesService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly modules: ModulesService,
     private readonly computed: ComputedFieldsService,
+    private readonly registry: FormulaRegistryService,
   ) {}
 
   async onModuleInit() {
     await this.reload();
+    // O catálogo das funções mudou (uma função do utilizador, uma extensão ligada ou desligada): o «volátil» dos
+    // calculados e as regras de base releem-se.
+    this.registry.onChanged(async () => {
+      await this.reload();
+      await this.computed.reload();
+    });
     if (!this.registered) {
       this.prisma.$use((params, next) => this.middleware(params, next));
       this.registered = true;
@@ -180,7 +188,7 @@ export class FieldRulesService implements OnModuleInit {
         continue;
       }
       try {
-        const rules = parseRules(field, row.rules, this.baseContext(row.entityType as CustomFieldEntityType, field));
+        const rules = parseRules(field, row.rules, { ...this.baseContext(row.entityType as CustomFieldEntityType, field), allowMissing: true });
         if (Object.keys(rules).length > 0) next.set(`${row.entityType}|${row.field}`, rules);
       } catch (err) {
         this.logger.warn(`Regras de ${row.entityType}.${row.field} ignoradas: ${(err as Error).message}`);
@@ -598,10 +606,10 @@ export class FieldRulesService implements OnModuleInit {
   async recheck(stored: StoredFormulas, functions: ReadonlyMap<string, FunctionDef>): Promise<string | null> {
     try {
       if (stored.base) {
-        parseRules(stored.base.field, stored.base.rules, { ...this.baseContext(stored.entityType, stored.base.field), functions });
+        parseRules(stored.base.field, stored.base.rules, { ...this.baseContext(stored.entityType, stored.base.field), functions, allowMissing: true });
       } else if (stored.custom) {
         const context = await this.customContext(stored.entityType, { id: stored.custom.id, scopeId: stored.custom.scopeId });
-        parseRules(customFieldShape(stored.custom), stored.custom.rules, { ...context, functions });
+        parseRules(customFieldShape(stored.custom), stored.custom.rules, { ...context, functions, allowMissing: true });
       }
       return null;
     } catch (err) {

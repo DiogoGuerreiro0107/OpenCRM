@@ -116,6 +116,11 @@ export interface RulesFormulaContext {
   computable?: { computed: ReadonlyMap<string, ReadonlySet<string>> };
   /** Outro catálogo de funções (Fase F3a: verificar as fórmulas antes de mudar uma função). Sem isto, o que está em uso. */
   functions?: ReadonlyMap<string, FunctionDef>;
+  /**
+   * Regras gravadas que se releem (Fase F3b): uma função de uma extensão desligada não as deita fora — a fórmula só
+   * dá erro ao correr. Sem contexto (só a sintaxe e as funções) é sempre assim.
+   */
+  allowMissing?: boolean;
 }
 
 const FORMULA_KEYS = ["transformFormula", "defaultFormula", "validateFormula", "validateMessage", "computeFormula"] as const;
@@ -307,7 +312,8 @@ onFormulaFunctionsChanged(() => compiledCache.clear());
 function compiled(source: string): Compiled {
   let c = compiledCache.get(source);
   if (!c) {
-    c = compile(source, { functions: formulaFunctions() });
+    // O que corre já foi verificado ao gravar: uma função de uma extensão desligada só falha ao correr (Fase F3b).
+    c = compile(source, { functions: formulaFunctions(), allowMissing: true });
     if (compiledCache.size >= MAX_CACHE) compiledCache.delete(compiledCache.keys().next().value as string);
     compiledCache.set(source, c);
   }
@@ -327,9 +333,10 @@ function formulaText(raw: Record<string, unknown>, key: keyof typeof USE_LABELS)
 function parseFormulas(shape: FieldShape, raw: Record<string, unknown>, rules: FieldRules, context?: RulesFormulaContext) {
   const wanted = typeOfKind(shape.kind);
   const functions = context?.functions ?? formulaFunctions();
+  const allowMissing = !context || context.allowMissing === true;
   const compiledOf = (key: keyof typeof USE_LABELS, source: string, valueKind: FieldKind | null, expect: "boolean" | ReturnType<typeof typeOfKind>) => {
     try {
-      return compile(source, { fields: context?.fields, self: context?.self, valueKind, expect, functions });
+      return compile(source, { fields: context?.fields, self: context?.self, valueKind, expect, functions, allowMissing });
     } catch (err) {
       if (err instanceof FormulaError) throw new RulesError(`Fórmula ${USE_LABELS[key]}: ${err.message} (na posição ${err.start + 1})`);
       throw err;

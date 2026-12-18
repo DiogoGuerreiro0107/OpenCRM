@@ -1,6 +1,6 @@
 # Fase F — Campos configuráveis, fórmulas e funções
 
-**Estado:** em curso (F1 e F2a feitos a 2026-12-14, F2b a 2026-12-17; segue-se o F3a). Planeada a 2026-12-11. Faz-se **antes do pacote 9g**; cada pacote detalha-se quando chegar a vez dele, como
+**Estado:** em curso (F1 e F2a feitos a 2026-12-14, F2b a 2026-12-17, F3a e F3b a 2026-12-18; segue-se o 9g). Planeada a 2026-12-11. Faz-se **antes do pacote 9g**; cada pacote detalha-se quando chegar a vez dele, como
 nas fases anteriores.
 
 ## Pedido do utilizador (2026-12-11)
@@ -919,4 +919,135 @@ Cada função do utilizador tem:
   - «Usada em», com a ligação para o campo, e «Apagar» desligado;
   - mudar o arredondamento ofereceu recalcular, e a ficha passou a 12,00 €;
   - uma mudança que partia a fórmula foi recusada com a mensagem.
+- **Docker:** as imagens do backend e do frontend constroem.
+
+## Pacote F3b — Funções das extensões (plano, 2026-12-18)
+Para o que a linguagem das fórmulas não faz (um cálculo fiscal, uma tabela da empresa), uma extensão instalada
+regista funções escritas em JavaScript.
+
+### O contrato (SDK 1.1.0)
+- No `activate`, a extensão chama `ctx.formulas.register({ name, params, returns, description, example, volatile, fn })`:
+  - `name`: letras sem acentos, algarismos e `_`, a começar por uma letra, até 40 caracteres;
+  - `params`: até 10, cada um com `name`, `type` (`text`, `number`, `date`, `boolean`, `list` ou `any`) e
+    `optional` (só no fim);
+  - `returns`: o tipo do resultado;
+  - `description` (obrigatória) e `example`;
+  - `volatile`: o resultado depende do momento (como `HOJE`);
+  - `fn(...args)`: **pura e síncrona**. Recebe os argumentos já no tipo declarado (cópias) e devolve o valor ou
+    `null`.
+- **Nome completo:** o id da extensão em maiúsculas, com `_` em vez de `-`, um ponto e o nome:
+  `OLA_MUNDO.SAUDAR`. Assim não choca com as pré-definidas, com as do utilizador (que não levam ponto) nem com as de
+  outras extensões.
+- **Só no `activate`:** depois disso, `register` recusa. As funções de uma extensão são as que registou ao ligar.
+- **Até 50 funções** por extensão.
+- **Um erro para quem escreve a fórmula:** `ctx.formulas.fail("mensagem")` lança um erro da fórmula, como as
+  pré-definidas fazem (ex.: «NIF inválido»). Não conta para o disjuntor.
+- O contrato passa à **1.1.0**. As extensões que pedem `^1.0.0` continuam a carregar (só acrescenta).
+
+### Quando corre
+- **Só no servidor.** O browser recebe a assinatura e a documentação, para completar, verificar e mostrar a ajuda.
+  O «Experimentar» já corre no servidor.
+- **Disjuntor (o das extensões):** conta como falha:
+  - uma exceção que não seja `fail`;
+  - um resultado do tipo errado;
+  - uma promessa (a função tem de ser síncrona).
+
+  A fórmula dá erro («OLA_MUNDO.SAUDAR falhou: …»). Cinco falhas seguidas, entre eventos e funções, desligam a
+  extensão com aviso; um sucesso recomeça a contagem.
+- **Sem limite de tempo:** o código síncrono não se interrompe. É código da equipa, como o resto da extensão.
+
+### Quando a extensão se desliga (à mão, pelo disjuntor ou por faltar a pasta)
+- As funções saem do catálogo. As fórmulas gravadas que as usam **continuam gravadas** e, ao correr, dão o erro «A
+  função OLA_MUNDO.SAUDAR não está disponível (a extensão que a dá está desligada ou já não a tem)»:
+  - num calculado, o erro fica no valor, como qualquer erro (F2b);
+  - nas outras fórmulas (transformar, valor por omissão, validar), a gravação do registo recusa-se com essa
+    mensagem, como qualquer erro numa fórmula (F2a). Deixar passar sem validar seria pior.
+- Para isto, ao **carregar** as regras e as funções do utilizador, uma chamada a uma função com ponto que não existe
+  aceita-se (dá «qualquer» e só falha ao correr). Ao **gravar** uma fórmula ou uma função do utilizador, continua a
+  recusar-se. Uma função do utilizador que a chame mostra o aviso na página das funções.
+- **Avisos:**
+  - na página das funções, uma secção «Funções indisponíveis» com os nomes em uso que já não existem e onde se usam;
+  - na lista dos campos (Configurações › Campos personalizados), cada campo com uma fórmula que as usa fica marcado;
+  - na página das extensões, cada extensão diz que funções dá.
+- Ao ligar de novo, as funções voltam e as fórmulas voltam a dar o resultado. Os calculados não se recalculam
+  sozinhos (como ao mudar uma função do utilizador): acertam quando muda o que leem, ou com «Recalcular todos» em
+  cada campo.
+
+### No servidor
+- O registo das funções em uso (F3a) passa a juntar três fontes: as pré-definidas, as das extensões ligadas e as do
+  utilizador (construídas por cima das outras duas).
+- Quando muda, avisa quem depende: as regras dos campos de base e os calculados releem-se, e a cache das fórmulas
+  compiladas limpa-se.
+- `GET /formula-functions` devolve em `code` as funções das extensões ligadas (assinatura, documentação, extensão).
+- **Módulos do CRM:** o registo aceita funções em código de qualquer fonte, mas nenhum módulo do CRM precisa de
+  uma por agora. Ficam as das extensões.
+
+### Interface
+- **Página das funções:** as das extensões aparecem na categoria «Extensões», com o nome da extensão e «Usada em»,
+  sem editar nem apagar. A secção «Funções indisponíveis» fica no topo quando há.
+- **Editor:** completa, verifica e mostra na ajuda as funções das extensões.
+- **Extensões instaladas:** as funções que cada uma dá.
+- **Guia das extensões** (`docs/extensoes.md`): a secção das funções, com um exemplo.
+
+### Fora do F3b
+- Funções dos módulos do CRM (nenhuma precisa).
+- Funções assíncronas ou que leem dados do CRM (as fórmulas são puras).
+- Limite de tempo das funções.
+
+### Validação prevista
+- **Unitários:** o modo «aceitar funções com ponto que não existem» no motor (verifica com «qualquer», falha ao
+  correr); a validação do que se regista.
+- **E2e com uma extensão de exemplo** que regista funções:
+  - usá-las numa fórmula de transformar de base e num calculado;
+  - `fail` sem disjuntor; exceções e tipos errados contam, e 5 desligam;
+  - desligar: o calculado fica com o erro, a gravação com a transformação recusa-se, os avisos aparecem;
+  - ligar de novo: voltam;
+  - `register` fora do `activate` recusa;
+  - a lista com `code`.
+- Prova por mutação, verificação no browser e imagens Docker.
+
+### Execução do F3b (2026-12-18)
+**Implementado como planeado**, com estes pormenores:
+- **O motor ganhou `allowMissing`** (verificar o que está gravado). Numa chamada a uma função com ponto que não
+  existe, os argumentos verificam-se na mesma; dá «qualquer», não é volátil e só falha ao correr, com «não está
+  disponível». Ao gravar, a mensagem também diz «não está disponível» em vez de «não existe».
+- **Um problema que já existia e ficou resolvido:** reler regras gravadas com uma função desconhecida deitava fora
+  todas as regras do campo. Nos campos de base era com aviso no registo; nos personalizados, em silêncio, e um
+  calculado deixava de ser calculado e passava a escrever-se. Agora:
+  - sem contexto (reler o que está gravado), as regras dos campos personalizados aceitam funções em falta;
+  - as de base também;
+  - e a verificação das fórmulas ao mudar uma função do utilizador também.
+- **O registo avisa quem depende (`onChanged`):** as regras dos campos releem as regras de base e os calculados. O
+  serviço das funções do utilizador deixou de as reler à mão.
+- **As funções do utilizador** constroem-se por cima das das extensões. Uma função do utilizador nova não pode chamar
+  o que não está disponível; as gravadas ficam e mostram o aviso.
+- **A extensão de exemplo dos testes** fica numa pasta à parte (`test/fixtures/extensions-formulas`), para não mudar
+  a lista das extensões dos testes do E1.4.
+- **Os módulos do CRM passam à versão 1.1.0**, porque acompanham a versão do contrato.
+
+**Validação:**
+- **Testes novos:** 6 unitários (`code-functions.spec.ts`) e 3 e2e (`extension-formulas.e2e-spec.ts`). Bateria
+  completa: 554 unitários; nos e2e, 722 de 723 passam.
+  - A que falhou foi o teste de concorrência dos equipamentos («Unable to start a transaction in the given time»: o
+    pool do Prisma esgotado com seis pedidos ao mesmo tempo). É a falha intermitente já registada no plano da Fase 9;
+    sozinho, passou numa das duas corridas.
+- **Prova por mutação:** 25 de 25 apanhadas:
+  - no motor: aceitar só funções com ponto, verificar os argumentos, a mensagem, `allowMissing` nas funções do
+    utilizador e a lista do que falta;
+  - nas funções em código: os opcionais no fim, o prefixo e o volátil;
+  - nas extensões: `register` só no `activate`, publicar e tirar as funções, `fail` não conta, promessa, tipo do
+    resultado, recomeçar a contagem, contar a falha e converter o texto;
+  - no registo: avisar quem depende, a base com as das extensões e `allowMissing`;
+  - nas regras: a cache, sem contexto e ao reler as de base;
+  - no serviço: recusar uma função nova que use uma em falta, e o aviso.
+- **Browser** (base de testes, extensão de exemplo numa pasta à parte):
+  - aprovar e ligar mostra as funções que a extensão dá;
+  - a página das funções lista-as na categoria «Extensões», com o nome da extensão e «muda com o tempo»;
+  - o editor completa-as;
+  - um calculado `FORMULAS_EXEMPLO.IVA({preco})` deu 123,00 €, e uma transformação da Localidade deu «GT-LISBOA»;
+  - depois de desligar a extensão:
+    - aparece «Funções indisponíveis», com onde se usam, e os dois campos ficam marcados em Configurações › Campos;
+    - o calculado mostra o erro sem impedir de gravar o preço;
+    - gravar a ficha recusa-se com a razão;
+  - ligada de novo, a ficha grava-se e o calculado volta a dar o valor quando o preço muda (369,00 €).
 - **Docker:** as imagens do backend e do frontend constroem.

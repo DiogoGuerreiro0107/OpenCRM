@@ -53,6 +53,12 @@ function InstalledCard({ ext }: { ext: InstalledExtensionView }) {
           {ext.approvedBy && ext.approvedChecksum === ext.checksum && <> · aprovada por {ext.approvedBy.name}</>}
           {ext.server ? <> · código: <code className="font-mono">{ext.server}</code></> : " · sem código (só definições)"}
           {ext.subscriptions.length > 0 && <> · recebe: {ext.subscriptions.join(", ")}</>}
+          {ext.formulaFunctions.length > 0 && (
+            <>
+              {" "}
+              · funções das fórmulas: <span className="font-mono">{ext.formulaFunctions.join(", ")}</span>
+            </>
+          )}
         </div>
         {ext.permissions.length > 0 && (
           <ul className="list-disc pl-5 text-xs text-muted-foreground">

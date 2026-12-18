@@ -9,7 +9,7 @@ import { RoundMode, formatNumber, parseNumber, round15, roundTo, roundToMultiple
  * ajuda) e a implementação. Funções puras e síncronas; `ctx.now` é a hora de relógio de Lisboa.
  */
 
-export type Category = "Texto" | "Números" | "Datas" | "Lógica" | "Conversão" | "Portugal" | "Do utilizador";
+export type Category = "Texto" | "Números" | "Datas" | "Lógica" | "Conversão" | "Portugal" | "Do utilizador" | "Extensões";
 
 export interface Param {
   name: string;
@@ -46,6 +46,9 @@ export interface FunctionDef {
   body?: Node;
   /** Função do utilizador: as funções que chama, direta ou indiretamente. */
   uses?: ReadonlySet<string>;
+  /** Função de uma extensão (Fase F3b): o id e o nome da extensão. */
+  source?: string;
+  sourceLabel?: string;
   impl(args: Value[], ctx: CallContext): Value;
   implLazy?(args: Thunk[], ctx: CallContext): Value;
 }

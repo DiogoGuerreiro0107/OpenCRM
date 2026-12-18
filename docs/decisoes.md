@@ -1213,3 +1213,55 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Validação:** 720 e2e e 547 unitários (6 e 15 novos); 21 de 22 mutações apanhadas. A que escapou (reler as regras
   de base depois de mudar uma função) é equivalente no F3a e serve o F3b. Verificado no browser; as imagens Docker
   constroem. Detalhe em [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md) («Execução do F3a»).
+
+## Fase F3b: funções das extensões nas fórmulas (2026-12-18)
+
+- **Uma extensão instalada regista funções para as fórmulas** no `activate`: `ctx.formulas.register({ name, params,
+  returns, description, example, volatile, fn })`. O contrato passa à **1.1.0**; as extensões que pedem `^1.0.0`
+  continuam a carregar, porque a mudança só acrescenta. Os módulos do CRM acompanham a versão (passam a 1.1.0).
+- **O nome leva o id da extensão:** `OLA_MUNDO.SAUDAR` (id em maiúsculas, `_` em vez de `-`, um ponto). Não choca com
+  as pré-definidas, com as do utilizador (que não podem ter ponto) nem com as de outras extensões.
+- **Puras e síncronas**, porque o motor é síncrono e corre dentro das gravações:
+  - os argumentos chegam no tipo declarado (um parâmetro de texto recebe o texto do valor) e copiados;
+  - os opcionais em falta chegam como `null`;
+  - não há limite de tempo, porque o código síncrono não se interrompe. É código da equipa, como o resto da extensão.
+- **Até 50 funções por extensão**, e `register` só durante o `activate`. As funções de uma extensão são as do
+  arranque dela e não mudam enquanto está ligada.
+- **Correm só no servidor.** O browser recebe a assinatura e a documentação (`GET /formula-functions` → `code`), para
+  completar, verificar e mostrar a ajuda. O «Experimentar» já corria no servidor (F3a).
+- **Erros e disjuntor:**
+  - `ctx.formulas.fail(mensagem)` é o erro de quem escreve a fórmula (como «NIF inválido» nas pré-definidas) e não conta
+    para o disjuntor;
+  - uma exceção, um resultado do tipo errado ou uma promessa contam, no mesmo disjuntor dos eventos: 5 falhas
+    seguidas desligam a extensão, e um sucesso recomeça a contagem;
+  - como o motor é síncrono, a falha conta-se em segundo plano.
+- **Extensão desligada** (à mão, pelo disjuntor ou por faltar a pasta):
+  - as funções saem do catálogo, e as fórmulas gravadas que as usam **continuam gravadas**;
+  - **ao reler** o que está gravado (regras de base, regras dos campos personalizados, funções do utilizador), uma
+    chamada a uma função com ponto que não existe aceita-se: dá «qualquer» e só falha ao correr, com «A função X não
+    está disponível (a extensão que a dá está desligada ou já não a tem)». Antes, as regras de base com uma função
+    desconhecida eram deitadas fora inteiras, e um calculado deixava de ser calculado;
+  - **ao gravar** continua a recusar-se: uma fórmula ou uma função do utilizador nova não pode usar o que não está
+    disponível;
+  - **ao correr**, num calculado o erro fica no valor (F2b). Nas outras fórmulas (transformar, valor por omissão,
+    validar), a gravação do registo recusa-se com essa mensagem, como qualquer erro numa fórmula (F2a). Deixar passar
+    sem transformar ou sem validar seria pior: o Administrador vê o aviso e decide (ligar a extensão ou mudar a
+    fórmula);
+  - **avisos:** em Configurações › Funções, a secção «Funções indisponíveis» diz onde se usam. Em Configurações ›
+    Campos, cada campo afetado fica marcado. As funções do utilizador que as chamam mostram o aviso;
+  - **ao ligar de novo**, voltam. Os calculados acertam quando muda o que leem, ou com «Recalcular todos» no campo
+    (como ao mudar uma função do utilizador, não se recalcula sozinho).
+- **O catálogo em uso junta três fontes:** as pré-definidas, as das extensões ligadas e as do utilizador (construídas
+  por cima das outras duas). Quando muda (uma função do utilizador, uma extensão ligada ou desligada), as regras de
+  base e os calculados releem-se através do próprio registo (`onChanged`), e a cache das fórmulas compiladas limpa-se.
+- **Módulos do CRM:** o registo aceita funções em código de qualquer fonte, mas nenhum módulo precisa de uma por
+  agora. O plano previa-as, mas ficam para quando houver uma.
+- **Interface:**
+  - na página das funções, as das extensões aparecem na categoria «Extensões», com o nome da extensão, sem editar
+    nem apagar;
+  - «muda com o tempo» marca as voláteis, de qualquer origem;
+  - na página das extensões, cada uma diz que funções dá;
+  - ligar ou desligar uma extensão atualiza o catálogo do editor em todas as sessões.
+- **Validação:** 554 unitários e 722 de 723 e2e (6 e 3 novos). A que falhou foi o teste de concorrência dos
+  equipamentos, intermitente e anterior a este pacote. 25 de 25 mutações apanhadas; verificado no browser; as imagens Docker constroem.
+  Detalhe em [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md) («Execução do F3b»).

@@ -49,6 +49,8 @@ export interface InstalledExtensionView {
   permissions: Array<{ permission: string; description: string }>;
   hasSettings: boolean;
   subscriptions: string[];
+  /** As funções que dá às fórmulas dos campos, enquanto ligada (Fase F3b). */
+  formulaFunctions: string[];
   consecutiveFailures: number;
   lastError: string | null;
   disabledReason: string | null;
