@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { signature, type FunctionDef } from "@opencrm/formulas";
 import type { FormulaFunction, FormulaFunctionUsage } from "@opencrm/shared-types";
-import { CATEGORY_ORDER, deleteFormulaFunction, formulaFunctionUsage, listFormulaFunctions, useFormulaFunctions } from "@/lib/formula-functions-api";
+import { CATEGORY_ORDER, deleteFormulaFunction, formulaFunctionUsage, listFormulaFunctions, useFormulaFunctions, useUnavailableFunctions } from "@/lib/formula-functions-api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -21,15 +21,17 @@ const fold = (s: string) =>
     .toLowerCase();
 
 /**
- * Configurações › Funções (Fase F3a): o catálogo de todas as funções das fórmulas — as pré-definidas e as do
- * utilizador — com a documentação e onde se usa cada uma. As do utilizador criam-se, editam-se e apagam-se aqui (só
- * quando não estão em uso). Lista na página: são cerca de 90 pré-definidas e até 200 do utilizador.
+ * Configurações › Funções (Fase F3a): o catálogo de todas as funções das fórmulas — as pré-definidas, as das extensões
+ * ligadas (F3b) e as do utilizador — com a documentação e onde se usa cada uma. As do utilizador criam-se, editam-se e
+ * apagam-se aqui (só quando não estão em uso). Lista na página: são cerca de 90 pré-definidas, até 50 por extensão e
+ * até 200 do utilizador. Em cima, as funções de extensões que as fórmulas usam e já não estão disponíveis.
  */
 export function FormulaFunctionsSettingsPage() {
   const queryClient = useQueryClient();
   const functions = useFormulaFunctions();
   const { data: list, isLoading } = useQuery({ queryKey: ["formula-functions"], queryFn: listFormulaFunctions });
   const { data: usage = {} } = useQuery({ queryKey: ["formula-functions", "usage"], queryFn: formulaFunctionUsage });
+  const unavailable = useUnavailableFunctions();
   const [term, setTerm] = useState("");
   const [category, setCategory] = useState("");
   const [page, setPage] = useState(0);
@@ -65,8 +67,27 @@ export function FormulaFunctionsSettingsPage() {
       <p className="text-sm text-muted-foreground">
         As funções que se podem usar nas fórmulas dos campos (Configurações › Campos). As funções do utilizador escrevem-se como uma fórmula que recebe parâmetros,
         por exemplo <span className="font-mono">PRECO_COM_IVA(preco; taxa)</span> = <span className="font-mono">ARREDONDAR(preco * (1 + taxa); 2)</span>, e ficam
-        disponíveis em todos os campos de todos os módulos.
+        disponíveis em todos os campos de todos os módulos. As extensões instaladas também podem dar funções (com o nome da extensão à frente, por exemplo{" "}
+        <span className="font-mono">OLA_MUNDO.SAUDAR</span>).
       </p>
+
+      {unavailable.length > 0 && (
+        <section role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <h2 className="font-medium">Funções indisponíveis</h2>
+          <p>
+            Estas funções de extensões são usadas em fórmulas mas já não estão disponíveis (a extensão foi desligada ou já não as tem). As fórmulas que as usam dão erro: liga a
+            extensão em Configurações › Módulos e extensões, ou muda as fórmulas.
+          </p>
+          <ul className="space-y-2">
+            {unavailable.map((u) => (
+              <li key={u.name}>
+                <span className="font-mono font-medium">{u.name}</span>
+                <UsageList usage={u.usage} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="flex flex-wrap gap-2">
         <Input
@@ -166,6 +187,8 @@ function FunctionRow({
           <p className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-medium">{signature(def)}</span>
             <Badge>{def.category}</Badge>
+            {def.sourceLabel && <Badge title={`Extensão ${def.source}`}>{def.sourceLabel}</Badge>}
+            {def.volatile && <Badge title="O resultado depende do momento: os campos calculados com ela recalculam-se todas as noites">muda com o tempo</Badge>}
             {user?.error && <Badge className="border-red-200 bg-red-100 text-red-800">com erro</Badge>}
           </p>
           <p className="text-sm text-muted-foreground">{def.description}</p>
@@ -199,27 +222,32 @@ function FunctionRow({
           )}
         </div>
       </div>
-      {open && usage.length > 0 && (
-        <ul id={usageId} className="list-disc space-y-0.5 pl-5 text-sm">
-          {usage.map((u, i) =>
-            u.kind === "function" ? (
-              <li key={`f:${u.name}:${i}`}>
-                Na função <span className="font-mono">{u.name}</span>
-              </li>
-            ) : (
-              <li key={`c:${u.entityType}:${u.field}`}>
-                <Link
-                  className="text-primary hover:underline"
-                  to={`/configuracoes/campos-personalizados?${new URLSearchParams(u.entityType === "COMPANY" ? {} : u.scopeId ? { entidade: u.entityType, ambito: u.scopeId } : { entidade: u.entityType }).toString()}`}
-                >
-                  {u.entityLabel} › {u.label}
-                </Link>{" "}
-                <span className="text-muted-foreground">({u.uses.map((x) => USE_LABELS[x]).join(", ")})</span>
-              </li>
-            ),
-          )}
-        </ul>
-      )}
+      {open && usage.length > 0 && <UsageList id={usageId} usage={usage} />}
     </li>
+  );
+}
+
+/** Onde se usa uma função: os campos (com a ligação) e as funções do utilizador. */
+function UsageList({ usage, id }: { usage: FormulaFunctionUsage[]; id?: string }) {
+  return (
+    <ul id={id} className="list-disc space-y-0.5 pl-5 text-sm">
+      {usage.map((u, i) =>
+        u.kind === "function" ? (
+          <li key={`f:${u.name}:${i}`}>
+            Na função <span className="font-mono">{u.name}</span>
+          </li>
+        ) : (
+          <li key={`c:${u.entityType}:${u.field}`}>
+            <Link
+              className="text-primary hover:underline"
+              to={`/configuracoes/campos-personalizados?${new URLSearchParams(u.entityType === "COMPANY" ? {} : u.scopeId ? { entidade: u.entityType, ambito: u.scopeId } : { entidade: u.entityType }).toString()}`}
+            >
+              {u.entityLabel} › {u.label}
+            </Link>{" "}
+            <span className="text-muted-foreground">({u.uses.map((x) => USE_LABELS[x]).join(", ")})</span>
+          </li>
+        ),
+      )}
+    </ul>
   );
 }

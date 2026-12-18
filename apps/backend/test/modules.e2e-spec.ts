@@ -43,7 +43,7 @@ describe("Módulos opcionais (e2e)", () => {
       const res = await api().get("/extensions").set(as(admin)).expect(200);
       expect(res.body.map((e: { id: string }) => e.id)).toEqual(MODULE_MANIFESTS.map((m) => m.id));
       const zadarma = res.body.find((e: { id: string }) => e.id === "zadarma");
-      expect(zadarma).toMatchObject({ name: "Telefonia (Zadarma)", origin: "builtin", version: "1.0.0", sdk: "^1.0.0", enabled: true, provides: [], dependents: [] });
+      expect(zadarma).toMatchObject({ name: "Telefonia (Zadarma)", origin: "builtin", version: "1.1.0", sdk: "^1.1.0", enabled: true, provides: [], dependents: [] });
       expect(zadarma.permissions).toEqual(
         expect.arrayContaining([
           { permission: "net:egress:api.zadarma.com", description: "Liga-se a api.zadarma.com" },
@@ -52,7 +52,7 @@ describe("Módulos opcionais (e2e)", () => {
       );
       const produtos = res.body.find((e: { id: string }) => e.id === "produtos");
       expect(produtos.dependents.sort()).toEqual(["compras", "encomendas", "stock"]);
-      expect(res.body.find((e: { id: string }) => e.id === "compras").dependsOn).toEqual({ produtos: "^1.0.0", stock: "^1.0.0" });
+      expect(res.body.find((e: { id: string }) => e.id === "compras").dependsOn).toEqual({ produtos: "^1.1.0", stock: "^1.1.0" });
 
       // O estado é o do registo de módulos.
       await setModule("zadarma", false);

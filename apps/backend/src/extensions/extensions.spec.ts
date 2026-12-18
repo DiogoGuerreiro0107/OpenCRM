@@ -98,7 +98,7 @@ describe("manifesto de uma extensão", () => {
   });
 
   it("o SDK tem de aceitar a versão do núcleo", () => {
-    expect(SDK_VERSION).toBe("1.0.0");
+    expect(SDK_VERSION).toBe("1.1.0");
     expect(manifestErrors(valid({ sdk: "^2.0.0" }))).toEqual([`«faturacao-exemplo»: sdk «^2.0.0» não aceita a versão do núcleo (${SDK_VERSION})`]);
     expect(manifestErrors(valid({ sdk: "1.x" }))[0]).toMatch(/sdk tem de ser um intervalo/);
     expect(manifestErrors(valid({ sdk: ">=1.0.0" }))).toEqual([]);

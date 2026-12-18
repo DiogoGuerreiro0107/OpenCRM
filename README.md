@@ -186,6 +186,7 @@ Estado atual: **todas as fases do roadmap consolidado e a revisão final conclu�
   - [x] Fórmulas nos campos: qualquer campo pode ser transformado, ter o valor por omissão ou ser validado por uma fórmula à Excel (em português), com funções pré-definidas (texto, Portugal, números, datas com feriados, lógica) e editor com verificação, autocompletar e ajuda; novas funções acrescentam-se ao catálogo (Fase F2a)
   - [x] Campos calculados: um campo personalizado pode ser calculado por fórmula a partir dos outros campos do registo; o valor fica guardado (entra na pesquisa e nos filtros) e recalcula-se na mesma gravação quando muda o que lê, todas as noites se usar a data de hoje, e em todos os registos ao mudar a fórmula; um erro fica à vista sem impedir de gravar (Fase F2b)
   - [x] Funções do utilizador: em Configurações › Funções, o Administrador cria funções novas escritas como fórmulas com parâmetros (ex.: `PRECO_COM_IVA(preco; taxa)`), que ficam disponíveis nas fórmulas de todos os campos; catálogo de todas as funções com pesquisa, documentação e onde cada uma se usa; mudar uma função em uso volta a verificar as fórmulas que a usam e oferece recalcular os campos calculados (Fase F3a)
+  - [x] Funções das extensões: uma extensão instalada pode dar funções às fórmulas (`ctx.formulas.register`, SDK 1.1.0), com o nome da extensão à frente; correm no servidor, com o disjuntor das extensões; se a extensão se desligar, as fórmulas que as usam ficam gravadas, dão erro ao correr e as páginas das funções e dos campos avisam (Fase F3b)
 
 ### Por fazer (backlog)
 

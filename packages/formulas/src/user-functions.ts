@@ -1,4 +1,4 @@
-import { check, fits } from "./engine";
+import { check, fits, isExtensionFunctionName } from "./engine";
 import { FUNCTIONS, FunctionDef } from "./functions";
 import { Node, dependencies, parse } from "./parser";
 import { FormulaError, FormulaType, TYPE_LABELS } from "./types";
@@ -89,6 +89,8 @@ export interface BuiltUserFunctions {
   functions: Map<string, FunctionDef>;
   /** As funções do utilizador com erro (ficam fora de `functions`). */
   errors: Map<string, UserFunctionError>;
+  /** Com `allowMissing`: as funções do utilizador que chamam (também indiretamente) funções de extensões que não há. */
+  unavailable: Map<string, string[]>;
 }
 
 const label = (t: FormulaType) => TYPE_LABELS[t];
@@ -97,9 +99,14 @@ const label = (t: FormulaType) => TYPE_LABELS[t];
  * Junta as funções do utilizador a `base`. Verifica cada uma pela ordem das dependências (as que ela chama primeiro),
  * recusa os ciclos (com o caminho) e marca como volátil a que chama HOJE/AGORA, mesmo através de outra.
  */
-export function buildUserFunctions(sources: readonly UserFunctionSource[], base: ReadonlyMap<string, FunctionDef> = FUNCTIONS): BuiltUserFunctions {
+export function buildUserFunctions(
+  sources: readonly UserFunctionSource[],
+  base: ReadonlyMap<string, FunctionDef> = FUNCTIONS,
+  options: { allowMissing?: boolean } = {},
+): BuiltUserFunctions {
   const functions = new Map(base);
   const errors = new Map<string, UserFunctionError>();
+  const unavailable = new Map<string, string[]>();
   const parsed = new Map<string, { src: UserFunctionSource; ast: Node; calls: Set<string> }>();
 
   for (const raw of sources) {
@@ -155,7 +162,7 @@ export function buildUserFunctions(sources: readonly UserFunctionSource[], base:
       continue;
     }
     try {
-      const type = check(ast, { functions, params: new Map(src.params.map((p) => [p.name.toUpperCase(), p.type])) });
+      const type = check(ast, { functions, params: new Map(src.params.map((p) => [p.name.toUpperCase(), p.type])), allowMissing: options.allowMissing });
       if (src.returns !== "any" && !fits(type, src.returns)) {
         throw new FormulaError(`A fórmula dá ${label(type)} e a função diz que dá ${label(src.returns)}`, ast.start, ast.end, "type");
       }
@@ -182,6 +189,8 @@ export function buildUserFunctions(sources: readonly UserFunctionSource[], base:
       volatile: [...uses].some((u) => functions.get(u)?.volatile === true),
       impl: () => null,
     });
+    const gone = [...uses].filter((u) => isExtensionFunctionName(u) && !functions.has(u));
+    if (gone.length > 0) unavailable.set(name, gone);
   }
-  return { functions, errors };
+  return { functions, errors, unavailable };
 }

@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { FormulaFunction, Prisma } from "@prisma/client";
 import {
-  FUNCTIONS,
   FormulaError,
   FunctionDef,
   MAX_USER_FUNCTIONS,
@@ -21,7 +20,6 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CUSTOM_FIELD_ENTITIES } from "../custom-fields/entity-registry";
 import { customFieldRules } from "../custom-fields/custom-field-values";
 import { FieldRulesService, StoredFormulas } from "../field-rules/field-rules.service";
-import { ComputedFieldsService } from "../field-rules/computed-fields.service";
 import { FormulaUse } from "../field-rules/field-rules";
 import { FormulaRegistryService, sourceOf } from "./formula-registry.service";
 import { formulaFunctions } from "./function-registry";
@@ -54,7 +52,6 @@ export class FormulaFunctionsService {
     private readonly prisma: PrismaService,
     private readonly registry: FormulaRegistryService,
     private readonly fieldRules: FieldRulesService,
-    private readonly computed: ComputedFieldsService,
   ) {}
 
   private view(row: FormulaFunction) {
@@ -67,14 +64,14 @@ export class FormulaFunctionsService {
       example: row.example,
       body: row.body,
       updatedAt: row.updatedAt.toISOString(),
-      error: this.registry.errorOf(row.name)?.message ?? null,
+      error: this.registry.errorOf(row.name)?.message ?? unavailableMessage(this.registry.unavailableOf(row.name)),
     };
   }
 
-  /** As funções do utilizador (lista de configuração, até 200: vem completa) e as em código (F3b; ainda nenhuma). */
+  /** As funções do utilizador (lista de configuração, até 200: vem completa) e as das extensões ligadas (F3b). */
   async list() {
     const rows = await this.prisma.formulaFunction.findMany({ orderBy: { name: "asc" } });
-    return { items: rows.map((r) => this.view(r)), code: [] as unknown[] };
+    return { items: rows.map((r) => this.view(r)), code: this.registry.codeSignatures() };
   }
 
   private async rows() {
@@ -106,13 +103,17 @@ export class FormulaFunctionsService {
   private async build(candidate: UserFunctionSource, replacing?: string) {
     const rows = await this.rows();
     const others = rows.filter((r) => r.id !== replacing);
-    const shape = userFunctionShapeError(candidate, FUNCTIONS);
+    const base = this.registry.baseFunctions();
+    const shape = userFunctionShapeError(candidate, base);
     if (shape) throw new BadRequestException(shape);
     if (others.some((r) => r.name === candidate.name)) throw new ConflictException(`Já existe uma função ${candidate.name}`);
-    const built = buildUserFunctions([...others.map(sourceOf), candidate], FUNCTIONS);
+    // As outras podem chamar funções de extensões desligadas (só falham ao correr); a que se grava não.
+    const built = buildUserFunctions([...others.map(sourceOf), candidate], base, { allowMissing: true });
     const own = built.errors.get(candidate.name);
     if (own) throw new BadRequestException(own.start === undefined ? own.message : `Fórmula da função: ${own.message} (na posição ${own.start + 1})`);
-    const before = buildUserFunctions(rows.map(sourceOf), FUNCTIONS);
+    const missing = unavailableMessage(built.unavailable.get(candidate.name) ?? []);
+    if (missing) throw new BadRequestException(missing);
+    const before = buildUserFunctions(rows.map(sourceOf), base, { allowMissing: true });
     const broken = others.filter((r) => built.errors.has(r.name) && !before.errors.has(r.name));
     if (broken.length > 0) {
       throw new BadRequestException(`A mudança partia outras funções: ${listed(broken.map((r) => `${r.name} (${built.errors.get(r.name)!.message})`))}`);
@@ -228,7 +229,7 @@ export class FormulaFunctionsService {
       const src = normalizeUserFunction(dto.draft as unknown as UserFunctionSource);
       functions = await this.build(src, dto.id);
     } else {
-      functions = buildUserFunctions((await this.rows()).map(sourceOf), FUNCTIONS).functions;
+      functions = formulaFunctions();
     }
     try {
       const c = compile(dto.formula, { functions, fields: new Map(), valueKind: null });
@@ -240,12 +241,16 @@ export class FormulaFunctionsService {
     }
   }
 
-  /** Uma função mudou: o catálogo em uso, as regras de base e os calculados (o «volátil» pode ter mudado). */
+  /** Uma função mudou: o catálogo em uso (que relê as regras de base e os calculados: o «volátil» pode ter mudado). */
   private async changed() {
     await this.registry.reload();
-    await this.fieldRules.reload();
-    await this.computed.reload();
   }
+}
+
+/** O aviso de uma função do utilizador que chama funções de extensões que não estão disponíveis. */
+function unavailableMessage(names: string[]): string | null {
+  if (names.length === 0) return null;
+  return `Usa ${names.join(", ")}, que não está disponível (a extensão que a dá está desligada ou já não a tem)`;
 }
 
 /** As funções que o corpo de uma função do utilizador chama diretamente (só a sintaxe). */

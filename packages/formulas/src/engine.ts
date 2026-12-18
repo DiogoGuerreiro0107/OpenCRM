@@ -19,7 +19,17 @@ export interface CheckOptions {
   functions?: ReadonlyMap<string, FunctionDef>;
   /** No corpo de uma função do utilizador (Fase F3a): os parâmetros e os tipos (nomes em maiúsculas). */
   params?: ReadonlyMap<string, FormulaType>;
+  /**
+   * Ao carregar o que já está gravado (Fase F3b): uma chamada a uma função de uma extensão (nome com ponto) que não
+   * está no catálogo aceita-se — dá «qualquer» e só falha ao correr. Ao gravar, não se usa: a função tem de existir.
+   */
+  allowMissing?: boolean;
 }
+
+/** As funções das extensões levam o id da extensão e um ponto (`OLA_MUNDO.SAUDAR`); as outras não têm ponto. */
+export const isExtensionFunctionName = (name: string) => name.includes(".");
+
+const unavailable = (name: string) => `A função ${name} não está disponível (a extensão que a dá está desligada ou já não a tem)`;
 
 const typeError = (message: string, node: { start: number; end: number }) => new FormulaError(message, node.start, node.end, "type");
 const label = (t: FormulaType) => TYPE_LABELS[t];
@@ -68,7 +78,11 @@ export function check(node: Node, options: CheckOptions = {}): FormulaType {
         return binary(n.op, visit(n.left), visit(n.right), n);
       case "call": {
         const def = functions.get(n.name);
-        if (!def) throw typeError(`A função ${n.name} não existe`, { start: n.start, end: n.nameEnd });
+        if (!def && options.allowMissing && isExtensionFunctionName(n.name)) {
+          n.args.forEach(visit);
+          return "any";
+        }
+        if (!def) throw typeError(isExtensionFunctionName(n.name) ? unavailable(n.name) : `A função ${n.name} não existe`, { start: n.start, end: n.nameEnd });
         const args = n.args.map(visit);
         const required = def.params.filter((p) => !p.optional && !p.variadic).length + (def.params.some((p) => p.variadic) ? 1 : 0);
         const variadic = def.params.some((p) => p.variadic);
@@ -200,7 +214,7 @@ export function evaluate(compiled: Pick<Compiled, "ast">, env: EvalEnv): Value {
         return binaryValue(n.op, run(n.left, scope), run(n.right, scope), n);
       case "call": {
         const def = functions.get(n.name);
-        if (!def) return fail(`A função ${n.name} não existe`, n);
+        if (!def) return fail(isExtensionFunctionName(n.name) ? unavailable(n.name) : `A função ${n.name} não existe`, n);
         const ctx = callContext(n);
         if (n.name === "SE_ERRO") {
           try {
