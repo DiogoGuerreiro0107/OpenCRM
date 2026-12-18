@@ -17,6 +17,8 @@ export interface CheckOptions {
   /** A referência do próprio campo: lê-se com `VALOR`, não com `{…}`. */
   self?: string;
   functions?: ReadonlyMap<string, FunctionDef>;
+  /** No corpo de uma função do utilizador (Fase F3a): os parâmetros e os tipos (nomes em maiúsculas). */
+  params?: ReadonlyMap<string, FormulaType>;
 }
 
 const typeError = (message: string, node: { start: number; end: number }) => new FormulaError(message, node.start, node.end, "type");
@@ -41,9 +43,16 @@ export function check(node: Node, options: CheckOptions = {}): FormulaType {
       case "boolean":
         return "boolean";
       case "value":
+        if (options.params) throw typeError("Numa função não há VALOR: o que a função precisa recebe-o nos parâmetros", n);
         if (options.valueKind === null) throw typeError("Aqui não há VALOR: a fórmula calcula o valor a partir dos outros campos", n);
         return options.valueKind ? typeOfKind(options.valueKind) : "any";
+      case "param": {
+        const t = options.params?.get(n.name);
+        if (!t) throw typeError(`«${n.name.toLowerCase()}» não é um parâmetro da função`, n);
+        return t;
+      }
       case "field": {
+        if (options.params) throw typeError(`Uma função só lê os seus parâmetros: em vez de {${n.name}}, recebe o valor num parâmetro`, n);
         if (options.self && n.name === options.self) throw typeError(`Para o próprio campo usa VALOR, em vez de {${n.name}}`, n);
         if (!options.fields) return "any";
         const kind = options.fields.get(n.name);
@@ -127,7 +136,7 @@ export interface Compiled {
  * texto»). Lança `FormulaError`.
  */
 export function compile(source: string, options: CheckOptions & { expect?: FormulaType } = {}): Compiled {
-  const ast = parse(source);
+  const ast = parse(source, { params: options.params ? [...options.params.keys()] : undefined });
   const type = check(ast, options);
   if (options.expect && !fits(type, options.expect)) {
     throw new FormulaError(`A fórmula dá ${label(type)} e aqui precisa de ${label(options.expect)}`, ast.start, ast.end, "type");
@@ -149,6 +158,8 @@ export interface EvalEnv {
   /** Agora em hora de relógio de Lisboa (`lisbonClock(new Date())`). */
   now: Date;
   functions?: ReadonlyMap<string, FunctionDef>;
+  /** Os parâmetros, ao avaliar o corpo de uma função do utilizador sozinho (nomes em maiúsculas). */
+  params?: ReadonlyMap<string, Value>;
 }
 
 class StepLimit extends FormulaError {}
@@ -165,7 +176,8 @@ export function evaluate(compiled: Pick<Compiled, "ast">, env: EvalEnv): Value {
   const text = (s: string, n: Node) => (s.length > MAX_TEXT ? fail(`o texto passa de ${MAX_TEXT} caracteres`, n) : s);
   const number = (x: number, n: Node) => (Number.isFinite(x) ? round15(x) : fail("o número é grande demais", n));
 
-  const run = (n: Node): Value => {
+  // `scope`: os parâmetros, dentro do corpo de uma função do utilizador. Os passos contam para o mesmo limite.
+  const run = (n: Node, scope: ReadonlyMap<string, Value> | undefined = env.params): Value => {
     if (++steps > MAX_STEPS) throw new StepLimit(`A fórmula passou de ${MAX_STEPS} passos`, n.start, n.end, "eval");
     switch (n.type) {
       case "number":
@@ -176,35 +188,56 @@ export function evaluate(compiled: Pick<Compiled, "ast">, env: EvalEnv): Value {
         return env.value === undefined ? null : env.value;
       case "field":
         return lookup(n.name) ?? null;
+      case "param":
+        return scope?.get(n.name) ?? null;
       case "unary": {
-        const v = run(n.arg);
+        const v = run(n.arg, scope);
         const ctx = callContext(n);
         const x = toNumber(v, ctx);
         return n.op === "-" ? (x === 0 ? 0 : -x) : x;
       }
       case "binary":
-        return binaryValue(n.op, run(n.left), run(n.right), n);
+        return binaryValue(n.op, run(n.left, scope), run(n.right, scope), n);
       case "call": {
         const def = functions.get(n.name);
         if (!def) return fail(`A função ${n.name} não existe`, n);
         const ctx = callContext(n);
         if (n.name === "SE_ERRO") {
           try {
-            return run(n.args[0]);
+            return run(n.args[0], scope);
           } catch (err) {
             if (err instanceof StepLimit || !(err instanceof FormulaError)) throw err;
-            return run(n.args[1]);
+            return run(n.args[1], scope);
           }
         }
+        if (def.body) return callUser(def, def.body, n.args.map((arg) => run(arg, scope)), n);
         let out: Value;
-        if (def.lazy && def.implLazy) out = def.implLazy(n.args.map((arg) => () => run(arg)), ctx);
-        else out = def.impl(n.args.map(run), ctx);
+        if (def.lazy && def.implLazy) out = def.implLazy(n.args.map((arg) => () => run(arg, scope)), ctx);
+        else out = def.impl(n.args.map((arg) => run(arg, scope)), ctx);
         if (typeof out === "number") return number(out, n);
         if (typeof out === "string") return text(out, n);
         if (out instanceof Date && Number.isNaN(out.getTime())) return fail(`${n.name}: a data não é válida`, n);
         return out;
       }
     }
+  };
+
+  // Função do utilizador: corre o corpo com os parâmetros. Os erros lá dentro aparecem na chamada, com o nome.
+  const callUser = (def: FunctionDef, body: Node, args: Value[], n: Node): Value => {
+    const inner = new Map(def.params.map((p, i) => [p.name.toUpperCase(), args[i] ?? null]));
+    let out: Value;
+    try {
+      out = run(body, inner);
+    } catch (err) {
+      if (err instanceof StepLimit) throw new StepLimit(err.message, n.start, n.end, "eval");
+      if (!(err instanceof FormulaError)) throw err;
+      return fail(`${(n as { name: string }).name}: ${err.message}`, n);
+    }
+    const wanted = typeof def.returns === "string" ? def.returns : "any";
+    if (out !== null && known(wanted) && typeOfValue(out) !== wanted) {
+      return fail(`${(n as { name: string }).name} devia dar ${label(wanted)} e deu ${label(typeOfValue(out))}`, n);
+    }
+    return out;
   };
 
   const callContext = (n: Node): CallContext => ({

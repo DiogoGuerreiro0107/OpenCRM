@@ -1,6 +1,6 @@
 # Fase F — Campos configuráveis, fórmulas e funções
 
-**Estado:** em curso (F1 e F2a feitos a 2026-12-14; segue-se o F2b). Planeada a 2026-12-11. Faz-se **antes do pacote 9g**; cada pacote detalha-se quando chegar a vez dele, como
+**Estado:** em curso (F1 e F2a feitos a 2026-12-14, F2b a 2026-12-17; segue-se o F3a). Planeada a 2026-12-11. Faz-se **antes do pacote 9g**; cada pacote detalha-se quando chegar a vez dele, como
 nas fases anteriores.
 
 ## Pedido do utilizador (2026-12-11)
@@ -737,3 +737,186 @@ automático, ao gravar a fórmula, faz parte da alteração do campo (já audita
   «Calculado»; um campo de base não oferece «Calcular».
 - **Docker:** as imagens do backend e do frontend constroem.
 
+## Pacote F3 — dividido em F3a e F3b (plano, 2026-12-18)
+O F3 tem duas partes independentes, com riscos diferentes. Divide-se como o F2:
+- **F3a — Funções do utilizador e catálogo:** Configurações › Funções, com as funções pré-definidas e as do
+  utilizador, a documentação e onde cada uma se usa. Não mexe nas extensões.
+- **F3b — Funções em código:** funções registadas pelos módulos do CRM e pelas extensões instaladas
+  (`ctx.formulas.register`, SDK 1.1.0), com o disjuntor e o aviso quando uma extensão se desliga.
+
+## Pacote F3a — Funções do utilizador e catálogo (plano, 2026-12-18)
+
+### A função
+Cada função do utilizador tem:
+- **Nome:**
+  - letras sem acentos, algarismos e `_`, a começar por uma letra, até 40 caracteres;
+  - guarda-se em maiúsculas, porque os nomes das funções não distinguem maiúsculas;
+  - não pode ser o de uma função pré-definida, nem `VERDADEIRO`, `FALSO` ou `VALOR`;
+  - **não muda depois de criada**: mudar o nome partiria as fórmulas que a usam. Para outro nome, cria-se outra
+    função.
+  - O ponto fica reservado para as funções das extensões (F3b).
+- **Parâmetros:**
+  - de 0 a 10, cada um com nome e tipo (texto, número, data, sim/não, lista ou qualquer);
+  - todos obrigatórios;
+  - os nomes seguem as regras dos nomes das funções e não se repetem.
+- **Tipo do resultado**, que pode ser «qualquer».
+- **Descrição e exemplo** (o exemplo é opcional), mostrados no autocompletar, na ajuda do editor e no catálogo.
+- **Corpo:** uma fórmula. Exemplo: `PRECO_COM_IVA(preco; taxa)` = `ARREDONDAR(preco * (1 + taxa); 2)`.
+  - Os parâmetros escrevem-se pelo nome, sem chavetas, como no `LAMBDA` do Excel.
+  - O corpo **só lê os parâmetros**: não lê campos (`{…}`) nem `VALOR`. Assim, a função é igual em qualquer campo de
+    qualquer módulo.
+  - Pode chamar as pré-definidas e outras funções do utilizador, mas **sem recursão**, nem direta nem através de
+    outra função.
+  - Uma função chama outras até 8 níveis de profundidade.
+  - Verifica-se como as fórmulas dos campos: sintaxe, funções, número de argumentos e tipos. O resultado tem de
+    servir para o tipo declarado.
+- **Limite:** até 200 funções do utilizador. É uma lista de configuração, como os funis e os tipos de tarefa, por
+  isso vem completa: o editor precisa de todas para verificar e completar as fórmulas.
+
+### No motor (`@opencrm/formulas`)
+- `parse(fonte, { params })`: com os nomes dos parâmetros, um nome solto que seja um parâmetro dá um nó `param`. Sem
+  `params`, nada muda.
+- **Verificação:** `check` recebe os tipos dos parâmetros. Dentro de uma função, `{campo}` e `VALOR` dão um erro que
+  explica que a função só lê os seus parâmetros.
+- **Função do utilizador** (`FunctionDef` com `body`):
+  - o intérprete avalia os argumentos e corre o corpo com os parâmetros ligados aos argumentos;
+  - os passos contam para o mesmo limite de 10 000 da fórmula;
+  - um erro dentro do corpo aparece na chamada, com o nome da função (ex.: «PRECO_COM_IVA: divisão por zero»);
+  - um resultado de outro tipo que não o declarado é erro.
+- **`buildUserFunctions(fontes, base)`:** junta as funções do utilizador às pré-definidas. Faz o mesmo no servidor e
+  no browser:
+  - analisa os corpos;
+  - recusa os ciclos, mostrando o caminho;
+  - verifica pela ordem das dependências;
+  - marca como «volátil» a função que chama `HOJE`/`AGORA`, mesmo através de outra;
+  - devolve o catálogo e os erros de cada função.
+- A categoria nova «Do utilizador» junta-se às seis que já existem.
+
+### Servidor
+- **Modelo `FormulaFunction`:**
+  - campos: `name` (único), `params` (JSON), `returns`, `description`, `example`, `body`, `createdById`,
+    `updatedById` e as datas;
+  - migração nova, com CHECKs: nome em maiúsculas, `params` em lista JSON e `returns` dos tipos conhecidos.
+- **O catálogo em uso** é um só para todo o processo (`formulaFunctions()`):
+  - carrega-se no arranque, antes das regras dos campos. O módulo das regras importa o das funções, por isso as regras
+    gravadas que usam funções do utilizador leem-se bem;
+  - volta a carregar-se quando uma função muda;
+  - todas as compilações e avaliações das regras o usam: gravar, «Experimentar», pré-visualizar, aplicar, calcular e
+    recalcular;
+  - quando muda, limpa a cache das fórmulas compiladas e relê as regras de base e os calculados (o «volátil» pode ter
+    mudado).
+- **API** (`/formula-functions`, só o Administrador):
+  - `GET`: as funções do utilizador e as funções em código (estas já vazias no F3a), para o editor e o catálogo;
+  - `GET /usage`: onde se usa cada função, pré-definida ou do utilizador:
+    - nas fórmulas dos campos de base e dos personalizados, com o uso (transformar, valor por omissão, calcular,
+      validar);
+    - no corpo das outras funções do utilizador;
+  - `POST`: criar;
+  - `PATCH /:id`: muda tudo menos o nome;
+  - `DELETE /:id`;
+  - `POST /try`: avalia uma fórmula sem campos (ex.: `PRECO_COM_IVA(100; 0,23)`) com as funções gravadas e a função
+    em edição, ainda por gravar;
+  - `POST /:id/recompute`: recalcula os campos calculados que usam a função.
+- **Mudar uma função:**
+  - volta a verificar, com o catálogo novo, todas as fórmulas que a usam, direta ou indiretamente: as dos campos (com
+    o contexto de cada campo) e os corpos das outras funções;
+  - se alguma deixar de servir, recusa a mudança e diz qual fórmula e porquê (ex.: «a fórmula de calcular de Empresas
+    › Por volume passava a dar texto»);
+  - responde com os campos calculados que a usam. A interface oferece «Recalcular os campos que a usam»: os campos
+    calculados não se recalculam sozinhos, como nas regras.
+- **Apagar:** recusa-se se alguma fórmula, de um campo ou de outra função, a usar, e a mensagem diz onde.
+- **Auditoria:** `formula_function.created`, `.updated` e `.deleted`.
+- **Tempo real:** um sinal novo, `formula-functions`, faz o browser reler as funções.
+
+### Interface
+- **Configurações › Funções** (só o Administrador), uma entrada nova no menu das configurações:
+  - lista de todas as funções, com pesquisa sem acentos, filtro por categoria e paginação na página (as pré-definidas
+    são cerca de 90);
+  - cada linha mostra a assinatura, a categoria, a descrição e o exemplo, e abre «Usada em» com as ligações para a
+    página dos campos;
+  - nas funções do utilizador há «Editar» e «Apagar»; apagar só fica disponível quando a função não está em uso.
+- **Diálogo da função:**
+  - nome (só ao criar);
+  - parâmetros: linhas com o nome e o tipo, para acrescentar, tirar e mudar de ordem;
+  - tipo do resultado;
+  - corpo, com o editor de fórmulas (que completa os parâmetros, além das funções);
+  - descrição e exemplo;
+  - «Experimentar»: uma fórmula de chamada (pré-preenchida com `NOME(` e os parâmetros) avaliada no servidor;
+  - depois de gravar, se a função for usada por calculados: «Recalcular os campos que a usam».
+- **Editor de fórmulas dos campos:**
+  - passa a usar o catálogo com as funções do utilizador, no autocompletar, na verificação e na ajuda;
+  - a ajuda ganha uma ligação para a página das funções.
+
+### Fora do F3a
+- Funções dos módulos e das extensões, SDK 1.1.0 e o disjuntor (F3b).
+- Parâmetros opcionais e repetidos nas funções do utilizador.
+- Funções do utilizador que leem campos do registo.
+
+### Validação prevista
+- **Unitários do motor:**
+  - parâmetros: nó `param`, tipos e erros de `{campo}`/`VALOR` dentro do corpo;
+  - avaliação de uma função do utilizador, de uma que chama outra, e dos erros dentro do corpo;
+  - os passos partilhados;
+  - o tipo do resultado verificado ao avaliar;
+  - `buildUserFunctions`: ciclos com o caminho, a ordem, o «volátil» transitivo, a profundidade e os nomes
+    recusados.
+- **E2E:**
+  - CRUD e permissões: só o Administrador;
+  - validações: nome, parâmetros, corpo com erro e ciclos;
+  - uma fórmula de um campo de base e uma de um personalizado (transformar e calcular) que usam a função;
+  - mudar uma função usada: com a mesma assinatura passa; quando partiria uma fórmula, recusa;
+  - apagar em uso recusa;
+  - `usage`;
+  - `try`;
+  - `recompute`;
+  - «volátil» através da função (tarefa noturna);
+  - a auditoria;
+  - o catálogo relido depois do arranque.
+- **Prova por mutação:** no motor (parâmetros, passos, tipo do resultado, ciclos, «volátil») e no serviço
+  (verificação dos dependentes, bloqueio ao apagar).
+- **Browser:**
+  - criar `PRECO_COM_IVA` e experimentar;
+  - usá-la num calculado e ver o valor na ficha;
+  - mudá-la e recalcular;
+  - tentar apagá-la em uso;
+  - pesquisa e filtro do catálogo;
+  - autocompletar dos parâmetros.
+- **Docker:** as imagens constroem.
+
+### Execução do F3a (2026-12-18)
+**Implementado como planeado**, com estes pormenores:
+- **Parâmetros no motor:** `parse(fonte, { params })` e `check`/`compile` com `params` (nomes → tipos). Uma função do
+  utilizador é um `FunctionDef` com `body` (a árvore) e `uses` (as funções que chama, também indiretamente). O
+  intérprete corre o corpo no mesmo `run`, com os parâmetros num âmbito próprio: os passos são os mesmos, e as
+  funções preguiçosas (`SE`, `SE_ERRO`…) dentro do corpo também leem os parâmetros.
+- **Erros com posição:** um erro de passos dentro do corpo passa à posição da chamada na fórmula. Os erros do corpo
+  ao gravar dizem a posição no corpo («Fórmula da função: … (na posição 9)»); os de ciclos não têm posição.
+- **O nome não muda:** o `PATCH` aceita `name` só se for o mesmo, sem distinguir maiúsculas. Sem isto, o nome seria
+  ignorado em silêncio, porque a validação tira os campos desconhecidos.
+- **Mudar parte outras funções:** além das fórmulas dos campos, recusa-se uma mudança que faça outra função do
+  utilizador passar a ter erro (ex.: B passa a dar texto e A soma-lhe 1).
+- **Os campos calculados que a usam** contam-se também através de outras funções (um calculado que usa
+  `COM_IVA_NORMAL`, que chama `PRECO_COM_IVA`).
+- **«Onde se usa»** lê só a sintaxe das fórmulas gravadas e dos corpos, por isso também conta as que chamam uma
+  função com erro.
+- **Controlador do núcleo:** `FormulaFunctionsController` serve os campos de todos os módulos e entrou na lista dos
+  controladores do núcleo do teste estrutural dos módulos.
+
+**Validação:**
+- **Testes novos:** 15 unitários (`user-functions.spec.ts`) e 6 e2e (`formula-functions.e2e-spec.ts`). Bateria
+  completa: 720 e2e e 547 unitários.
+- **Prova por mutação:** 21 de 22 apanhadas, no motor (parâmetros, passos e posição, erros com o nome, tipo do
+  resultado, âmbito nas funções preguiçosas e no `SE_ERRO`, ciclos, `uses` transitivo, volátil, profundidade, funções
+  com erro, tipo declarado) e no serviço (verificação dos dependentes, dependentes transitivos, apagar em uso, outras
+  funções partidas, reler os calculados, cache das fórmulas, catálogo ao avaliar e ao verificar).
+  - A que escapou foi tirar o «reler as regras de base» depois de mudar uma função. No F3a é equivalente: uma regra
+    gravada nunca chama uma função que não exista. Fica, porque no F3b uma extensão que volte a ligar-se devolve
+    funções a regras que tinham ficado de fora.
+- **Browser** (base de testes):
+  - criar `PRECO_COM_IVA` com parâmetros, com o autocompletar dos parâmetros e o erro de `{taxa}` no corpo;
+  - «Experimentar» deu 123;
+  - a função no autocompletar da fórmula de calcular de um campo, e o campo «Com IVA» com 12,30 € na ficha;
+  - «Usada em», com a ligação para o campo, e «Apagar» desligado;
+  - mudar o arredondamento ofereceu recalcular, e a ficha passou a 12,00 €;
+  - uma mudança que partia a fórmula foi recusada com a mensagem.
+- **Docker:** as imagens do backend e do frontend constroem.

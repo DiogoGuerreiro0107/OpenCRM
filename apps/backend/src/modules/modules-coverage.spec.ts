@@ -29,6 +29,8 @@ const CORE_CONTROLLERS = [
   "CustomFieldsController",
   // Regras dos campos (F1): o módulo de cada tipo de registo é verificado no serviço (como nos campos personalizados).
   "FieldRulesController",
+  // Funções das fórmulas (F3a): servem os campos de todos os módulos.
+  "FormulaFunctionsController",
   // Rotas genéricas de fluxos (2b): o módulo de cada fluxo é verificado no serviço (registo de fluxos).
   "WorkflowsController",
   "MenuSettingsController",

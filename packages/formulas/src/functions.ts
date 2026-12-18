@@ -1,4 +1,5 @@
 import { FormulaType, Value, isEmpty } from "./types";
+import type { Node } from "./parser";
 import * as pt from "./pt";
 import * as dates from "./dates";
 import { RoundMode, formatNumber, parseNumber, round15, roundTo, roundToMultiple } from "./numbers";
@@ -8,7 +9,7 @@ import { RoundMode, formatNumber, parseNumber, round15, roundTo, roundToMultiple
  * ajuda) e a implementação. Funções puras e síncronas; `ctx.now` é a hora de relógio de Lisboa.
  */
 
-export type Category = "Texto" | "Números" | "Datas" | "Lógica" | "Conversão" | "Portugal";
+export type Category = "Texto" | "Números" | "Datas" | "Lógica" | "Conversão" | "Portugal" | "Do utilizador";
 
 export interface Param {
   name: string;
@@ -41,6 +42,10 @@ export interface FunctionDef {
   volatile?: boolean;
   /** Verificação extra do número de argumentos (ex.: DATA aceita 1 ou 3). */
   arity?: (count: number) => string | null;
+  /** Função do utilizador (Fase F3a): o corpo, que lê os parâmetros pelo nome. O intérprete corre-o (não usa `impl`). */
+  body?: Node;
+  /** Função do utilizador: as funções que chama, direta ou indiretamente. */
+  uses?: ReadonlySet<string>;
   impl(args: Value[], ctx: CallContext): Value;
   implLazy?(args: Thunk[], ctx: CallContext): Value;
 }

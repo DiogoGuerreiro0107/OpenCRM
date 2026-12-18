@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { Building2, CalendarDays, CheckSquare, Clock, KeyRound, LayoutDashboard, ListChecks, PanelLeft, Puzzle, ScrollText, Settings, ShieldCheck, UserCog, Users, Webhook } from "lucide-react";
+import { Building2, CalendarDays, CheckSquare, Clock, KeyRound, LayoutDashboard, ListChecks, PanelLeft, Puzzle, ScrollText, Settings, ShieldCheck, SquareFunction, UserCog, Users, Webhook } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule } from "./types";
 
@@ -13,6 +13,7 @@ export const coreModule: FrontendModule = {
     { id: "core:companies", label: "Empresas", icon: Building2, to: "/empresas", section: "main", order: 50 },
     { id: "core:contacts", label: "Contactos", icon: Users, to: "/contactos", section: "main", order: 60 },
     { id: "core:custom-fields", label: "Campos", icon: Settings, to: "/configuracoes/campos-personalizados", section: "settings", order: 0, roles: ADMIN_ONLY },
+    { id: "core:formula-functions", label: "Funções", icon: SquareFunction, to: "/configuracoes/funcoes", section: "settings", order: 5, roles: ADMIN_ONLY },
     { id: "core:work-item-types", label: "Tipos de tarefa", icon: ListChecks, to: "/configuracoes/tipos-de-tarefa", section: "settings", order: 10, roles: ADMIN_ONLY },
     { id: "core:menu", label: "Menu", icon: PanelLeft, to: "/configuracoes/menu", section: "settings", order: 15, roles: ADMIN_ONLY },
     { id: "core:users", label: "Utilizadores", icon: UserCog, to: "/configuracoes/utilizadores", section: "settings", order: 40, roles: ADMIN_ONLY },
@@ -35,6 +36,7 @@ export const coreModule: FrontendModule = {
     { path: "/tarefas", page: lazy(() => import("@/pages/tasks/TasksListPage").then((m) => ({ default: m.TasksListPage }))) },
     { path: "/tarefas/tipo/:typeId", page: lazy(() => import("@/pages/tasks/WorkItemTypePage").then((m) => ({ default: m.WorkItemTypePage }))) },
     { path: "/configuracoes/campos-personalizados", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/CustomFieldsSettingsPage").then((m) => ({ default: m.CustomFieldsSettingsPage }))) },
+    { path: "/configuracoes/funcoes", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/FormulaFunctionsSettingsPage").then((m) => ({ default: m.FormulaFunctionsSettingsPage }))) },
     { path: "/configuracoes/tipos-de-tarefa", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/WorkItemTypesSettingsPage").then((m) => ({ default: m.WorkItemTypesSettingsPage }))) },
     { path: "/configuracoes/menu", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/MenuSettingsPage").then((m) => ({ default: m.MenuSettingsPage }))) },
     { path: "/configuracoes/utilizadores", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/UsersSettingsPage").then((m) => ({ default: m.UsersSettingsPage }))) },
