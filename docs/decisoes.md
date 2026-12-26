@@ -1302,3 +1302,37 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Módulo «Cobranças» desligado por omissão**, dependente da faturação. **Área nova «Cobranças»**
   (Administrador, Backoffice, Financeiro); todos os utilizadores com sessão veem.
 
+## Fase 9h: aprovações (2026-12-26)
+
+- **Uma regra por tipo (propostas, encomendas); qualquer condição preenchida chega.** Valor sem IVA acima de X (nas
+  propostas, o do contrato: única + mensal × prazo, sem prazo uma mensalidade; nas encomendas, o subtotal), margem
+  abaixo de Y % (só propostas, sobre esse valor; sem custos não dispara) e um campo personalizado sim/não a «sim».
+  Comparações estritas: 1000 € com o limite 1000 € não pede.
+- **O campo sim/não é a porta da configurabilidade.** Calculado por fórmula, faz qualquer condição (cliente, título,
+  desconto) sem código. Tem de ser BOOLEAN e do mesmo tipo de registo; se o campo mudar de tipo ou for apagado, a
+  regra deixa de o usar (`SetNull` e verificação na leitura).
+- **A aprovação vale para o que foi aprovado (impressão digital).** SHA-256 do cliente, do prazo e das linhas
+  (produto, referência, descrição, faturação, quantidade, preço, desconto, IVA, custo), com os números normalizados.
+  Ao enviar ou confirmar procura-se uma aprovação com a impressão digital atual: mudar o prazo na proposta preparada
+  anula-a, voltar ao que estava faz valer outra vez. Não é preciso apanhar cada edição. O valor do campo sim/não não
+  entra: a aprovação é do conteúdo.
+- **Um pendente por registo, na base de dados:** `pendingFor` único, preenchido com o id do registo só enquanto o
+  pedido está pendente (CHECK). Mais CHECKs: exatamente um registo do tipo certo; pendente sem decisão e decidido com
+  data; recusado com motivo; margem mínima só nas propostas.
+- **Onde entra no fluxo:** dar a proposta como preparada pede sozinho (nota «automaticamente»); enviar e confirmar
+  recusam (409) a explicar porquê e o que fazer; reabrir a proposta e cancelar a encomenda cancelam o pendente. Uma
+  encomenda da API pública com «confirmar» que precisa de aprovação fica em rascunho com o pedido feito (a resposta
+  diz `DRAFT`). Com a regra a deixar de pedir, enviar/confirmar cancela o pendente que sobrar.
+- **Decidir com o registo mudado cancela o pedido** (fica gravado com o motivo) e responde 409: quem pediu tem de
+  pedir outra vez. Decidir só enquanto o registo está antes de enviar/confirmar.
+- **Quem faz o quê:** pedir é de quem escreve na área do registo (propostas ou encomendas: `@WriteRoles` largo na
+  rota e a área verificada no serviço); aprovar, recusar e mudar as regras, da área nova **«Aprovações»** (por
+  omissão só o Administrador); cancelar, de quem pediu ou de quem aprova. Quem pediu não decide o próprio pedido,
+  salvo com a opção da regra.
+- **Margens só a quem vê custos:** a quem não as vê, o motivo diz «Margem abaixo do mínimo» sem números e a margem não
+  vem na resposta. A timeline e os webhooks levam sempre a versão sem números.
+- **O pedido fica fora do dicionário dos campos:** é um histórico de decisões, sem campos que se editem.
+- **Avisos:** timeline do registo (e do negócio da proposta), webhooks `approval.requested`/`approval.decided`
+  publicados depois de gravar, tempo real (`approvals`), auditoria das decisões e das regras.
+- **Módulo «Aprovações» desligado por omissão:** muda o fluxo das propostas e encomendas, liga-se quando se quiser.
+  Sem dependências: cada tipo só pede aprovação com o seu módulo ligado.

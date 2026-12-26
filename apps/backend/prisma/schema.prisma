@@ -71,6 +71,8 @@ model User {
   receivablesAssigned   Receivable[]          @relation("ReceivableAssignee")
   collectionEntries     CollectionEntry[]     @relation("CollectionEntryUser")
   receivableSyncs       ReceivableSync[]      @relation("ReceivableSyncRequestedBy")
+  approvalsRequested    ApprovalRequest[]     @relation("ApprovalRequestedBy")
+  approvalsDecided      ApprovalRequest[]     @relation("ApprovalDecidedBy")
 }
 
 enum TimelineEventType {
@@ -777,6 +779,7 @@ model CustomField {
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   values              CustomFieldValue[]
+  approvalPolicies    ApprovalPolicy[]
   ruleRuns            FieldRuleRun[]
 
   @@unique([entityType, scopeId, fieldName])
@@ -1258,21 +1261,21 @@ enum SalesOrderStatus {
 /// Encomenda de cliente (Fase 6a). Valores indicativos, sem IVA por linha; a fatura sai do programa de faturação.
 /// Cliente = empresa e/ou contacto (CHECK na migração). `searchText` por trigger (número, referência, cliente).
 model SalesOrder {
-  id                String           @id @default(uuid())
-  number            Int              @unique @default(autoincrement())
-  status            SalesOrderStatus @default(DRAFT)
+  id                String            @id @default(uuid())
+  number            Int               @unique @default(autoincrement())
+  status            SalesOrderStatus  @default(DRAFT)
   companyId         String?
-  company           Company?         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company           Company?          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   contactId         String?
-  contact           Contact?         @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  contact           Contact?          @relation(fields: [contactId], references: [id], onDelete: Restrict)
   assigneeId        String?
-  assignee          User?            @relation("SalesOrderAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assignee          User?             @relation("SalesOrderAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   customerReference String?
   deliveryAddress   String?
   notes             String?
-  subtotal          Decimal          @default(0) @db.Decimal(14, 2)
-  vatTotal          Decimal          @default(0) @db.Decimal(14, 2)
-  total             Decimal          @default(0) @db.Decimal(14, 2)
+  subtotal          Decimal           @default(0) @db.Decimal(14, 2)
+  vatTotal          Decimal           @default(0) @db.Decimal(14, 2)
+  total             Decimal           @default(0) @db.Decimal(14, 2)
   confirmedAt       DateTime?
   shippedAt         DateTime?
   deliveredAt       DateTime?
@@ -1281,16 +1284,17 @@ model SalesOrder {
   /// Quando se criou a tarefa «Preparar encomenda» (Fase 6c): uma vez por encomenda, reclamada antes de criar.
   preparationTaskAt DateTime?
   createdById       String?
-  createdBy         User?            @relation("SalesOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
-  searchText        String           @default("")
+  createdBy         User?             @relation("SalesOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  searchText        String            @default("")
   lines             SalesOrderLine[]
   /// Tarefas ligadas (Fase 6c: «Preparar encomenda»).
   workItems         WorkItem[]
   /// Expedições (Fase 6d): cada envio, total ou parcial.
   shipments         Shipment[]
   billingRequest    BillingRequest?
+  approvals         ApprovalRequest[]
 
   @@index([status, createdAt])
   @@index([createdAt, id])
@@ -1643,45 +1647,46 @@ enum ProposalLineBilling {
 /// estado). Documento interno, sem valor comercial ou fiscal: o cliente recebe a proposta de outro programa, e aqui
 /// fica só a referência dela.
 model Proposal {
-  id                String         @id @default(uuid())
-  number            Int            @unique @default(autoincrement())
+  id                String            @id @default(uuid())
+  number            Int               @unique @default(autoincrement())
   title             String
-  status            ProposalStatus @default(DRAFT)
+  status            ProposalStatus    @default(DRAFT)
   companyId         String?
-  company           Company?       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company           Company?          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   contactId         String?
-  contact           Contact?       @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  contact           Contact?          @relation(fields: [contactId], references: [id], onDelete: Restrict)
   dealId            String?
-  deal              Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  deal              Deal?             @relation(fields: [dealId], references: [id], onDelete: SetNull)
   assigneeId        String?
-  assignee          User?          @relation("ProposalAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  validUntil        DateTime?      @db.Date
+  assignee          User?             @relation("ProposalAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  validUntil        DateTime?         @db.Date
   /// Duração do contrato, em meses, para as linhas mensais (1–120; CHECK na migração).
   termMonths        Int?
   /// O número do documento emitido noutro programa (globaltoner-orcamentos, faturação).
   externalReference String?
   notes             String?
   /// Totais guardados, por periodicidade, recalculados pelo servidor a cada mudança nas linhas.
-  oneOffSubtotal    Decimal        @default(0) @db.Decimal(14, 2)
-  oneOffVat         Decimal        @default(0) @db.Decimal(14, 2)
-  oneOffTotal       Decimal        @default(0) @db.Decimal(14, 2)
-  oneOffCost        Decimal        @default(0) @db.Decimal(14, 2)
-  monthlySubtotal   Decimal        @default(0) @db.Decimal(14, 2)
-  monthlyVat        Decimal        @default(0) @db.Decimal(14, 2)
-  monthlyTotal      Decimal        @default(0) @db.Decimal(14, 2)
-  monthlyCost       Decimal        @default(0) @db.Decimal(14, 2)
+  oneOffSubtotal    Decimal           @default(0) @db.Decimal(14, 2)
+  oneOffVat         Decimal           @default(0) @db.Decimal(14, 2)
+  oneOffTotal       Decimal           @default(0) @db.Decimal(14, 2)
+  oneOffCost        Decimal           @default(0) @db.Decimal(14, 2)
+  monthlySubtotal   Decimal           @default(0) @db.Decimal(14, 2)
+  monthlyVat        Decimal           @default(0) @db.Decimal(14, 2)
+  monthlyTotal      Decimal           @default(0) @db.Decimal(14, 2)
+  monthlyCost       Decimal           @default(0) @db.Decimal(14, 2)
   preparedAt        DateTime?
   sentAt            DateTime?
   acceptedAt        DateTime?
   rejectedAt        DateTime?
   rejectReason      String?
   createdById       String?
-  createdBy         User?          @relation("ProposalCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
-  searchText        String         @default("")
+  createdBy         User?             @relation("ProposalCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  searchText        String            @default("")
   lines             ProposalLine[]
   workItems         WorkItem[]
+  approvals         ApprovalRequest[]
 
   @@index([status, createdAt])
   @@index([createdAt, id])
@@ -2149,4 +2154,65 @@ model ReceivableSync {
   ignored       Int                  @default(0)
 
   @@index([startedAt, id])
+}
+
+// ---------------------------------------------------------------------------------------------- aprovações (9h)
+
+enum ApprovalEntity {
+  PROPOSAL
+  ORDER
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A regra de aprovação de um tipo de registo (Fase 9h). Uma condição chega; sem nenhuma, nada pede aprovação.
+model ApprovalPolicy {
+  entityType   ApprovalEntity @id
+  /// Valor sem IVA acima do qual pede aprovação (nas propostas, o valor do contrato).
+  amountAbove  Decimal?       @db.Decimal(14, 2)
+  /// Margem (%) abaixo da qual pede aprovação (só propostas).
+  marginBelow  Decimal?       @db.Decimal(5, 2)
+  /// Campo personalizado sim/não (pode ser calculado por fórmula): «sim» pede aprovação.
+  flagFieldId  String?
+  flagField    CustomField?   @relation(fields: [flagFieldId], references: [id], onDelete: SetNull)
+  /// Quem pediu pode aprovar o próprio pedido.
+  selfApproval Boolean        @default(false)
+  updatedAt    DateTime       @updatedAt
+}
+
+/// Um pedido de aprovação de uma proposta ou encomenda (Fase 9h). Vale para o que foi pedido (a impressão digital):
+/// se o registo mudar, é preciso pedir outra vez. No máximo um pendente por registo (`pendingFor`, único).
+model ApprovalRequest {
+  id            String         @id @default(uuid())
+  entityType    ApprovalEntity
+  proposalId    String?
+  proposal      Proposal?      @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  orderId       String?
+  order         SalesOrder?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status        ApprovalStatus @default(PENDING)
+  /// O id do registo enquanto pendente (único): um pendente de cada vez.
+  pendingFor    String?        @unique
+  /// As condições que dispararam: [{ kind: "amount" | "margin" | "field", text }].
+  reasons       Json           @default("[]")
+  amount        Decimal        @db.Decimal(14, 2)
+  marginPct     Decimal?       @db.Decimal(7, 2)
+  fingerprint   String
+  requestNote   String?
+  requestedById String?
+  requestedBy   User?          @relation("ApprovalRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedAt   DateTime       @default(now())
+  decidedById   String?
+  decidedBy     User?          @relation("ApprovalDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt     DateTime?
+  decisionNote  String?
+
+  @@index([status, requestedAt, id])
+  @@index([proposalId, requestedAt])
+  @@index([orderId, requestedAt])
+  @@index([requestedById])
 }

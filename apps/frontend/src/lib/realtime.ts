@@ -59,12 +59,14 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   stock: ["stock", "products", "orders", "timeline", "tasks", "agenda", "purchase-suggestions"],
   "product-categories": ["product-categories", "products"],
   // Encomendas (Fase 6a); reservam e gastam stock (6b).
-  orders: ["orders", "timeline", "products", "stock", "tasks", "agenda", "purchase-suggestions"],
+  orders: ["orders", "timeline", "products", "stock", "tasks", "agenda", "purchase-suggestions", "approvals"],
   // Compras a fornecedor (Fase 6c): as receções dão entrada no stock e servem as encomendas à espera.
   // Transportadoras (Fase 6d): o seletor das expedições e a página de Configurações.
   carriers: ["carriers", "orders"],
   // Propostas internas (Fase 8a): escrevem na timeline delas e na do negócio ligado.
-  proposals: ["proposals", "timeline"],
+  proposals: ["proposals", "timeline", "approvals"],
+  // Aprovações (Fase 9h): pedidos e decisões (o cartão das fichas, a página) e a timeline do registo.
+  approvals: ["approvals", "timeline"],
   // Equipamentos dos clientes (Fase 9a); a ficha mostra os contratos e as leituras (9b).
   equipment: ["equipment", "timeline", "contracts"],
   // Contratos e contadores (Fase 9b): os períodos dependem das leituras e dos equipamentos do contrato.

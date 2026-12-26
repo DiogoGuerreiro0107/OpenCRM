@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -396,6 +396,17 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     // Depende da faturação, desligada por omissão.
     defaultEnabled: false,
     permissions: ["data:collections:write", "data:dailyWork:write", "jobs:schedule"],
+  },
+  {
+    id: "aprovacoes",
+    label: "Aprovações",
+    description:
+      "Aprovação das propostas e encomendas que passam um valor, ficam abaixo de uma margem ou têm um campo sim/não (que pode ser calculado por fórmula) a sim: a proposta pede a aprovação ao ser preparada e só se envia (a encomenda só se confirma) com ela; se mudar depois, pede-se outra vez.",
+    // Funciona com as propostas e/ou as encomendas; cada tipo só pede aprovação com o seu módulo ligado.
+    dependsOn: [],
+    // Muda o fluxo das propostas e encomendas: liga-se quando se quiser.
+    defaultEnabled: false,
+    permissions: ["data:approvals:write", "data:proposals:write", "data:orders:write", "webhooks:emit"],
   },
 ];
 

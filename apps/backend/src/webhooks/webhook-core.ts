@@ -20,6 +20,8 @@ export const EVENT_CATALOG = {
   "order.invoiced": "Fatura da encomenda emitida no programa de faturação (número e id externo)",
   "proposal.created": "Proposta interna criada (sem custos nem margens)",
   "proposal.status_changed": "Proposta interna mudou de estado (preparada, reaberta, enviada, aceite, rejeitada com o motivo)",
+  "approval.requested": "Pedido de aprovação de uma proposta ou encomenda (Fase 9h), com os motivos (sem margens)",
+  "approval.decided": "Pedido de aprovação aprovado, recusado (com o motivo) ou cancelado",
   "automation.deal_moved": "Uma automação moveu um negócio",
   "automation.triggered": "Uma automação disparou um webhook (nome por omissão)",
   "webhook.test": "Evento de teste enviado a partir da página de webhooks",

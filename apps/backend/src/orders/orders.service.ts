@@ -15,6 +15,7 @@ import { WebhooksService } from "../webhooks/webhooks.service";
 import { trackingUrl } from "./carriers.service";
 import { linkExternalId, OrderIntake, resolveCustomer, resolveLines } from "./order-intake";
 import { apiKeyProvider } from "../public-api/external-provider";
+import { ApprovalEvents, ApprovalsService } from "../approvals/approvals.service";
 import { CancelOrderDto, CreateOrderDto, CreateOrderLineDto, FinishOrderDto, QueryOrdersDto, ShipOrderDto, UpdateOrderDto, UpdateOrderLineDto, UpdateShipmentDto } from "./dto/order.dto";
 
 /** No máximo isto por encomenda: as linhas vêm sempre todas com a encomenda. */
@@ -118,6 +119,7 @@ export class OrdersService {
     private readonly modules: ModulesService,
     private readonly preparation: OrderPreparationService,
     private readonly webhooks: WebhooksService,
+    private readonly approvals: ApprovalsService,
   ) {}
 
   /** As encomendas reservam e gastam stock (Fase 6b) com o módulo «Stock» ligado (as encomendas estão, se cá chegou). */
@@ -502,7 +504,9 @@ export class OrdersService {
 
   /** Confirmar: reserva o disponível, por linha (Fase 6b); o resto aguarda stock. */
   async confirm(id: string, userId: string) {
-    const served = await lockedTransaction(this.prisma, (tx) => this.confirmLocked(tx, id, userId));
+    const approvalEvents: ApprovalEvents = [];
+    const served = await lockedTransaction(this.prisma, (tx) => this.confirmLocked(tx, id, userId, approvalEvents));
+    this.approvals.publish(approvalEvents);
     // Completa logo ao confirmar não pede tarefa (quem confirma já sabe); outras que fiquem completas, sim.
     served.delete(id);
     await this.preparation.afterAllocation(served, userId);
@@ -512,12 +516,14 @@ export class OrdersService {
   }
 
   /** Confirma dentro da transação (também a das encomendas vindas da API, Fase 6e). Devolve as encomendas servidas. */
-  private async confirmLocked(tx: Tx, id: string, userId: string) {
+  private async confirmLocked(tx: Tx, id: string, userId: string, approvalEvents: ApprovalEvents) {
     const order = await this.lock(tx, id);
     this.assertFrom(order, "confirm");
     const full = await tx.salesOrder.findUniqueOrThrow({ where: { id }, select: { companyId: true, contactId: true, _count: { select: { lines: true } } } });
     if (full._count.lines === 0) throw new BadRequestException("Acrescenta pelo menos uma linha antes de confirmar");
     if (!full.companyId && !full.contactId) throw new BadRequestException("Indica o cliente antes de confirmar");
+    // Aprovações (Fase 9h): só se confirma com a aprovação válida, quando a regra a pede.
+    await this.approvals.gate(tx, "ORDER", id, userId, approvalEvents);
     const reserves = this.reservationsApply();
     const productIds = reserves ? await this.lineProducts(tx, id) : [];
     await lockProducts(tx, productIds);
@@ -538,6 +544,7 @@ export class OrdersService {
    */
   async createFromIntake(intake: OrderIntake, userId: string) {
     const { id } = intake;
+    const approvalEvents: ApprovalEvents = [];
     const served = await lockedTransaction(this.prisma, async (tx) => {
       await linkExternalId(tx, intake.externalLink, id);
       const customer = await resolveCustomer(tx, intake.customer);
@@ -572,8 +579,15 @@ export class OrdersService {
       if (customer.created.contact && customer.contact) {
         await tx.timelineEvent.create({ data: { entityType: "CONTACT", entityId: customer.contact.id, type: "SYSTEM", description: `Contacto "${customer.contact.name}" criado ${createdBy}.`, userId } });
       }
-      return intake.confirm ? this.confirmLocked(tx, id, userId) : null;
+      if (!intake.confirm) return null;
+      // Aprovações (Fase 9h): se a regra a pedir, fica em rascunho com o pedido feito (confirma-se depois de aprovada).
+      if (await this.approvals.autoRequest(tx, "ORDER", id, userId, approvalEvents)) {
+        await this.note(tx, id, "Fica em rascunho à espera de aprovação (confirma-se depois de aprovada)", userId);
+        return null;
+      }
+      return this.confirmLocked(tx, id, userId, approvalEvents);
     });
+    this.approvals.publish(approvalEvents);
     const view = await this.findOne(id);
     this.webhooks.trigger("order.created", this.eventBase({ ...view, status: "DRAFT" }));
     if (served) {
@@ -773,6 +787,7 @@ export class OrdersService {
   /** Cancelar liberta as reservas, e o que fica disponível vai para as encomendas à espera (Fase 6b). */
   async cancel(id: string, dto: CancelOrderDto, userId: string) {
     const reason = dto.reason.trim();
+    const approvalEvents: ApprovalEvents = [];
     const { served, from } = await lockedTransaction(this.prisma, async (tx) => {
       const order = await this.lock(tx, id);
       if (order.status !== "DRAFT" && order.status !== "CONFIRMED") {
@@ -787,10 +802,12 @@ export class OrdersService {
       if (reserved.length) await tx.salesOrderLine.updateMany({ where: { orderId: id, reservedQuantity: { gt: 0 } }, data: { reservedQuantity: 0 } });
       await tx.salesOrder.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date(), cancelReason: reason } });
       await this.note(tx, id, `Encomenda cancelada: ${reason}`, userId);
+      await this.approvals.cancelPending(tx, "ORDER", id, userId, "A encomenda foi cancelada", approvalEvents);
       if (reserved.length) await this.note(tx, id, `Reservas libertadas: ${reserved.map((l) => reservationText(Number(l.reservedQuantity), l)).join("; ")}`, userId);
       const served = this.reservationsApply() ? await this.allocate(tx, [...new Set(reserved.map((l) => l.productId!))].sort(), userId) : new Set<string>();
       return { served, from: order.status };
     });
+    this.approvals.publish(approvalEvents);
     await this.preparation.afterAllocation(served, userId);
     const view = await this.findOne(id);
     this.statusChanged(view, from, reason);

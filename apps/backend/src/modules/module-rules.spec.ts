@@ -9,10 +9,10 @@ describe("manifestos reais", () => {
     expect(manifestProblems()).toEqual([]);
   });
 
-  it("todos estão ativos por omissão (instalar a funcionalidade não muda o comportamento de ninguém), menos a faturação e as cobranças", () => {
+  it("todos estão ativos por omissão (instalar a funcionalidade não muda o comportamento de ninguém), menos a faturação, as cobranças e as aprovações", () => {
     // A faturação (Fase 7a) é nova e não faz nada até alguém escolher o programa e pedir faturas: desligada. As
-    // cobranças (9g) dependem dela.
-    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao", "cobrancas"]);
+    // cobranças (9g) dependem dela. As aprovações (9h) mudam o fluxo das propostas e encomendas: liga-se quando se quiser.
+    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao", "cobrancas", "aprovacoes"]);
   });
 
   it("cada módulo tem etiqueta e descrição", () => {
