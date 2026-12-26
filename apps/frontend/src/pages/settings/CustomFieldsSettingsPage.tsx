@@ -27,6 +27,7 @@ const ENTITY_TABS: { value: CustomFieldEntityType; label: string }[] = [
   { value: "PROPOSAL", label: "Propostas" },
   { value: "EQUIPMENT", label: "Equipamentos" },
   { value: "CONTRACT", label: "Contratos" },
+  { value: "RECEIVABLE", label: "Cobranças" },
 ];
 
 const isEntityTab = (value: string | null): value is CustomFieldEntityType => ENTITY_TABS.some((t) => t.value === value);
@@ -44,6 +45,7 @@ export function CustomFieldsSettingsPage() {
   const proposalsOn = useModuleEnabled("propostas");
   const equipmentOn = useModuleEnabled("equipamentos");
   const contractsOn = useModuleEnabled("contratos");
+  const collectionsOn = useModuleEnabled("cobrancas");
   const [params, setParams] = useSearchParams();
   const requested = params.get("entidade");
   const entityType: CustomFieldEntityType = isEntityTab(requested) ? requested : "COMPANY";
@@ -86,7 +88,7 @@ export function CustomFieldsSettingsPage() {
       </p>
 
       <div className="flex gap-2 border-b border-border">
-        {ENTITY_TABS.filter((tab) => (tab.value !== "PRODUCT" || productsOn) && (tab.value !== "ORDER" || ordersOn) && (tab.value !== "PROPOSAL" || proposalsOn) && (tab.value !== "EQUIPMENT" || equipmentOn) && (tab.value !== "CONTRACT" || contractsOn)).map((tab) => (
+        {ENTITY_TABS.filter((tab) => (tab.value !== "PRODUCT" || productsOn) && (tab.value !== "ORDER" || ordersOn) && (tab.value !== "PROPOSAL" || proposalsOn) && (tab.value !== "EQUIPMENT" || equipmentOn) && (tab.value !== "CONTRACT" || contractsOn) && (tab.value !== "RECEIVABLE" || collectionsOn)).map((tab) => (
           <button
             key={tab.value}
             onClick={() => setEntityType(tab.value)}

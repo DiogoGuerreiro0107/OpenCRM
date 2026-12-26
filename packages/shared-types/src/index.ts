@@ -364,7 +364,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE";
 
 export type CustomFieldType =
   | "TEXT"
@@ -659,7 +659,7 @@ export interface EmailTemplate {
 }
 
 /** Gatilhos e ações das automações (Fase 3a): códigos dos registos do servidor (src/automations/registry/). */
-export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED" | "VALIDITY_ENDING" | "READING_MISSING" | "SLA_AT_RISK" | "SLA_BREACHED";
+export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED" | "VALIDITY_ENDING" | "READING_MISSING" | "SLA_AT_RISK" | "SLA_BREACHED" | "RECEIVABLE_OVERDUE" | "PROMISE_BROKEN";
 
 export type AutomationActionType = "MOVE_TO_STEP" | "WEBHOOK" | "CREATE_WORK_ITEM" | "ASSIGN";
 
@@ -1739,4 +1739,85 @@ export interface EmailIntakeMessage {
   textBody: string | null;
   sentAt: string;
   attachments: Array<{ id: string; filename: string; mimeType: string; size: number }>;
+}
+
+// ---------------------------------------------------------------------------------------------- cobranças (9g)
+
+export type ReceivableStatus = "OPEN" | "SETTLED";
+export type CollectionEntryKind = "CONTACT" | "PROMISE";
+export type CollectionChannel = "TELEFONE" | "EMAIL" | "WHATSAPP" | "PRESENCIAL" | "CARTA";
+export type PromiseState = "PENDING" | "KEPT" | "BROKEN";
+
+/** Documento em dívida (Fase 9g): os dados vêm do programa de faturação; o cliente, o responsável e as observações são do CRM. */
+export interface Receivable {
+  id: string;
+  provider: string;
+  externalId: string;
+  documentNumber: string;
+  /** AAAA-MM-DD. */
+  issueDate: string | null;
+  dueDate: string;
+  total: number;
+  openAmount: number;
+  customerName: string | null;
+  customerTaxId: string | null;
+  reference: string | null;
+  company: { id: string; name: string } | null;
+  contact: { id: string; name: string } | null;
+  order: { id: string; number: number } | null;
+  status: ReceivableStatus;
+  settledAt: string | null;
+  assignee: { id: string; name: string } | null;
+  notes: string | null;
+  overdue: boolean;
+  daysOverdue: number;
+  /** A promessa mais recente. */
+  promise: { promisedDate: string; promisedAmount: number; openAmountAtEntry: number; state: PromiseState } | null;
+  lastContactAt: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+export interface CollectionEntry {
+  id: string;
+  kind: CollectionEntryKind;
+  channel: CollectionChannel | null;
+  summary: string | null;
+  promisedDate: string | null;
+  promisedAmount: number | null;
+  openAmountAtEntry: number;
+  state: PromiseState | null;
+  user: { id: string; name: string } | null;
+  createdAt: string;
+}
+
+export interface ReceivableDetail extends Receivable {
+  entries: CollectionEntry[];
+}
+
+export interface ReceivableSummary {
+  openAmount: number;
+  openCount: number;
+  overdueAmount: number;
+  overdueCount: number;
+  notDueAmount: number;
+  brokenPromises: number;
+}
+
+export interface ReceivableSync {
+  id: string;
+  provider: string;
+  status: "RUNNING" | "OK" | "FAILED";
+  trigger: string;
+  requestedBy: { id: string; name: string } | null;
+  startedAt: string;
+  finishedAt: string | null;
+  programAsOf: string | null;
+  source: string | null;
+  error: string | null;
+  documents: number;
+  created: number;
+  settled: number;
+  reopened: number;
+  ignored: number;
 }

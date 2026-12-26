@@ -19,6 +19,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         proposal: { searchText: true },
         equipment: { searchText: true, serialKey: true },
         contract: { searchText: true },
+        receivable: { searchText: true },
       },
     });
   }

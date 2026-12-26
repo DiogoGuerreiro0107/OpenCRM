@@ -68,6 +68,9 @@ model User {
   fieldSettings         FieldSetting[]
   formulaFunctions      FormulaFunction[]
   fieldRuleRuns         FieldRuleRun[]
+  receivablesAssigned   Receivable[]          @relation("ReceivableAssignee")
+  collectionEntries     CollectionEntry[]     @relation("CollectionEntryUser")
+  receivableSyncs       ReceivableSync[]      @relation("ReceivableSyncRequestedBy")
 }
 
 enum TimelineEventType {
@@ -175,6 +178,8 @@ model Company {
   /// Equipamentos do cliente (Fase 9a).
   equipment      Equipment[]
   contracts      Contract[]
+  /// Documentos em dívida (Fase 9g).
+  receivables    Receivable[]
 
   @@index([ownerId])
   @@index([name, id])
@@ -213,6 +218,8 @@ model Contact {
   /// Equipamentos do cliente (Fase 9a).
   equipment   Equipment[]
   contracts   Contract[]
+  /// Documentos em dívida (Fase 9g).
+  receivables Receivable[]
 
   @@index([companyId])
   @@index([ownerId])
@@ -1550,6 +1557,8 @@ model BillingRequest {
   requestedBy    User?                @relation("BillingRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
+  /// O documento em dívida desta fatura, quando o programa o dá (Fase 9g).
+  receivables    Receivable[]
 
   @@index([status, nextAttemptAt])
   @@index([createdAt, id])
@@ -2019,4 +2028,125 @@ model TaskChecklistItem {
   createdAt    DateTime  @default(now())
 
   @@index([workItemId, sortOrder])
+}
+
+// ---------------------------------------------------------------------------------------------- cobranças (9g)
+
+enum ReceivableStatus {
+  OPEN
+  SETTLED
+}
+
+enum CollectionEntryKind {
+  CONTACT
+  PROMISE
+}
+
+enum CollectionChannel {
+  TELEFONE
+  EMAIL
+  WHATSAPP
+  PRESENCIAL
+  CARTA
+}
+
+enum ReceivableSyncStatus {
+  RUNNING
+  OK
+  FAILED
+}
+
+/// Documento em dívida (Fase 9g, docs/plano-fase-9-extras.md). Os dados do documento vêm do programa de faturação
+/// (que regista os recebimentos e manda nos saldos); o CRM junta o cliente, o responsável, as observações e o registo
+/// da cobrança. Um documento que deixa de vir na lista do programa ficou pago.
+model Receivable {
+  id               String            @id @default(uuid())
+  /// O programa de onde veio (ex.: "simulado"): com o id externo, identifica o documento.
+  provider         String
+  externalId       String
+  documentNumber   String
+  issueDate        DateTime?         @db.Date
+  dueDate          DateTime          @db.Date
+  total            Decimal           @db.Decimal(12, 2)
+  /// O que falta receber (0 quando pago).
+  openAmount       Decimal           @db.Decimal(12, 2)
+  /// O cliente segundo o programa.
+  customerName     String?
+  customerTaxId    String?
+  /// A referência do CRM que o programa devolveu (o código da encomenda), se a souber.
+  reference        String?
+  companyId        String?
+  company          Company?          @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contactId        String?
+  contact          Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  billingRequestId String?
+  billingRequest   BillingRequest?   @relation(fields: [billingRequestId], references: [id], onDelete: SetNull)
+  status           ReceivableStatus  @default(OPEN)
+  settledAt        DateTime?
+  assigneeId       String?
+  assignee         User?             @relation("ReceivableAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  notes            String?
+  firstSeenAt      DateTime          @default(now())
+  lastSeenAt       DateTime          @default(now())
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  /// Número do documento, nome e NIF do cliente, sem acentos. Trigger.
+  searchText       String            @default("")
+  entries          CollectionEntry[]
+
+  @@unique([provider, externalId])
+  @@index([status, dueDate, id])
+  @@index([status, settledAt, id])
+  @@index([companyId])
+  @@index([contactId])
+  @@index([assigneeId])
+  @@index([billingRequestId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+/// Registo da cobrança de um documento (Fase 9g): um contacto feito ou uma promessa de pagamento.
+model CollectionEntry {
+  id                String              @id @default(uuid())
+  receivableId      String
+  receivable        Receivable          @relation(fields: [receivableId], references: [id], onDelete: Cascade)
+  kind              CollectionEntryKind
+  channel           CollectionChannel?
+  summary           String?
+  /// Só nas promessas: a data e o valor prometidos.
+  promisedDate      DateTime?           @db.Date
+  promisedAmount    Decimal?            @db.Decimal(12, 2)
+  /// O que estava em dívida quando se registou (para saber se a promessa foi cumprida).
+  openAmountAtEntry Decimal             @db.Decimal(12, 2)
+  userId            String?
+  user              User?               @relation("CollectionEntryUser", fields: [userId], references: [id], onDelete: SetNull)
+  createdAt         DateTime            @default(now())
+
+  @@index([receivableId, createdAt])
+  @@index([kind, promisedDate])
+}
+
+/// Uma atualização das dívidas a partir do programa de faturação (Fase 9g). Uma de cada vez (o trinco único).
+model ReceivableSync {
+  id            String               @id @default(uuid())
+  provider      String
+  status        ReceivableSyncStatus @default(RUNNING)
+  runningLock   String?              @unique
+  /// "manual" («Atualizar agora») ou "job" (a tarefa agendada).
+  trigger       String
+  requestedById String?
+  requestedBy   User?                @relation("ReceivableSyncRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  startedAt     DateTime             @default(now())
+  finishedAt    DateTime?
+  programAsOf   DateTime?
+  source        String?
+  error         String?
+  /// Documentos em aberto na lista do programa (sem os ignorados).
+  documents     Int                  @default(0)
+  created       Int                  @default(0)
+  settled       Int                  @default(0)
+  reopened      Int                  @default(0)
+  /// Documentos com saldo 0 ou negativo (notas de crédito, adiantamentos): não entram.
+  ignored       Int                  @default(0)
+
+  @@index([startedAt, id])
 }

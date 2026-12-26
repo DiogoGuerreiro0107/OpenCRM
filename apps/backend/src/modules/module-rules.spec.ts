@@ -9,9 +9,10 @@ describe("manifestos reais", () => {
     expect(manifestProblems()).toEqual([]);
   });
 
-  it("todos estão ativos por omissão (instalar a funcionalidade não muda o comportamento de ninguém), menos a faturação", () => {
-    // A faturação (Fase 7a) é nova e não faz nada até alguém escolher o programa e pedir faturas: desligada.
-    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao"]);
+  it("todos estão ativos por omissão (instalar a funcionalidade não muda o comportamento de ninguém), menos a faturação e as cobranças", () => {
+    // A faturação (Fase 7a) é nova e não faz nada até alguém escolher o programa e pedir faturas: desligada. As
+    // cobranças (9g) dependem dela.
+    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao", "cobrancas"]);
   });
 
   it("cada módulo tem etiqueta e descrição", () => {
@@ -79,7 +80,7 @@ describe("dependências", () => {
     expect(activeDependents("deals", set("deals", "leads"), manifests)).toEqual([]);
   });
 
-  it("o stock (5b) e as encomendas (6a) dependem dos produtos, as compras (6c) dos produtos e do stock, os contratos (9b) dos equipamentos, o SLA (9c) das assistências, a entrada por email (9f) do email; desde a 3b as automações correm por tipo de registo", () => {
+  it("o stock (5b) e as encomendas (6a) dependem dos produtos, as compras (6c) dos produtos e do stock, os contratos (9b) dos equipamentos, o SLA (9c) das assistências, a entrada por email (9f) do email, as cobranças (9g) da faturação; desde a 3b as automações correm por tipo de registo", () => {
     expect(MODULE_MANIFESTS.filter((x) => x.dependsOn.length > 0).map((x) => [x.id, x.dependsOn])).toEqual([
       ["stock", ["produtos"]],
       ["encomendas", ["produtos"]],
@@ -88,6 +89,7 @@ describe("dependências", () => {
       ["entrada-email", ["email"]],
       ["compras", ["produtos", "stock"]],
       ["faturacao", ["encomendas"]],
+      ["cobrancas", ["faturacao"]],
     ]);
   });
 });

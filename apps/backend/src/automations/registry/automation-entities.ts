@@ -4,6 +4,9 @@ import { WorkflowEntityType } from "../../workflows/workflow-registry";
 import { AutomationField } from "./conditions";
 import { proposalCode } from "../../proposals/proposal-math";
 import { contractCode } from "../../contracts/contract-rules";
+import { daysOverdue } from "../../receivables/receivable-rules";
+import { dayIn } from "../../common/time-zone";
+import { DEFAULT_TIME_ZONE } from "../../time-entries/time-entry-rules";
 
 /**
  * Tipos de registo com automações (Fase 3a; tarefas e leads na 3b; docs/plano-fase-3-automacoes.md). Um módulo novo
@@ -268,6 +271,58 @@ export const AUTOMATION_ENTITIES = {
     },
     labels: async (prisma, ids) =>
       new Map((await prisma.contract.findMany({ where: { id: { in: ids } }, select: { id: true, number: true, title: true } })).map((c) => [c.id, `${contractCode(c.number)} ${c.title}`])),
+  },
+  /**
+   * Documentos em dívida (módulo cobrancas, Fase 9g): sem fluxo. Condições pelo responsável, o valor em dívida e os
+   * dias de atraso. Responsável: o da cobrança, senão o do cliente. A tarefa criada liga-se ao cliente.
+   */
+  RECEIVABLE: {
+    label: "Cobranças",
+    module: "cobrancas",
+    workflowEntity: null,
+    customFieldEntity: "RECEIVABLE",
+    fields: [
+      { name: "assigneeId", label: "Responsável", kind: "user" },
+      { name: "openAmount", label: "Valor em dívida", kind: "number" },
+      { name: "daysOverdue", label: "Dias de atraso", kind: "number" },
+    ],
+    changeTracked: [],
+    ownerField: "assigneeId",
+    variables: { numero: "Número do documento", cliente: "Cliente", em_divida: "Valor em dívida", vencimento: "Vencimento", dias_atraso: "Dias de atraso" },
+    load: async (prisma, id) => {
+      const r = await prisma.receivable.findUnique({
+        where: { id },
+        include: { company: { select: { name: true, ownerId: true } }, contact: { select: { name: true, ownerId: true } } },
+      });
+      if (!r) return null;
+      const due = r.dueDate.toISOString().slice(0, 10);
+      const late = r.status === "OPEN" ? daysOverdue(due, dayIn(new Date(), DEFAULT_TIME_ZONE)) : 0;
+      const open = Number(r.openAmount);
+      return {
+        values: { assigneeId: r.assigneeId, openAmount: open, daysOverdue: late },
+        workflowId: null,
+        stepId: null,
+        ownerId: r.assigneeId ?? r.company?.ownerId ?? r.contact?.ownerId ?? null,
+        links: { companyId: r.companyId, contactId: r.contactId },
+        variables: {
+          numero: r.documentNumber,
+          cliente: r.company?.name ?? r.contact?.name ?? r.customerName,
+          em_divida: new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" }).format(open),
+          vencimento: `${due.slice(8, 10)}/${due.slice(5, 7)}/${due.slice(0, 4)}`,
+          dias_atraso: String(late),
+        },
+      };
+    },
+    setOwner: async (prisma, id, userId) => {
+      await prisma.receivable.update({ where: { id }, data: { assigneeId: userId } });
+    },
+    labels: async (prisma, ids) =>
+      new Map(
+        (await prisma.receivable.findMany({ where: { id: { in: ids } }, select: { id: true, documentNumber: true, customerName: true, company: { select: { name: true } } } })).map((r) => [
+          r.id,
+          `${r.documentNumber} ${r.company?.name ?? r.customerName ?? ""}`.trim(),
+        ]),
+      ),
   },
 } satisfies Record<string, AutomationEntity>;
 

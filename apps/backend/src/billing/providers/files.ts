@@ -1,13 +1,24 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { BillingCheck, BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult, BillingStockItem, BillingStockSnapshot } from "../billing-provider";
+import {
+  BillingCheck,
+  BillingDocumentRequest,
+  BillingProvider,
+  BillingReceivable,
+  BillingReceivablesSnapshot,
+  BillingRejectedError,
+  BillingResult,
+  BillingStockItem,
+  BillingStockSnapshot,
+} from "../billing-provider";
 
 /**
  * Programa de faturação POR FICHEIROS (Fase 7b, docs/plano-fase-7-faturacao.md; formato em
  * docs/faturacao-ficheiros.md): o pedido sai como ficheiro numa pasta partilhada e a confirmação entra por outro. O
  * registo do que foi enviado e do que foi confirmado vive em ficheiros (um por pedido) em `.opencrm/`, dentro da pasta
- * da faturação. O stock (Fase 7c) vem do ficheiro mais recente de uma terceira subpasta, que é do programa.
+ * da faturação. O stock (Fase 7c) vem do ficheiro mais recente de uma terceira subpasta, que é do programa; os
+ * documentos em dívida (Fase 9g), do ficheiro mais recente de uma quarta.
  */
 
 export type FilesFormat = "json" | "csv";
@@ -19,10 +30,13 @@ export interface FilesConfig {
   importFolder: string;
   /** Onde o programa deixa o stock (Fase 7c). */
   stockFolder: string;
+  /** Onde o programa deixa os documentos em dívida (Fase 9g). */
+  receivablesFolder: string;
   format: FilesFormat;
 }
 
 export const DEFAULT_STOCK_FOLDER = "stock";
+export const DEFAULT_RECEIVABLES_FOLDER = "dividas";
 /** Limites do ficheiro do stock (Fase 7c). */
 export const MAX_STOCK_BYTES = 20 * 1024 * 1024;
 export const MAX_STOCK_ROWS = 100_000;
@@ -57,13 +71,19 @@ function segments(label: string, value: string): string[] | string {
 
 /**
  * Erro das subpastas configuradas (relativas, sem sair da pasta da faturação, diferentes, nenhuma dentro de outra):
- * saída, entrada e, desde a Fase 7c, a do stock.
+ * saída, entrada e, desde a Fase 7c, a do stock e, desde a 9g, a das dívidas.
  */
-export function foldersError(exportFolder: string, importFolder: string, stockFolder: string = DEFAULT_STOCK_FOLDER): string | null {
+export function foldersError(
+  exportFolder: string,
+  importFolder: string,
+  stockFolder: string = DEFAULT_STOCK_FOLDER,
+  receivablesFolder: string = DEFAULT_RECEIVABLES_FOLDER,
+): string | null {
   const folders = [
     { label: "Pasta de saída", short: "saída", of: "de saída", value: exportFolder },
     { label: "Pasta de entrada", short: "entrada", of: "de entrada", value: importFolder },
     { label: "Pasta do stock", short: "stock", of: "do stock", value: stockFolder },
+    { label: "Pasta das dívidas", short: "dívidas", of: "das dívidas", value: receivablesFolder },
   ];
   const parsed: Array<{ short: string; of: string; parts: string[] }> = [];
   for (const f of folders) {
@@ -95,6 +115,7 @@ export interface FilesDirs {
   sentDir: string;
   resultsDir: string;
   stockDir: string;
+  receivablesDir: string;
 }
 
 const inside = (root: string, p: string) => p !== root && p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
@@ -109,7 +130,7 @@ export async function resolveDirs(cfg: FilesConfig): Promise<FilesDirs> {
   } catch {
     throw new FilesConfigError("A pasta da faturação (BILLING_FILES_DIR) não existe ou não é uma pasta");
   }
-  const err = foldersError(cfg.exportFolder, cfg.importFolder, cfg.stockFolder);
+  const err = foldersError(cfg.exportFolder, cfg.importFolder, cfg.stockFolder, cfg.receivablesFolder);
   if (err) throw new FilesConfigError(err);
   const make = async (...rel: string[]) => {
     const p = path.join(root, ...rel);
@@ -129,6 +150,7 @@ export async function resolveDirs(cfg: FilesConfig): Promise<FilesDirs> {
     sentDir: await make(".opencrm", "enviados"),
     resultsDir: await make(".opencrm", "resultados"),
     stockDir: await make(cfg.stockFolder.trim()),
+    receivablesDir: await make(cfg.receivablesFolder.trim()),
   };
 }
 
@@ -330,6 +352,109 @@ export function parseStockFile(fileName: string, content: string): { items: Bill
   return { items, asOf: null, errors };
 }
 
+// ------------------------------------------------------------------------------------------------------ dívidas
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const PT_DAY = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+
+/** Uma data do ficheiro das dívidas: `AAAA-MM-DD` ou `DD/MM/AAAA` (como o Excel português a escreve) → `AAAA-MM-DD`. */
+export function dayOf(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const v = raw.trim();
+  const iso = ISO_DAY.exec(v);
+  const pt = PT_DAY.exec(v);
+  if (!iso && !pt) return null;
+  const [y, m, d] = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : [Number(pt![3]), Number(pt![2]), Number(pt![1])];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+const RECEIVABLE_COLUMNS = ["externalId", "number", "issueDate", "dueDate", "total", "openAmount", "customerTaxId", "customerName", "reference"] as const;
+type ReceivableColumn = (typeof RECEIVABLE_COLUMNS)[number];
+
+const textOf = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" && Number.isFinite(v) ? String(v) : null);
+const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());
+
+/**
+ * Lê um ficheiro das dívidas (Fase 9g). JSON: lista de documentos ou `{ asOf?, items: [...] }`. CSV: cabeçalho com
+ * `externalId`, `number`, `dueDate` e `openAmount` (e, opcionais, `issueDate`, `total`, `customerTaxId`,
+ * `customerName`, `reference`); `;` ou `,`; com `;`, vírgula decimal. Os erros vêm todos (o núcleo não aplica uma lista
+ * com erros: um documento que faltasse passava a pago).
+ */
+export function parseReceivablesFile(fileName: string, content: string): { items: BillingReceivable[]; asOf: string | null; errors: string[] } {
+  const text = content.replace(/^\uFEFF/, "");
+  const items: BillingReceivable[] = [];
+  const errors: string[] = [];
+  const push = (where: string, get: (c: ReceivableColumn) => unknown, commaDecimal: boolean) => {
+    const externalId = textOf(get("externalId"));
+    const number = textOf(get("number"));
+    const dueDate = dayOf(get("dueDate"));
+    const issueRaw = get("issueDate");
+    const issueDate = blank(issueRaw) ? null : dayOf(issueRaw);
+    const openAmount = quantityOf(get("openAmount"), commaDecimal);
+    const totalRaw = get("total");
+    const total = blank(totalRaw) ? null : quantityOf(totalRaw, commaDecimal);
+    const problems: string[] = [];
+    if (!externalId) problems.push("falta «externalId»");
+    if (!number) problems.push("falta «number»");
+    if (!dueDate) problems.push("«dueDate» não é uma data (AAAA-MM-DD ou DD/MM/AAAA)");
+    if (!blank(issueRaw) && !issueDate) problems.push("«issueDate» não é uma data (AAAA-MM-DD ou DD/MM/AAAA)");
+    if (openAmount === null) problems.push("«openAmount» não é um número");
+    if (!blank(totalRaw) && total === null) problems.push("«total» não é um número");
+    if (problems.length) return void errors.push(`${where}: ${problems.join("; ")}`);
+    items.push({
+      externalId: externalId!,
+      number: number!,
+      issueDate,
+      dueDate: dueDate!,
+      total,
+      openAmount: openAmount!,
+      customerTaxId: textOf(get("customerTaxId")),
+      customerName: textOf(get("customerName")),
+      reference: textOf(get("reference")),
+    });
+  };
+  if (fileName.toLowerCase().endsWith(".json")) {
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return { items, asOf: null, errors: ["não é JSON válido"] };
+    }
+    let list: unknown = data;
+    let asOf: string | null = null;
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      const obj = data as Record<string, unknown>;
+      list = obj.items;
+      if (obj.asOf !== undefined && obj.asOf !== null) {
+        if (typeof obj.asOf !== "string" || Number.isNaN(Date.parse(obj.asOf))) errors.push("«asOf» não é uma data válida");
+        else asOf = new Date(obj.asOf).toISOString();
+      }
+    }
+    if (!Array.isArray(list)) return { items, asOf, errors: [...errors, "tem de ser uma lista, ou um objeto com «items»"] };
+    if (list.length > MAX_STOCK_ROWS) return { items, asOf, errors: [`tem mais de ${MAX_STOCK_ROWS} documentos`] };
+    list.forEach((item, i) => {
+      const where = `documento ${i + 1}`;
+      if (typeof item !== "object" || item === null || Array.isArray(item)) return void errors.push(`${where}: tem de ser um objeto`);
+      const r = item as Record<string, unknown>;
+      push(where, (c) => r[c], false);
+    });
+    return { items, asOf, errors };
+  }
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+  const sep = firstLine.includes(";") ? ";" : ",";
+  const [header, ...rows] = parseCsv(text, sep);
+  if (!header) return { items, asOf: null, errors: ["o ficheiro está vazio"] };
+  const cols = header.map((h) => h.trim().toLowerCase());
+  const index = Object.fromEntries(RECEIVABLE_COLUMNS.map((c) => [c, cols.indexOf(c.toLowerCase())])) as Record<ReceivableColumn, number>;
+  const missing = (["externalId", "number", "dueDate", "openAmount"] as const).filter((c) => index[c] < 0);
+  if (missing.length) return { items, asOf: null, errors: [`o cabeçalho tem de ter ${missing.map((c) => `«${c}»`).join(", ")}`] };
+  if (rows.length > MAX_STOCK_ROWS) return { items, asOf: null, errors: [`tem mais de ${MAX_STOCK_ROWS} linhas`] };
+  rows.forEach((r, i) => push(`linha ${i + 2}`, (c) => (index[c] >= 0 ? (r[index[c]] ?? "") : undefined), sep === ";"));
+  return { items, asOf: null, errors };
+}
+
 // ------------------------------------------------------------------------------------------------------ adaptador
 
 interface SentRecord {
@@ -407,22 +532,24 @@ export class FilesBillingProvider implements BillingProvider {
     const pending = await count(d.importDir);
     const broken = await count(d.brokenDir);
     const waiting = await count(d.exportDir);
-    const stock = await this.latestStockFile(d);
+    const stock = await this.latestFile(d.stockDir);
+    const receivables = await this.latestFile(d.receivablesDir);
     return {
       ok: true,
       message:
         `Pastas prontas: saída «${this.cfg.exportFolder.trim()}», entrada «${this.cfg.importFolder.trim()}», formato ${this.cfg.format.toUpperCase()}. ` +
         `Por levar pelo programa: ${waiting}; confirmações por ler: ${pending}; com erro: ${broken}. ` +
-        `Stock: pasta «${this.cfg.stockFolder.trim()}», ${stock ? `último ficheiro «${stock.name}»` : "ainda sem ficheiro"}.`,
+        `Stock: pasta «${this.cfg.stockFolder.trim()}», ${stock ? `último ficheiro «${stock.name}»` : "ainda sem ficheiro"}. ` +
+        `Dívidas: pasta «${this.cfg.receivablesFolder.trim()}», ${receivables ? `último ficheiro «${receivables.name}»` : "ainda sem ficheiro"}.`,
     };
   }
 
-  /** O ficheiro do stock mais recente (ignora os escondidos, `.tmp` e os que podem estar a meio de ser escritos). */
-  private async latestStockFile(d: FilesDirs): Promise<{ name: string; file: string; mtimeMs: number; size: number } | null> {
+  /** O ficheiro mais recente de uma pasta (ignora os escondidos, `.tmp` e os que podem estar a meio de ser escritos). */
+  private async latestFile(dir: string): Promise<{ name: string; file: string; mtimeMs: number; size: number } | null> {
     let best: { name: string; file: string; mtimeMs: number; size: number } | null = null;
-    for (const e of await fs.readdir(d.stockDir, { withFileTypes: true })) {
+    for (const e of await fs.readdir(dir, { withFileTypes: true })) {
       if (!e.isFile() || !isConfirmationFile(e.name)) continue;
-      const file = path.join(d.stockDir, e.name);
+      const file = path.join(dir, e.name);
       let stat;
       try {
         stat = await fs.stat(file);
@@ -439,13 +566,27 @@ export class FilesBillingProvider implements BillingProvider {
   /** O stock do programa: o ficheiro mais recente da pasta do stock, lido sem o mover (a pasta é do programa). */
   async readStock(): Promise<BillingStockSnapshot> {
     const d = await this.dirs();
-    const latest = await this.latestStockFile(d);
+    const latest = await this.latestFile(d.stockDir);
     if (!latest) throw new Error(`Não há nenhum ficheiro do stock na pasta «${this.cfg.stockFolder.trim()}»`);
     if (latest.size > MAX_STOCK_BYTES) throw new Error(`O ficheiro do stock «${latest.name}» tem mais de ${MAX_STOCK_BYTES / 1024 / 1024} MB`);
     const { items, asOf, errors } = parseStockFile(latest.name, await fs.readFile(latest.file, "utf8"));
     if (errors.length) {
       const more = errors.length > 5 ? ` (e mais ${errors.length - 5})` : "";
       throw new Error(`O ficheiro do stock «${latest.name}» tem erros: ${errors.slice(0, 5).join("; ")}${more}`);
+    }
+    return { items, asOf: asOf ?? new Date(latest.mtimeMs).toISOString(), source: `ficheiro «${latest.name}»` };
+  }
+
+  /** Os documentos em dívida (Fase 9g): o ficheiro mais recente da pasta das dívidas, lido sem o mover. */
+  async readReceivables(): Promise<BillingReceivablesSnapshot> {
+    const d = await this.dirs();
+    const latest = await this.latestFile(d.receivablesDir);
+    if (!latest) throw new Error(`Não há nenhum ficheiro das dívidas na pasta «${this.cfg.receivablesFolder.trim()}»`);
+    if (latest.size > MAX_STOCK_BYTES) throw new Error(`O ficheiro das dívidas «${latest.name}» tem mais de ${MAX_STOCK_BYTES / 1024 / 1024} MB`);
+    const { items, asOf, errors } = parseReceivablesFile(latest.name, await fs.readFile(latest.file, "utf8"));
+    if (errors.length) {
+      const more = errors.length > 5 ? ` (e mais ${errors.length - 5})` : "";
+      throw new Error(`O ficheiro das dívidas «${latest.name}» tem erros: ${errors.slice(0, 5).join("; ")}${more}`);
     }
     return { items, asOf: asOf ?? new Date(latest.mtimeMs).toISOString(), source: `ficheiro «${latest.name}»` };
   }

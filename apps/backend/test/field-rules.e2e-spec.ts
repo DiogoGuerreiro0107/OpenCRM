@@ -73,8 +73,11 @@ describe("Regras dos campos (e2e)", () => {
     expect(audit[0]).toMatchObject({ targetType: "field_rule", targetId: "name", actorId: adminId });
   });
 
-  /** Um registo de cada tipo, criado pela API, e o campo de texto em que se põe «MAIÚSCULAS». */
-  const CASES: Record<CustomFieldEntityType, { field: string; create: () => Promise<Record<string, unknown>>; read: (row: Record<string, unknown>) => Promise<unknown> }> = {
+  /**
+   * Um registo de cada tipo, criado pela API, e o campo de texto em que se põe «MAIÚSCULAS» (num texto longo, que só
+   * aceita «frases», «Maiúscula no início»).
+   */
+  const CASES: Record<CustomFieldEntityType, { field: string; sentences?: true; create: () => Promise<Record<string, unknown>>; read: (row: Record<string, unknown>) => Promise<unknown> }> = {
     COMPANY: {
       field: "name",
       create: async () => (await api().post("/companies").set("Authorization", admin).send({ name: "acme" }).expect(201)).body,
@@ -128,16 +131,28 @@ describe("Regras dos campos (e2e)", () => {
       create: async () => (await api().post("/contracts").set("Authorization", admin).send({ companyId, title: "impressão gerida", startDate: "2026-01-01" }).expect(201)).body,
       read: async (r) => (await prisma().contract.findUniqueOrThrow({ where: { id: r.id as string } })).title,
     },
+    // Os documentos em dívida vêm do programa de faturação (Fase 9g): no CRM escrevem-se as observações.
+    RECEIVABLE: {
+      field: "notes",
+      sentences: true,
+      create: async () => {
+        const r = await prisma().receivable.create({ data: { provider: "simulado", externalId: "f1-1", documentNumber: "FT 1", dueDate: new Date("2026-01-31"), total: 10, openAmount: 10 } });
+        return (await api().patch(`/receivables/${r.id}`).set("Authorization", admin).send({ notes: "pagará em parte" }).expect(200)).body;
+      },
+      read: async (r) => (await prisma().receivable.findUniqueOrThrow({ where: { id: r.id as string } })).notes,
+    },
   };
 
   it("todos os tipos de registo: uma regra «MAIÚSCULAS» aplica-se ao criar pela API (o teste falha se faltar um tipo)", async () => {
     expect(Object.keys(CASES).sort()).toEqual([...CUSTOM_FIELD_ENTITY_TYPES].sort());
+    for (const id of ["faturacao", "cobrancas"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
     for (const type of CUSTOM_FIELD_ENTITY_TYPES) {
       const c = CASES[type];
-      await rules(type, c.field, { case: "UPPER" });
+      await rules(type, c.field, { case: c.sentences ? "SENTENCES" : "UPPER" });
       const row = await c.create();
       const value = await c.read(row);
-      expect({ type, value }).toEqual({ type, value: (value as string).toUpperCase() });
+      if (c.sentences) expect({ type, value }).toEqual({ type, value: "Pagará em parte" });
+      else expect({ type, value }).toEqual({ type, value: (value as string).toUpperCase() });
       expect({ type, upper: value !== (value as string).toLowerCase() }).toEqual({ type, upper: true });
     }
   });

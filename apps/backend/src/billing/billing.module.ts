@@ -8,5 +8,7 @@ import { StockReconciliationService } from "./stock-reconciliation.service";
 @Module({
   controllers: [BillingController, StockReconciliationController],
   providers: [BillingService, StockReconciliationService],
+  // As cobranças (Fase 9g) leem as dívidas pelo programa configurado.
+  exports: [BillingService],
 })
 export class BillingModule {}

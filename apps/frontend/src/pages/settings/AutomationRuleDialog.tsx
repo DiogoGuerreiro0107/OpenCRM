@@ -251,6 +251,20 @@ export function AutomationRuleDialog({ open, onClose, rule }: AutomationRuleDial
               </p>
             </div>
           )}
+          {draft.trigger === "RECEIVABLE_OVERDUE" && (
+            <div className="space-y-1">
+              <Label htmlFor="rule-days" className="text-xs">Dias depois do vencimento</Label>
+              <Input id="rule-days" type="number" min={0} max={365} className="w-40" value={String(draft.triggerConfig.days ?? "")} onChange={(e) => setTriggerConfig({ days: e.target.value ? Number(e.target.value) : undefined })} />
+              <p className="text-xs text-muted-foreground">Os documentos ainda em dívida. 0 = no dia do vencimento. Corre uma vez por documento e vencimento.</p>
+            </div>
+          )}
+          {draft.trigger === "PROMISE_BROKEN" && (
+            <div className="space-y-1">
+              <Label htmlFor="rule-days" className="text-xs">Dias depois do dia prometido</Label>
+              <Input id="rule-days" type="number" min={1} max={30} className="w-40" value={String(draft.triggerConfig.days ?? "")} onChange={(e) => setTriggerConfig({ days: e.target.value ? Number(e.target.value) : undefined })} />
+              <p className="text-xs text-muted-foreground">A promessa mais recente do documento, se o programa ainda não recebeu o valor prometido. 1 = no dia seguinte. Corre uma vez por promessa.</p>
+            </div>
+          )}
           {(draft.trigger === "SLA_AT_RISK" || draft.trigger === "SLA_BREACHED") && (
             <div className="space-y-1">
               <Label htmlFor="rule-measure" className="text-xs">Prazo do SLA</Label>

@@ -89,9 +89,9 @@ describe("Faturação: programa por ficheiros (e2e)", () => {
       ok: true,
       message:
         "Pastas prontas: saída «para-faturar», entrada «faturado», formato CSV. Por levar pelo programa: 0; confirmações por ler: 0; com erro: 0. " +
-        "Stock: pasta «stock», ainda sem ficheiro.",
+        "Stock: pasta «stock», ainda sem ficheiro. Dívidas: pasta «dividas», ainda sem ficheiro.",
     });
-    expect(await ls()).toEqual([".opencrm", "faturado", "para-faturar", "stock"]);
+    expect(await ls()).toEqual([".opencrm", "dividas", "faturado", "para-faturar", "stock"]);
     delete process.env.BILLING_FILES_DIR;
     expect((await api().post("/billing/test").set("Authorization", financeiro).expect(200)).body).toEqual({
       provider: "Ficheiros (pasta partilhada)",

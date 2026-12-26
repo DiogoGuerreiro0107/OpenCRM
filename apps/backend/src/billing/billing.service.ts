@@ -15,8 +15,10 @@ import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { orderCode } from "../orders/order-code";
 import { BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult } from "./billing-provider";
 import { buildBillingDocument, CHECK_DELAY_MS, PROVIDER_TIMEOUT_MS, retryDelayMs, STUCK_SENDING_MS } from "./billing-document";
-import { SimulatedBillingProvider, SimulatedState, SimulationMode, SimulationStockMode } from "./providers/simulated";
-import { FilesBillingProvider, FilesFormat } from "./providers/files";
+import { SimulatedBillingProvider, SimulatedState, SimulationMode, SimulationReceivablesMode, SimulationStockMode } from "./providers/simulated";
+import { DEFAULT_RECEIVABLES_FOLDER, FilesBillingProvider, FilesFormat } from "./providers/files";
+import { dayIn } from "../common/time-zone";
+import { DEFAULT_TIME_ZONE } from "../time-entries/time-entry-rules";
 import { QueryBillingRequestsDto } from "./dto/billing.dto";
 
 type Tx = Prisma.TransactionClient;
@@ -88,6 +90,7 @@ export class BillingService {
         exportFolder: String(s.filesExportFolder ?? "saida"),
         importFolder: String(s.filesImportFolder ?? "entrada"),
         stockFolder: String(s.filesStockFolder ?? "stock"),
+        receivablesFolder: String(s.filesReceivablesFolder ?? DEFAULT_RECEIVABLES_FOLDER),
         format: (s.filesFormat as FilesFormat | null) === "csv" ? "csv" : "json",
       });
     }
@@ -107,6 +110,30 @@ export class BillingService {
           crmStock: async () =>
             (await this.prisma.product.findMany({ where: { tracksStock: true }, select: { sku: true, stockOnHand: true } })).map((p) => ({ sku: p.sku, quantity: Number(p.stockOnHand) })),
           mode: () => ((this.settings.get("faturacao").simulationStock as SimulationStockMode | null) === "same" ? "same" : "differences"),
+        },
+        {
+          // As dívidas da simulação partem das faturas que o simulado emitiu (Fase 9g).
+          issued: async () => {
+            const rows = await this.prisma.billingRequest.findMany({
+              where: { provider: "simulado", status: "ISSUED", externalId: { not: null } },
+              orderBy: [{ issuedAt: "asc" }, { id: "asc" }],
+              select: { externalId: true, documentNumber: true, issuedAt: true, payload: true },
+            });
+            return rows.map((r) => {
+              const doc = r.payload as unknown as BillingDocumentRequest;
+              return {
+                externalId: r.externalId!,
+                number: r.documentNumber ?? r.externalId!,
+                issueDate: dayIn(r.issuedAt ?? new Date(), DEFAULT_TIME_ZONE),
+                total: Number(doc?.totals?.total ?? 0),
+                customerTaxId: doc?.customer?.taxId ?? null,
+                customerName: doc?.customer?.name ?? null,
+                reference: doc?.reference ?? null,
+              };
+            });
+          },
+          mode: () => ((this.settings.get("faturacao").simulationReceivables as SimulationReceivablesMode | null) === "paid" ? "paid" : "debts"),
+          today: () => dayIn(new Date(), DEFAULT_TIME_ZONE),
         },
       );
     }

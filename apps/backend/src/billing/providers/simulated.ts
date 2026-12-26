@@ -1,4 +1,4 @@
-import { BillingCheck, BillingDocumentRequest, BillingProvider, BillingRejectedError, BillingResult, BillingStockSnapshot } from "../billing-provider";
+import { BillingCheck, BillingDocumentRequest, BillingProvider, BillingReceivable, BillingReceivablesSnapshot, BillingRejectedError, BillingResult, BillingStockSnapshot } from "../billing-provider";
 
 /** Onde o simulado guarda o que «emitiu» (no estado da extensão de faturação). */
 export interface SimulatedStore {
@@ -31,6 +31,22 @@ export interface SimulatedStockSource {
   mode(): SimulationStockMode;
 }
 
+/** As dívidas da simulação (Fase 9g): com dívidas (atrasos, pagamentos em parte, um documento antigo) ou tudo pago. */
+export type SimulationReceivablesMode = "debts" | "paid";
+
+/** O documento antigo que só o programa simulado tem (com dívidas): vencido há 30 dias, de um cliente que o CRM não tem. */
+export const SIMULATED_OLD_DOCUMENT = { externalId: "sim-antiga", number: "FT SIM/ANTIGA", taxId: "999999990", name: "Cliente só no programa (simulação)", total: 123 };
+
+export interface SimulatedReceivablesSource {
+  /** As faturas que o simulado emitiu (com o total pedido), pela ordem da emissão. */
+  issued(): Promise<Array<{ externalId: string; number: string; issueDate: string; total: number; customerTaxId: string | null; customerName: string | null; reference: string | null }>>;
+  mode(): SimulationReceivablesMode;
+  /** Hoje (AAAA-MM-DD, no fuso da empresa). */
+  today(): string;
+}
+
+const plusDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
 const empty = (): SimulatedState => ({ counter: 0, issued: {}, accepted: [] });
 
 /**
@@ -46,6 +62,7 @@ export class SimulatedBillingProvider implements BillingProvider {
     private readonly store: SimulatedStore,
     private readonly mode: () => SimulationMode,
     private readonly stock?: SimulatedStockSource,
+    private readonly receivables?: SimulatedReceivablesSource,
   ) {}
 
   private async state() {
@@ -111,5 +128,30 @@ export class SimulatedBillingProvider implements BillingProvider {
     const items = crm.flatMap((p, i) => (i === 0 ? [] : [{ sku: p.sku, quantity: i % 4 === 1 ? p.quantity + 1 : p.quantity }]));
     items.push({ sku: SIMULATED_ONLY_SKU, quantity: 3 });
     return { items: items.map((p) => ({ ...p, description: p.sku === SIMULATED_ONLY_SKU ? "Artigo só no programa (simulação)" : null })), asOf: new Date().toISOString(), source: "programa simulado (com diferenças)" };
+  }
+
+  /**
+   * Os documentos em aberto «do programa» (Fase 9g): as faturas que emitiu. Com dívidas: vencimento a 30 dias, exceto
+   * uma em cada duas a pronto pagamento (vence no dia da emissão); uma em cada três paga em parte (metade); e um
+   * documento antigo só do programa. Tudo pago: lista vazia.
+   */
+  async readReceivables(): Promise<BillingReceivablesSnapshot> {
+    if (!this.receivables) throw new Error("O programa simulado não tem as dívidas configuradas");
+    if (this.receivables.mode() === "paid") return { items: [], asOf: new Date().toISOString(), source: "programa simulado (tudo pago)" };
+    const today = this.receivables.today();
+    const items: BillingReceivable[] = (await this.receivables.issued()).map((doc, i) => ({
+      externalId: doc.externalId,
+      number: doc.number,
+      issueDate: doc.issueDate,
+      dueDate: i % 2 === 1 ? doc.issueDate : plusDays(doc.issueDate, 30),
+      total: doc.total,
+      openAmount: i % 3 === 2 ? Math.round(doc.total * 50) / 100 : doc.total,
+      customerTaxId: doc.customerTaxId,
+      customerName: doc.customerName,
+      reference: doc.reference,
+    }));
+    const old = SIMULATED_OLD_DOCUMENT;
+    items.push({ externalId: old.externalId, number: old.number, issueDate: plusDays(today, -60), dueDate: plusDays(today, -30), total: old.total, openAmount: old.total, customerTaxId: old.taxId, customerName: old.name, reference: null });
+    return { items, asOf: new Date().toISOString(), source: "programa simulado (com dívidas)" };
   }
 }

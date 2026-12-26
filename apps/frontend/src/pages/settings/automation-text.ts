@@ -22,6 +22,7 @@ const SUBJECT: Record<string, { article: string; noun: string; feminine: boolean
   LEAD: { article: "uma", noun: "lead", feminine: true },
   PROPOSAL: { article: "uma", noun: "proposta", feminine: true },
   CONTRACT: { article: "um", noun: "contrato", feminine: false },
+  RECEIVABLE: { article: "um", noun: "documento em dívida", feminine: false },
 };
 
 const DUE_UNITS: Record<string, [string, string]> = { hours: ["hora", "horas"], days: ["dia", "dias"], business_days: ["dia útil", "dias úteis"] };
@@ -62,6 +63,14 @@ function triggerText(rule: RuleLike, lookups: AutomationLookups) {
     case "READING_MISSING": {
       const days = rule.triggerConfig.days;
       return `tem leituras em falta ${days ?? "?"} ${days === 1 ? "dia" : "dias"} depois do fim do período`;
+    }
+    case "RECEIVABLE_OVERDUE": {
+      const days = rule.triggerConfig.days;
+      return days === 0 ? "vence (no próprio dia)" : `está vencido há ${days ?? "?"} ${days === 1 ? "dia" : "dias"}`;
+    }
+    case "PROMISE_BROKEN": {
+      const days = rule.triggerConfig.days;
+      return `tem uma promessa de pagamento falhada (${days ?? "?"} ${days === 1 ? "dia" : "dias"} depois do dia prometido)`;
     }
     case "SLA_AT_RISK":
     case "SLA_BREACHED": {

@@ -105,6 +105,13 @@ export const CUSTOM_FIELD_ENTITIES = {
     writeArea: "contracts",
     exists: async (prisma, id) => (await prisma.contract.count({ where: { id } })) > 0,
   },
+  /** Documentos em dívida (Fase 9g). */
+  RECEIVABLE: {
+    label: "Cobranças",
+    module: "cobrancas",
+    writeArea: "collections",
+    exists: async (prisma, id) => (await prisma.receivable.count({ where: { id } })) > 0,
+  },
 } satisfies Record<string, CustomFieldEntity>;
 
 export type CustomFieldEntityType = keyof typeof CUSTOM_FIELD_ENTITIES;

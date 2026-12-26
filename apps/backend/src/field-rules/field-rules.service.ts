@@ -131,6 +131,7 @@ const RECORD_LABEL: Record<CustomFieldEntityType, { model: Prisma.ModelName; tex
   PROPOSAL: { model: "Proposal", text: ["title"], number: "number", prefix: "Proposta" },
   EQUIPMENT: { model: "Equipment", text: ["name", "serialNumber"], number: "number", prefix: "EQ" },
   CONTRACT: { model: "Contract", text: ["title"], number: "number", prefix: "Contrato" },
+  RECEIVABLE: { model: "Receivable", text: ["documentNumber", "customerName"] },
 };
 
 /**
@@ -200,6 +201,16 @@ export class FieldRulesService implements OnModuleInit {
   /** O que as fórmulas de um campo de base podem ler: os outros campos de base da mesma tabela. */
   private baseContext(entityType: CustomFieldEntityType, f: BaseField): RulesFormulaContext {
     return { fields: new Map(sameModelFields(entityType, f.model).filter((x) => x.key !== f.key).map((x) => [x.ref, x.kind])), self: f.ref };
+  }
+
+  /**
+   * Escritas de dados em que o CRM não manda (Fase 9g: os documentos que vêm do programa de faturação): não passam
+   * pelas regras dos campos — uma regra (p. ex. «observações obrigatórias») não pode impedir a atualização de todos os
+   * documentos. O pedido do Prisma tem de correr (ser esperado) dentro de `work`. Quem chama recalcula os calculados
+   * dos registos que criar.
+   */
+  withoutRules<T>(work: () => Promise<T>): Promise<T> {
+    return this.bypass.run(true, work);
   }
 
   // -------------------------------------------------------------------------------------------------------------

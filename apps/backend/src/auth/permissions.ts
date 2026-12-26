@@ -107,6 +107,11 @@ export const WRITE_AREAS = {
     description: "Criar e alterar os contratos de impressão gerida e os seus equipamentos, fechar e reabrir períodos e marcá-los como faturados (Fase 9b). As leituras dos contadores usam a área «Equipamentos». Ver os contratos é para todos.",
     defaultRoles: [ADMIN, COMERCIAL, BACKOFFICE, FINANCEIRO],
   },
+  collections: {
+    label: "Cobranças",
+    description: "Atribuir o responsável e ligar ao cliente os documentos em dívida, registar contactos e promessas de pagamento e atualizar as dívidas a partir do programa de faturação (Fase 9g). Ver as cobranças é para todos.",
+    defaultRoles: [ADMIN, BACKOFFICE, FINANCEIRO],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;

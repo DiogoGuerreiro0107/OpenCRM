@@ -150,7 +150,7 @@ describe("leitura das confirmações", () => {
 describe("programa por ficheiros", () => {
   let root: string;
   let outside: string;
-  const cfg = (over: Partial<FilesConfig> = {}): FilesConfig => ({ root, exportFolder: "saida", importFolder: "entrada", stockFolder: "stock", format: "json", ...over });
+  const cfg = (over: Partial<FilesConfig> = {}): FilesConfig => ({ root, exportFolder: "saida", importFolder: "entrada", stockFolder: "stock", receivablesFolder: "dividas", format: "json", ...over });
   const p = (...rel: string[]) => path.join(root, ...rel);
   const ls = async (...rel: string[]) => (await fs.readdir(p(...rel))).sort();
   const key = doc().idempotencyKey;
@@ -326,7 +326,7 @@ describe("programa por ficheiros", () => {
       ok: true,
       message:
         "Pastas prontas: saída «saida», entrada «entrada», formato JSON. Por levar pelo programa: 0; confirmações por ler: 0; com erro: 0. " +
-        "Stock: pasta «stock», ainda sem ficheiro.",
+        "Stock: pasta «stock», ainda sem ficheiro. Dívidas: pasta «dividas», ainda sem ficheiro.",
     });
     await files.sendDocument(doc());
     await confirm("a.json", { key: "crm-9", number: "1" });
@@ -334,7 +334,7 @@ describe("programa por ficheiros", () => {
     await stockFile("stock-1.csv", "sku;quantity\r\nA;1\r\n");
     expect((await files.testConnection()).message).toBe(
       "Pastas prontas: saída «saida», entrada «entrada», formato JSON. Por levar pelo programa: 1; confirmações por ler: 1; com erro: 1. " +
-        "Stock: pasta «stock», último ficheiro «stock-1.csv».",
+        "Stock: pasta «stock», último ficheiro «stock-1.csv». Dívidas: pasta «dividas», ainda sem ficheiro.",
     );
     expect(await ls(".opencrm")).toEqual(["enviados", "resultados"]); // o ficheiro de teste foi apagado
   });
