@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
+import { htmlToText } from "./html-text.mjs";
 import axios from "axios";
 import { uploadAttachment } from "./storage.mjs";
 import { readLastUid, writeLastUid } from "./state.mjs";
@@ -96,7 +97,8 @@ async function syncOnce() {
           fromName: parsed.from?.value?.[0]?.name || undefined,
           toAddresses: (parsed.to?.value ?? []).map((v) => v.address).filter(Boolean),
           subject: parsed.subject,
-          textBody: parsed.text,
+          // Sem parte de texto, o texto do HTML (o mailparser 3.15 deixou de o fazer).
+          textBody: parsed.text || htmlToText(parsed.html),
           htmlBody: parsed.html || undefined,
           sentAt: (parsed.date ?? new Date()).toISOString(),
           attachments,
