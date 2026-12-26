@@ -68,6 +68,11 @@ export interface BillingProvider {
    * que não o dê não tem o método. Deve devolver o stock TODO (ou falhar): o núcleo não compara listas incompletas.
    */
   readStock?(): Promise<BillingStockSnapshot>;
+  /**
+   * Os documentos em aberto (Fase 9g): a lista COMPLETA (ou falhar). Um documento que deixa de vir ficou pago, por isso
+   * o núcleo nunca aplica uma lista incompleta. Opcional, como o stock.
+   */
+  readReceivables?(): Promise<BillingReceivablesSnapshot>;
 }
 
 /** Um artigo do stock do programa. A mesma referência repetida (p. ex. um armazém por linha) soma-se. */
@@ -82,5 +87,34 @@ export interface BillingStockSnapshot {
   /** A hora a que o stock se refere, se o programa a disser (ISO). */
   asOf: string | null;
   /** De onde veio, para o relatório (ex.: «ficheiro stock.csv»). */
+  source: string;
+}
+
+/**
+ * Um documento em aberto no programa (Fase 9g): por receber, total ou em parte. Datas `AAAA-MM-DD`; valores em euros
+ * com o IVA (o que o cliente paga).
+ */
+export interface BillingReceivable {
+  /** O id do documento no programa (o mesmo que devolveu ao emitir, quando foi o CRM a pedir). */
+  externalId: string;
+  /** O número do documento («FT 2026/123»). */
+  number: string;
+  issueDate?: string | null;
+  dueDate: string;
+  /** O total do documento (sem ele, o valor em dívida). */
+  total?: number | null;
+  /** O que falta receber. Saldo 0 ou negativo (notas de crédito, adiantamentos): o núcleo ignora. */
+  openAmount: number;
+  customerTaxId?: string | null;
+  customerName?: string | null;
+  /** A referência do CRM que acompanhou o pedido (o código da encomenda), se o programa a guardar. */
+  reference?: string | null;
+}
+
+export interface BillingReceivablesSnapshot {
+  items: BillingReceivable[];
+  /** A hora a que a lista se refere, se o programa a disser (ISO). */
+  asOf: string | null;
+  /** De onde veio («ficheiro dividas.csv»). */
   source: string;
 }

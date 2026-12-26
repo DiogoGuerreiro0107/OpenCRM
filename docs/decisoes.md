@@ -1265,3 +1265,40 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Validação:** 554 unitários e 722 de 723 e2e (6 e 3 novos). A que falhou foi o teste de concorrência dos
   equipamentos, intermitente e anterior a este pacote. 25 de 25 mutações apanhadas; verificado no browser; as imagens Docker constroem.
   Detalhe em [plano-fase-f-campos-formulas.md](plano-fase-f-campos-formulas.md) («Execução do F3b»).
+
+## Fase 9g: cobranças (2026-12-26)
+
+- **As dívidas vêm do programa de faturação, que manda nos saldos.** É lá que se registam os recebimentos; o CRM não
+  regista pagamentos. O contrato `BillingProvider` ganha `readReceivables?()` (opcional: um programa que não o tenha
+  não dá as dívidas, e «Atualizar agora» explica isso). O simulado tira as dívidas das faturas que emitiu (vencimentos
+  e valores variados, mais um documento antigo de um cliente que o CRM não tem; a definição «Dívidas no simulado»
+  passa tudo a pago). O adaptador por ficheiros lê o ficheiro mais recente de uma 4.ª pasta, `dividas`, com as regras
+  e limites do stock (formato em [faturacao-ficheiros.md](faturacao-ficheiros.md)).
+- **A lista é completa:** o que deixa de vir fica pago (saldo 0, «pago em»), o que volta reabre, o saldo atualiza-se.
+  Uma lista vazia é válida. Saldos 0 ou negativos (notas de crédito) ignoram-se e contam-se à parte. Por isso
+  **nunca se aplica uma lista com erros**, pela metade nem depois do tempo limite (60 s): ficaria tudo o que faltasse
+  como pago. Cada programa só mexe nos seus documentos (chave `provider` + `externalId`).
+- **A atualização copia a comparação do stock (7c):** trinco único na base de dados, uma corrida parada há mais de
+  15 minutos passa a falhada, ficam as 60 mais recentes, tarefa agendada às 6:30 em que uma falha conta como falha.
+- **O cliente encontra-se sozinho**, por esta ordem: o pedido de fatura do CRM com o mesmo id externo; a encomenda da
+  referência (`EN-0001`); a única empresa com aquele NIF (normalizado). Com dois ou mais, ou nenhum, fica «sem cliente
+  no CRM» e liga-se à mão. Só se procura ao aparecer e enquanto não tiver cliente: uma ligação feita à mão não se
+  desfaz. O responsável pela cobrança, ao aparecer, é o da empresa (ou do contacto).
+- **A atualização salta as regras dos campos.** Os dados são do programa: uma regra «obrigatório» nas observações não
+  pode parar a atualização. Os campos calculados dos documentos novos calculam-se a seguir.
+- **No dicionário dos campos só entram as observações.** O registo da cobrança (contactos e promessas) é um histórico,
+  como as notas da timeline, e fica fora: o motor dos campos assume o mesmo id em todos os modelos de um tipo de
+  registo (o `CollectionEntry` tem o seu). Os campos personalizados ficam no documento (separador «Cobranças»).
+- **Contactos e promessas:** o contacto exige o que se falou; a promessa exige o dia (não antes de hoje) e o valor
+  (por omissão, tudo; nunca mais do que está em dívida). A promessa está **cumprida** se o documento ficou pago ou se
+  desde ela se pagou pelo menos o prometido; **falhada** a partir do dia seguinte ao prometido; **pendente** até lá.
+  Conta a mais recente de cada documento. Cada registo vai para a timeline da empresa (ou do contacto), com o tipo
+  pelo canal. Apagar um registo fica na auditoria.
+- **Automações:** gatilhos agendados «Fatura vencida» (0–365 dias depois do vencimento, uma vez por documento e
+  vencimento) e «Promessa de pagamento falhada» (1–30 dias depois do dia prometido, uma vez por promessa), com a
+  janela de 31 dias dos outros gatilhos agendados. Regras do sistema: «Cobrar fatura vencida» aos 7 dias e «Promessa
+  de pagamento falhada» no dia seguinte, que criam uma tarefa do tipo Cobrança para o responsável da cobrança (sem
+  ele, o do cliente).
+- **Módulo «Cobranças» desligado por omissão**, dependente da faturação. **Área nova «Cobranças»**
+  (Administrador, Backoffice, Financeiro); todos os utilizadores com sessão veem.
+

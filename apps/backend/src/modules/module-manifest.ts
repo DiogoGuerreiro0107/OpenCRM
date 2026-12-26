@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -332,6 +332,17 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         default: "differences",
       },
       {
+        key: "simulationReceivables",
+        label: "Dívidas na simulação",
+        description: "Só no programa simulado: os documentos em aberto que o programa «tem», para as cobranças.",
+        type: "select",
+        options: [
+          { value: "debts", label: "Com dívidas (atrasos, pagamentos em parte e um documento antigo)" },
+          { value: "paid", label: "Tudo pago" },
+        ],
+        default: "debts",
+      },
+      {
         key: "filesFormat",
         label: "Formato dos ficheiros",
         description: "Só no programa por ficheiros: como saem os pedidos.",
@@ -366,7 +377,25 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         default: "stock",
         maxLength: 200,
       },
+      {
+        key: "filesReceivablesFolder",
+        label: "Pasta das dívidas",
+        description: "Só no programa por ficheiros: subpasta onde o programa deixa os documentos em aberto, para as cobranças (o CRM lê o ficheiro mais recente, sem o mover).",
+        type: "text",
+        default: "dividas",
+        maxLength: 200,
+      },
     ],
+  },
+  {
+    id: "cobrancas",
+    label: "Cobranças",
+    description:
+      "Documentos em dívida vindos do programa de faturação (que regista os recebimentos), com o vencimento e os dias de atraso; responsável, registo dos contactos e das promessas de pagamento; tarefas de cobrança automáticas quando uma fatura passa do prazo ou uma promessa falha.",
+    dependsOn: ["faturacao"],
+    // Depende da faturação, desligada por omissão.
+    defaultEnabled: false,
+    permissions: ["data:collections:write", "data:dailyWork:write", "jobs:schedule"],
   },
 ];
 

@@ -122,6 +122,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: true,
   },
+  "billing.receivables-sync": {
+    id: "billing.receivables-sync",
+    label: "Atualização das dívidas",
+    description: "Lê do programa de faturação os documentos em aberto e atualiza as cobranças: os novos entram, os que deixaram de vir ficam pagos, os que voltam reabrem.",
+    extension: "cobrancas",
+    cron: "0 30 6 * * *",
+    scheduleText: "Todos os dias às 6:30",
+    timeoutMs: 10 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: true,
+  },
   "tasks.recurrence": {
     id: "tasks.recurrence",
     label: "Tarefas recorrentes",

@@ -227,7 +227,7 @@ describe("Faturação: comparação do stock (e2e)", () => {
       ["S", "NOT_TRACKED", 1, ids.S],
     ]);
     expect(await fs.readdir(path.join(root, "stock"))).toEqual(["stock.csv"]);
-    expect((await api().post("/billing/test").set("Authorization", financeiro).expect(200)).body.message).toMatch(/Stock: pasta «stock», último ficheiro «stock\.csv»\.$/);
+    expect((await api().post("/billing/test").set("Authorization", financeiro).expect(200)).body.message).toMatch(/Stock: pasta «stock», último ficheiro «stock\.csv»\. Dívidas: pasta «dividas», ainda sem ficheiro\.$/);
 
     await stockFile("stock-2.csv", "sku;quantity\r\nA;10\r\nB;x\r\n");
     expect((await compare()).body).toMatchObject({ status: "FAILED", error: "O ficheiro do stock «stock-2.csv» tem erros: linha 3: a quantidade não é um número" });

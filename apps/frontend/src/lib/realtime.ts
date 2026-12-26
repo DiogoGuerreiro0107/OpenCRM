@@ -70,6 +70,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // Contratos e contadores (Fase 9b): os períodos dependem das leituras e dos equipamentos do contrato.
   contracts: ["contracts", "contract-periods", "timeline", "equipment"],
   "meter-readings": ["meter-readings", "contracts", "contract-periods"],
+  // Cobranças (Fase 9g): a atualização e os registos (contactos e promessas vão para a timeline).
+  receivables: ["receivables", "timeline"],
   // Faturação (Fase 7a): os pedidos de fatura mudam de estado (também pela tarefa agendada) e escrevem na timeline.
   billing: ["billing", "timeline"],
   // Comparação do stock com o programa de faturação (Fase 7c): começou ou acabou uma.

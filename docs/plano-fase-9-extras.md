@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g a 2026-12-26). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -800,3 +800,152 @@ ficha que já existe, em vez de criarem outra.
 - **Browser** (base de testes, emails entregues pela ingestão): regras e registo (criadas, resposta junta, falha com o
   motivo), «Tentar outra vez» cria a tarefa, emails na assistência (origem com o anexo e a resposta), na tarefa e na
   lead (com a nota na timeline), subir uma regra, editar uma regra (lead → tarefa do tipo «Proposta»).
+
+---
+
+## Pacote 9g — Cobranças (plano, 2026-12-26)
+**Objetivo:** ver o que os clientes devem e cobrar com método. As faturas em dívida vêm do programa de faturação (que
+regista os recebimentos e manda nos saldos, como no stock — D3); o CRM junta-lhes o cliente, o responsável, os
+contactos feitos e as promessas de pagamento, e cria as tarefas de cobrança quando uma fatura passa do prazo.
+
+### O que já existe
+- **Faturação** (Fase 7): o CRM pede as faturas das encomendas e guarda o número e o id externo do documento emitido;
+  o contrato `BillingProvider` com dois adaptadores (simulado e ficheiros) e uma leitura opcional (o stock, 7c).
+- O tipo de tarefa **«Cobrança»** e o papel **Financeiro** (desde a Fase 0/3).
+- Automações com gatilhos agendados (uma vez por registo e ocasião) e regras do sistema.
+
+### De onde vêm as dívidas
+- **Contrato:** um método opcional novo `readReceivables?()` no `BillingProvider`: a lista **completa** dos documentos
+  em aberto (com saldo por receber), cada um com o id externo, o número, as datas de emissão e de vencimento, o total,
+  o valor em dívida, o NIF e o nome do cliente e, se o programa o souber, a referência do CRM (o código da encomenda).
+- **Atualização** (tarefa agendada `billing.receivables-sync`, todos os dias às 6:30, e «Atualizar agora»):
+  - **Nunca meia lista:** se o programa falhar, demorar mais de 60 s ou devolver um registo inválido, não muda nada (a
+    atualização fica falhada, com o motivo). Uma lista vazia é válida (ninguém deve nada).
+  - Cada documento da lista é criado ou atualizado (pelo id externo e o programa); um que estava pago e volta a
+    aparecer **reabre** (p. ex. um recebimento anulado).
+  - Um documento em aberto que **deixou de vir** na lista ficou **pago**: saldo 0 e «pago em» com a hora da atualização.
+  - Os documentos com saldo 0 ou negativo (notas de crédito, adiantamentos) **não entram** (contam como ignorados).
+  - Só conta o programa configurado: os documentos de outro programa (se se mudar de programa) ficam como estavam.
+  - **Uma atualização de cada vez** (valor único na base de dados, como na comparação do stock); uma «a correr» há mais
+    de 15 minutos passa a falhada. Ficam as 60 mais recentes, com os totais (lidos, novos, pagos, reabertos, ignorados).
+- **Cliente de cada documento** (ao criar, e enquanto não tiver cliente):
+  1. o pedido de fatura do CRM com o mesmo id externo (o cliente da encomenda);
+  2. senão, a encomenda com o código da referência («EN-0001»);
+  3. senão, a **única** empresa com aquele NIF (sem espaços nem «PT»);
+  4. senão fica **sem cliente no CRM** (mostra o nome e o NIF do programa) e pode ligar-se à mão.
+- **Responsável da cobrança** ao criar: o responsável da empresa (ou do contacto); muda-se à mão.
+
+### Adaptadores
+- **Simulado:** os documentos são as faturas que ele próprio emitiu (com o total do pedido); nova definição
+  «Dívidas na simulação»:
+  - «Com dívidas» (por omissão): vencimento a 30 dias, exceto uma em cada duas a pronto pagamento (vence no dia da
+    emissão); uma em cada três paga em parte (metade); e um documento antigo só no programa (vencido há 30 dias, de um
+    cliente que o CRM não conhece), para se ver logo um atraso e um documento sem cliente;
+  - «Tudo pago»: lista vazia (para ver os documentos passarem a pagos).
+- **Ficheiros:** o programa deixa a lista numa **quarta subpasta**, `filesReceivablesFolder` (por omissão `dividas`;
+  as mesmas regras das outras); lê-se o ficheiro `.csv` ou `.json` mais recente, sem o mover.
+  - CSV: cabeçalho com `externalId`, `number`, `dueDate`, `openAmount` (obrigatórias) e `issueDate`, `total`,
+    `customerTaxId`, `customerName`, `reference`; `;` ou `,`; com `;`, vírgula decimal. Datas `AAAA-MM-DD` ou
+    `DD/MM/AAAA`.
+  - JSON: lista ou `{ "asOf": "…", "items": [ … ] }` com os mesmos nomes.
+  - Até 20 MB e 100 000 linhas; o mesmo id externo duas vezes é um erro. Documentado em `docs/faturacao-ficheiros.md`.
+
+### Modelo
+- **`Receivable`** (documento em dívida): programa e id externo (únicos juntos), número do documento, emissão,
+  vencimento, total, **em dívida**, NIF e nome do cliente (do programa), empresa e/ou contacto (do CRM, opcionais),
+  pedido de fatura (opcional), **estado** (em aberto / pago), pago em, **responsável**, **observações**, visto pela
+  primeira e pela última vez, texto de pesquisa (número, nome e NIF, sem acentos).
+- **`CollectionEntry`** (registo da cobrança): documento, **tipo** (contacto / promessa), canal (telefone, email,
+  WhatsApp, presencial, carta), **resumo**, e na promessa: **data prometida**, **valor prometido** (por omissão o que
+  está em dívida) e o valor em dívida nesse momento; quem e quando. Apaga-se (quem escreve na área), com auditoria.
+- **Estado da promessa** (calculado): **cumprida** se o documento ficou pago ou o valor em dívida desceu pelo menos o
+  prometido; **falhada** se a data passou sem isso; senão **pendente**. Conta a promessa mais recente do documento.
+- **Atraso:** dias desde o vencimento, no fuso da empresa (vencida = em aberto e vencimento antes de hoje).
+- **Campos configuráveis (Fase F):** o tipo de registo `RECEIVABLE` entra no dicionário (as observações) e aceita
+  campos personalizados. O registo da cobrança fica fora: é um histórico, como as notas da timeline (e o motor dos
+  campos assume o mesmo id em todos os modelos de um tipo de registo). As regras aplicam-se ao que se escreve no CRM; o que
+  vem do programa entra como vem (a atualização não passa pelas regras: o programa manda nesses dados, e uma regra —
+  p. ex. «observações obrigatórias» — não pode impedir a atualização de todos os documentos).
+- **Timeline:** cada contacto ou promessa registado aparece também na timeline da empresa (ou do contacto).
+
+### Automações
+- Tipo de registo **«Cobranças»** (`RECEIVABLE`): condições pelo responsável, o valor em dívida e os dias de atraso;
+  variáveis `{numero}`, `{cliente}`, `{em_divida}`, `{vencimento}`, `{dias_atraso}`; a tarefa criada liga-se ao cliente.
+  Responsável: o da cobrança, senão o do cliente.
+- Gatilho **«Fatura vencida»** (agendado): X dias depois do vencimento (0–365), uma vez por documento e vencimento;
+  só nos 31 dias seguintes ao prazo (ligar a regra não cria tarefas para dívidas antigas de anos).
+- Gatilho **«Promessa de pagamento falhada»** (agendado): X dias depois da data prometida (1–30; 1 = no dia seguinte), uma vez por promessa,
+  só para a mais recente do documento e nos 31 dias seguintes.
+- **Regras do sistema** (ativas, desligáveis): «Cobrar fatura vencida» (7 dias depois do vencimento, tarefa do tipo
+  «Cobrança» para o responsável, para o dia seguinte) e «Promessa de pagamento falhada» (no dia seguinte à data, tarefa
+  «Cobrança» de prioridade alta). Sem o módulo ligado não disparam.
+
+### Módulo, permissões e API
+- Módulo opcional **`cobrancas`** («Cobranças»), depende de `faturacao`, desligado por omissão. Área de escrita nova
+  **«Cobranças»** (por omissão: Administrador, Backoffice, Financeiro). Ver é para todos.
+- `GET /receivables?view=overdue|open|settled&q=&companyId=&contactId=&assigneeId=&promise=pending|broken` (paginado;
+  em aberto pelo vencimento, pagos pelo «pago em» mais recente).
+- `GET /receivables/summary?companyId=&contactId=` → em dívida, vencido, a vencer, n.º de documentos, promessas
+  falhadas (o cabeçalho da página e o cartão nas fichas).
+- `GET /receivables/:id` (com os registos) · `PATCH /receivables/:id` (responsável, observações, empresa/contacto).
+- `POST /receivables/:id/entries` · `DELETE /receivables/:id/entries/:entryId` (auditoria).
+- `GET /receivables/syncs` (paginado) · `POST /receivables/syncs` («Atualizar agora», auditoria).
+
+### Interface
+- **Cobranças** no menu: totais no topo (em dívida, vencido, a vencer, promessas falhadas); a última atualização (quando,
+  de onde, falhada com o motivo) e «Atualizar agora»; separadores **Vencidas / Em aberto / Pagas**; pesquisa, «só as
+  minhas» e o filtro das promessas; tabela (documento, cliente, vencimento com os dias de atraso, total, em dívida,
+  promessa, responsável), paginada.
+- **Página do documento:** dados do programa, cliente (ou «ligar a uma empresa» com pesquisa), responsável,
+  observações, campos personalizados e o **registo da cobrança** (registar contacto ou promessa; lista com o estado das
+  promessas).
+- **Fichas da empresa e do contacto:** cartão «Cobranças» (em dívida, vencido, promessas falhadas, ligação à lista).
+
+### Fora do 9g
+- Registar recebimentos no CRM (é o programa que os regista); avisos ao cliente por email (o modelo de email e o envio
+  ficam para quando a equipa disser como quer); promessas que cobrem vários documentos; juros e planos de pagamento;
+  indicadores das cobranças no painel.
+
+### Migração
+Tabelas novas `Receivable`, `CollectionEntry` e `ReceivableSync`, enums e CHECKs (valores, promessa com data, trinco
+só na que corre). Só acrescenta; ensaio numa cópia da base de desenvolvimento, com reversão.
+
+### Validação prevista
+- **Unitários:** leitura do ficheiro (CSV e JSON, datas nos dois formatos, vírgula decimal, erros, repetidos), a
+  normalização e o cálculo da atualização (novos, pagos, reabertos, ignorados), o estado das promessas, o atraso, o
+  simulado nos dois modos, as quatro pastas.
+- **E2E:** atualizar com o simulado e com ficheiros (cliente por pedido, encomenda, NIF, sem cliente), pagos e
+  reabertos, falha sem mudanças, uma de cada vez, listas/filtros/totais, ligar à mão, registos e promessas (estados),
+  timeline, gatilhos e regras do sistema (tarefa «Cobrança» ligada ao cliente, uma vez), regras dos campos e campos
+  personalizados, módulo desligado e permissões.
+- **Prova por mutação**, **ensaio da migração**, **browser** e **imagens Docker**.
+
+### Execução do 9g (2026-12-26)
+- **Feito como planeado**, com três ajustes:
+  - no dicionário só entram as observações: o registo da cobrança é um histórico, e o motor dos campos assume o mesmo
+    id em todos os modelos de um tipo de registo;
+  - «Promessa falhada» vai de 1 a 30 dias (1 = no dia seguinte), porque no próprio dia ainda se pode pagar;
+  - na timeline, a descrição leva o número do documento à frente («Cobrança FT A/1 — promessa de pagamento de …»),
+    porque a timeline mostra a descrição e não o título.
+- **Unitários:** 570, dos quais 16 novos (`receivable-rules.spec.ts`).
+- **E2E:** 729 na bateria completa. Os 6 novos são de `receivables.e2e-spec.ts`: simulado, ficheiros, falhas sem
+  mudanças, ficha e registos, automações, regras dos campos. Três testes antigos foram acertados, sem mudarem o que
+  verificam: a mensagem do «testar ligação» e as pastas criadas passaram a incluir a pasta das dívidas, e as
+  observações, por serem texto longo, só aceitam a regra «frases».
+- **Prova por mutação:** 30 de 31 mutações apanhadas.
+  - Depois da primeira corrida, acrescentou-se ao teste o filtro e o total das promessas falhadas com uma promessa
+    cumprida.
+  - A que sobrevive é equivalente: o «em aberto» no gatilho da promessa falhada. Um documento pago tem saldo 0 e
+    a promessa nunca passa do que estava em dívida, por isso a condição «cumprida» já o exclui.
+- **Migração:**
+  - aplicada pelo `migrate deploy` à base de testes;
+  - sem drift entre essa base e o `schema.prisma` (`migrate diff --exit-code`);
+  - os 7 CHECKs estão lá.
+  - O ensaio numa cópia da base de desenvolvimento não se fez: o modo automático recusou a cópia. Fica para antes de
+    atualizar o servidor. A base de desenvolvimento ainda não tem a migração do F3a; as duas aplicam-se juntas.
+- **Browser** (financeiro):
+  - a lista com os totais (687,50 € em dívida, 626,00 € vencidos, 1 promessa falhada) e o documento sem cliente;
+  - a ficha: registar uma promessa de 30,50 €, que fica pendente;
+  - o cartão na ficha da empresa e o evento na timeline;
+  - «Atualizar agora» com o simulado: 1 documento novo e 4 pagos.
+- **Imagens Docker:** constroem.

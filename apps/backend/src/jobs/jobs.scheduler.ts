@@ -51,6 +51,11 @@ export class JobsScheduler {
     return this.jobs.trigger("billing.stock-compare");
   }
 
+  @Cron(JOBS["billing.receivables-sync"].cron)
+  billingReceivablesSync() {
+    return this.jobs.trigger("billing.receivables-sync");
+  }
+
   @Cron(JOBS["tasks.recurrence"].cron)
   tasksRecurrence() {
     return this.jobs.trigger("tasks.recurrence");

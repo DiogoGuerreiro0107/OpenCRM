@@ -7,6 +7,7 @@ import { addDays, lastStartedIndex, periodAt } from "../../contracts/contract-ru
 import { computeUsage, specOf } from "../../contracts/contract-usage";
 import { ModuleId } from "../../modules/module-manifest";
 import { SLA_MEASURES, SlaMeasure } from "../../sla/sla-rules";
+import { addDays as plusDays, TRIGGER_WINDOW_DAYS } from "../../receivables/receivable-rules";
 
 /**
  * Gatilhos das automações (Fase 3a, docs/plano-fase-3-automacoes.md). Cada gatilho diz a que tipos de registo se aplica,
@@ -66,6 +67,8 @@ const READING_WINDOW_DAYS = 31;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Dias depois do prazo em que o «SLA falhado» ainda dispara (uma regra nova não acorda assistências antigas). */
 const SLA_BREACH_WINDOW_DAYS = 7;
+const MAX_OVERDUE_DAYS = 365;
+const MAX_PROMISE_DAYS = 30;
 
 const SLA_MEASURE_LABELS: Record<SlaMeasure, string> = { response: "resposta", resolution: "resolução" };
 
@@ -240,6 +243,70 @@ export const AUTOMATION_TRIGGERS = {
     step: "optional",
     scheduled: false,
     config: () => ({}),
+  },
+  /**
+   * Cobranças (Fase 9g): passaram X dias do vencimento de um documento em aberto (0 = no próprio dia do vencimento,
+   * 1 = no dia seguinte). Uma vez por documento e vencimento; só até 31 dias depois do prazo (ligar uma regra não cria tarefas para dívidas antigas).
+   */
+  RECEIVABLE_OVERDUE: {
+    label: "Fatura vencida",
+    entities: ["RECEIVABLE"],
+    step: "optional",
+    scheduled: true,
+    config: (raw) => {
+      const days = raw.days;
+      if (typeof days !== "number" || !Number.isInteger(days) || days < 0 || days > MAX_OVERDUE_DAYS) {
+        throw new Error(`Indica quantos dias depois do vencimento (número inteiro entre 0 e ${MAX_OVERDUE_DAYS})`);
+      }
+      return { days };
+    },
+    findDue: async (prisma, rule) => {
+      const days = rule.triggerConfig.days;
+      if (typeof days !== "number") return [];
+      const today = dayIn(new Date(), DEFAULT_TIME_ZONE);
+      // Vence (ou venceu) entre (hoje − prazo − janela) e (hoje − prazo).
+      const latest = plusDays(today, -days);
+      const earliest = plusDays(today, -(days + TRIGGER_WINDOW_DAYS));
+      const rows = await prisma.receivable.findMany({
+        where: { status: "OPEN", dueDate: { gte: new Date(`${earliest}T00:00:00.000Z`), lte: new Date(`${latest}T00:00:00.000Z`) } },
+        select: { id: true, dueDate: true },
+      });
+      return rows.map((r) => ({ id: r.id, occasion: `vencimento:${r.dueDate.toISOString().slice(0, 10)}` }));
+    },
+  },
+  /**
+   * Cobranças (Fase 9g): a promessa de pagamento mais recente de um documento em aberto falhou (a data passou sem o
+   * valor prometido ter sido pago), X dias depois da data (1 = no dia seguinte). Uma vez por promessa; só até 31 dias.
+   */
+  PROMISE_BROKEN: {
+    label: "Promessa de pagamento falhada",
+    entities: ["RECEIVABLE"],
+    step: "optional",
+    scheduled: true,
+    config: (raw) => {
+      const days = raw.days;
+      if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > MAX_PROMISE_DAYS) {
+        throw new Error(`Indica quantos dias depois da data prometida (número inteiro entre 1 e ${MAX_PROMISE_DAYS})`);
+      }
+      return { days };
+    },
+    findDue: async (prisma, rule) => {
+      const days = rule.triggerConfig.days;
+      if (typeof days !== "number") return [];
+      const today = dayIn(new Date(), DEFAULT_TIME_ZONE);
+      const latest = plusDays(today, -days);
+      const earliest = plusDays(today, -(days + TRIGGER_WINDOW_DAYS));
+      const rows = await prisma.$queryRaw<Array<{ id: string; entryId: string }>>`
+        SELECT r."id", p."id" AS "entryId" FROM "Receivable" r
+        JOIN LATERAL (
+          SELECT e."id", e."promisedDate", e."promisedAmount", e."openAmountAtEntry" FROM "CollectionEntry" e
+          WHERE e."receivableId" = r."id" AND e."kind" = 'PROMISE'
+          ORDER BY e."createdAt" DESC, e."id" DESC LIMIT 1
+        ) p ON true
+        WHERE r."status" = 'OPEN' AND (p."openAmountAtEntry" - r."openAmount") < p."promisedAmount"
+          AND p."promisedDate" BETWEEN ${earliest}::date AND ${latest}::date`;
+      return rows.map((r) => ({ id: r.id, occasion: `promessa:${r.entryId}` }));
+    },
   },
   /** Mudou para o passo da regra (criar já num passo não conta: usa «criado» com o passo). Fase 3b. */
   ENTERED_STEP: {

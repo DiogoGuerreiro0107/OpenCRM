@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileSignature, FileText, Gauge, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { FileSignature, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -132,6 +132,25 @@ export const contractsModule: FrontendModule = {
       entities: ["company", "contact"],
       order: 17,
       component: lazy(() => import("@/pages/contracts/ContractsPanel").then((m) => ({ default: m.ContractsPanel }))),
+    },
+  ],
+};
+
+/** Cobranças (Fase 9g): menu, lista, ficha do documento em dívida e o cartão nas fichas de empresa e contacto. */
+export const collectionsModule: FrontendModule = {
+  id: "cobrancas",
+  nav: [{ id: "cobrancas:list", label: "Cobranças", icon: HandCoins, to: "/cobrancas", section: "main", order: 39.7 }],
+  routes: [
+    { path: "/cobrancas", page: lazy(() => import("@/pages/receivables/ReceivablesListPage").then((m) => ({ default: m.ReceivablesListPage }))) },
+    { path: "/cobrancas/:id", page: lazy(() => import("@/pages/receivables/ReceivableDetailPage").then((m) => ({ default: m.ReceivableDetailPage }))) },
+  ],
+  recordPanels: [
+    {
+      id: "cobrancas:receivables",
+      title: "Cobranças",
+      entities: ["company", "contact"],
+      order: 18,
+      component: lazy(() => import("@/pages/receivables/ReceivablesPanel").then((m) => ({ default: m.ReceivablesPanel }))),
     },
   ],
 };

@@ -63,6 +63,34 @@ export const SYSTEM_AUTOMATION_RULES: Array<{ systemKey: string; data: Omit<Pris
       actionConfig: { typeId: DEFAULT_WORK_ITEM_TYPE, title: "SLA falhado: {titulo}", assignee: { mode: "OWNER" }, priority: "URGENTE", due: { amount: 0, unit: "hours" } },
     },
   },
+  {
+    // Fase 9g: a fatura passou do prazo há uma semana e continua por pagar: tarefa de cobrança para o responsável da
+    // cobrança (senão o do cliente), para o dia seguinte. Sem o módulo Cobranças não dispara.
+    systemKey: "receivable.overdue",
+    data: {
+      name: "Cobrar fatura vencida",
+      entityType: "RECEIVABLE",
+      trigger: "RECEIVABLE_OVERDUE",
+      triggerConfig: { days: 7 },
+      conditions: [],
+      action: "CREATE_WORK_ITEM",
+      actionConfig: { typeId: "COBRANCA", title: "Cobrar {numero} ({cliente}): {em_divida}, vencida a {vencimento}", assignee: { mode: "OWNER" }, due: { amount: 1, unit: "days" } },
+    },
+  },
+  {
+    // Fase 9g: o cliente prometeu pagar e a data passou sem o pagamento: tarefa de cobrança de prioridade alta, no dia
+    // seguinte à data prometida.
+    systemKey: "receivable.promise_broken",
+    data: {
+      name: "Promessa de pagamento falhada",
+      entityType: "RECEIVABLE",
+      trigger: "PROMISE_BROKEN",
+      triggerConfig: { days: 1 },
+      conditions: [],
+      action: "CREATE_WORK_ITEM",
+      actionConfig: { typeId: "COBRANCA", title: "Promessa falhada: {numero} ({cliente}), {em_divida} em dívida", assignee: { mode: "OWNER" }, priority: "ALTA", due: { amount: 0, unit: "hours" } },
+    },
+  },
 ];
 
 /** Cria as regras do sistema que faltem. Corre no arranque e depois de limpar a base de testes. */

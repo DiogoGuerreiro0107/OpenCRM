@@ -64,6 +64,8 @@ const ACTION_LABELS: Record<string, string> = {
   "contract.period_reopened": "Período do contrato reaberto",
   "contract.period_invoiced": "Período do contrato faturado",
   "contract.period_uninvoiced": "Período do contrato desmarcado como faturado",
+  "receivables.synced": "Dívidas atualizadas a partir do programa de faturação",
+  "receivables.entry_deleted": "Registo de cobrança apagado",
   "purchase.sent": "Compra enviada ao fornecedor",
   "purchase.received": "Receção de compra",
   "purchase.closed": "Compra fechada com falta",

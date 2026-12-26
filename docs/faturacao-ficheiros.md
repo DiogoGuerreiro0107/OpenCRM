@@ -27,6 +27,7 @@ stock num ficheiro numa terceira pasta. Plano e decisões em [plano-fase-7-fatur
 | `<entrada>/processados/` | CRM | as confirmações já lidas |
 | `<entrada>/com-erro/` | CRM | as que não se perceberam, com um `<nome>.motivo.txt` ao lado |
 | `<stock>/` | programa | o stock do programa (o CRM lê o ficheiro mais recente e nunca o move nem apaga) |
+| `<dividas>/` | programa | as faturas em dívida, para as cobranças (o CRM lê o ficheiro mais recente e nunca o move nem apaga) |
 | `.opencrm/` | CRM | o registo do CRM (o que foi enviado e o que foi confirmado, um ficheiro por pedido): **não mexer** |
 
 O programa pode **apagar ou mover** os ficheiros da saída depois de os importar: o CRM nunca os volta a escrever
@@ -181,6 +182,61 @@ ficheiro):
 
 A diferença é **programa − CRM**. Para acertar o CRM, faz-se um acerto de contagem no produto.
 
+## Dívidas (para as cobranças)
+
+Com o módulo **Cobranças** ligado, o CRM lê do programa as faturas que estão por pagar. O programa **manda nos
+saldos** (é lá que se registam os recebimentos): o CRM só acrescenta o cliente, o responsável, os contactos e as
+promessas. A atualização corre todos os dias às 6:30 e quando alguém carrega em «Atualizar agora» na página
+**Cobranças**.
+
+- O programa deixa na pasta das dívidas (por omissão `dividas`, em Configurações → Faturação) um `.csv` ou `.json`
+  com **todos** os documentos em dívida. O que não vier no ficheiro **conta como pago**; se voltar a vir, reabre. Uma
+  lista vazia é válida (não se deve nada a ninguém). As mesmas regras do stock: o **mais recente**, sem escondidos,
+  `.tmp` nem alterados há menos de 5 segundos; até 20 MB e 100 000 linhas.
+- Um ficheiro com **um só registo inválido não se aplica** (a atualização fica falhada, com o motivo, e as dívidas
+  ficam como estavam): uma lista pela metade daria como pagos os documentos que faltassem. O mesmo id externo duas
+  vezes também é erro.
+- Um documento com saldo 0 ou negativo (notas de crédito, por exemplo) ignora-se e conta-se à parte.
+
+| Campo | Obrigatório | O quê |
+|---|---|---|
+| `externalId` | sim | o id do documento no programa (até 100 caracteres), o mesmo das confirmações da faturação quando foi o CRM a pedir a fatura |
+| `number` | sim | o número do documento (`FT A/123`) |
+| `dueDate` | sim | o vencimento, `AAAA-MM-DD` ou `DD/MM/AAAA` |
+| `openAmount` | sim | o valor ainda por pagar |
+| `total` | não | o total do documento (sem ele, o valor em dívida) |
+| `issueDate` | não | a data de emissão |
+| `customerTaxId` | não | o NIF do cliente (espaços, pontos e o prefixo `PT` não contam) |
+| `customerName` | não | o nome do cliente no programa (aparece quando o CRM não o encontra) |
+| `reference` | não | o número da encomenda do CRM (`EN-0001`), se o programa o guardar |
+
+O CRM procura o cliente por esta ordem: o pedido de fatura que deu o documento (mesmo `externalId`); a encomenda da
+`reference`; a **única** empresa do CRM com aquele NIF (com duas ou mais, fica sem cliente e liga-se à mão na ficha
+do documento). O responsável pela cobrança, ao aparecer, é o responsável da empresa (ou do contacto).
+
+### CSV
+
+Cabeçalho com os nomes acima (maiúsculas não contam); separador `;` ou `,`; com `;`, valores com vírgula decimal.
+
+```
+externalId;number;issueDate;dueDate;total;openAmount;customerTaxId;customerName
+FT-A-123;FT A/123;01/11/2026;30/11/2026;123,00;123,00;509999990;Gráfica Exemplo
+FT-A-130;FT A/130;2026-11-15;2026-12-15;250;100,5;PT 501 111 111;Papelaria Central
+```
+
+### JSON
+
+Uma lista, ou um objeto com `items` e, opcional, `asOf`:
+
+```json
+{
+  "asOf": "2026-12-26T06:00:00Z",
+  "items": [
+    { "externalId": "FT-A-123", "number": "FT A/123", "dueDate": "2026-11-30", "openAmount": 123, "customerTaxId": "509999990" }
+  ]
+}
+```
+
 ## Quando alguma coisa corre mal
 
 - **A confirmação nunca chega:** o pedido fica «À espera do número». Se o documento foi emitido, cria-se à mão uma
@@ -191,3 +247,5 @@ A diferença é **programa − CRM**. Para acertar o CRM, faz-se um acerto de co
 - **A comparação do stock falhou:** o motivo está no relatório (e na página das tarefas agendadas): sem ficheiro na
   pasta do stock, um registo inválido (a linha vem no motivo) ou um ficheiro sem artigos. Corrige-se o ficheiro e
   carrega-se em «Comparar agora».
+- **A atualização das dívidas falhou:** o motivo está na página Cobranças (e nas tarefas agendadas); as dívidas
+  mostradas continuam as da última atualização boa. Corrige-se o ficheiro e carrega-se em «Atualizar agora».
