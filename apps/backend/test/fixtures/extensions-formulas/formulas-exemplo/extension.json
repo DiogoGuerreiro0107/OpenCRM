@@ -1,0 +1,14 @@
+{
+  "id": "formulas-exemplo",
+  "name": "Fórmulas de exemplo",
+  "description": "Extensão de exemplo para os testes: regista funções para as fórmulas dos campos.",
+  "version": "1.0.0",
+  "sdk": "^1.1.0",
+  "origin": "installed",
+  "dependsOn": {},
+  "provides": [],
+  "permissions": [],
+  "defaultEnabled": false,
+  "settings": [],
+  "server": "index.js"
+}

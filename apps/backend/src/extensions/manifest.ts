@@ -9,7 +9,7 @@ import { isRange, isVersion, satisfies } from "./semver";
  */
 
 /** Versão do contrato entre o núcleo e as extensões. Sobe quando esse contrato muda; as embutidas acompanham-na. */
-export const SDK_VERSION = "1.0.0";
+export const SDK_VERSION = "1.1.0";
 
 export type ExtensionOrigin = "builtin" | "installed";
 

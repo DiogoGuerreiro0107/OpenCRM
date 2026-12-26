@@ -16,7 +16,20 @@ import { describePermission } from "./permissions";
 import { satisfies } from "./semver";
 import { fingerprint } from "./fingerprint";
 import { ExtensionSettingsService } from "./extension-settings.service";
-import { ActivatedExtension, EventHandler, ExtensionContext, ExtensionModule } from "./sdk";
+import { ActivatedExtension, EventHandler, ExtensionContext, ExtensionModule, FormulaFunctionDefinition } from "./sdk";
+import {
+  CallContext,
+  CodeFunctionSignature,
+  FormulaType,
+  MAX_CODE_FUNCTIONS,
+  TYPE_LABELS,
+  Value,
+  codeFunctionDef,
+  codeFunctionSignature,
+  toText,
+  typeOfValue,
+} from "@opencrm/formulas";
+import { CodeFunction, FormulaRegistryService } from "../formulas/formula-registry.service";
 
 /** Limite para `activate`, `deactivate` e cada subscritor de eventos. */
 export const EXTENSION_TIMEOUT_MS = 10_000;
@@ -29,7 +42,30 @@ interface Loaded {
   handlers: Map<string, EventHandler[]>;
   deactivate?: () => void | Promise<void>;
   failures: number;
+  /** As funções das fórmulas que registou no `activate` (Fase F3b). */
+  functions: CodeFunction[];
 }
+
+/** `ctx.formulas.fail`: um erro para quem escreve a fórmula, que não conta para o disjuntor. */
+class FormulaFail extends Error {}
+
+/** Uma cópia do valor (a extensão não mexe nos valores do motor, nem o motor nos dela). */
+const copy = (v: Value): Value => (v instanceof Date ? new Date(v.getTime()) : Array.isArray(v) ? [...v] : v);
+
+/** Um valor que uma extensão devolve é um valor das fórmulas? Do tipo `type` (`any`: qualquer um). */
+function isFormulaValue(v: unknown, type: FormulaType): v is Value {
+  if (v === null) return true;
+  const ok =
+    typeof v === "string" ||
+    typeof v === "boolean" ||
+    (typeof v === "number" && Number.isFinite(v)) ||
+    (v instanceof Date && !Number.isNaN(v.getTime())) ||
+    (Array.isArray(v) && v.every((x) => typeof x === "string"));
+  return ok && (type === "any" || typeOfValue(v as Value) === type);
+}
+
+const describe = (v: unknown) =>
+  v === undefined ? "nada (undefined)" : isFormulaValue(v, "any") ? TYPE_LABELS[typeOfValue(v)] : typeof v === "number" ? "um número inválido" : typeof v;
 
 async function withTimeout<T>(work: Promise<T> | T, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -61,6 +97,7 @@ export class InstalledExtensionsService implements OnApplicationBootstrap, OnMod
     private readonly webhooks: WebhooksService,
     private readonly modules: ModulesService,
     private readonly settings: ExtensionSettingsService,
+    private readonly registry: FormulaRegistryService,
   ) {}
 
   /** Limite de `activate`, `deactivate` e de cada evento (método à parte para os testes o poderem encurtar). */
@@ -253,7 +290,7 @@ export class InstalledExtensionsService implements OnApplicationBootstrap, OnMod
     const manifest = row.manifest as unknown as ExtensionManifest;
     if (this.currentChecksum(row.id) !== row.approvedChecksum) throw new Error("Os ficheiros mudaram depois de aprovada: aprova de novo");
     // A contagem do disjuntor recomeça sempre que a extensão é carregada (ligar à mão ou arrancar).
-    const loaded: Loaded = { handlers: new Map(), failures: 0 };
+    const loaded: Loaded = { handlers: new Map(), failures: 0, functions: [] };
     if (manifest.server) {
       const folder = this.folderOf(row.id);
       const entry = path.resolve(folder, manifest.server);
@@ -264,9 +301,11 @@ export class InstalledExtensionsService implements OnApplicationBootstrap, OnMod
       const mod = typeof exported.activate === "function" ? exported : exported.default;
       if (!mod || typeof mod.activate !== "function") throw new Error("O server não exporta activate(contexto)");
       let active = true;
-      const ctx = this.context(row.id, manifest.version, loaded, () => active);
+      let activating = true;
+      const ctx = this.context(row.id, manifest, loaded, () => active, () => activating);
       try {
         const result = (await withTimeout(mod.activate(ctx), this.timeoutMs(), "activate")) as ActivatedExtension | void;
+        activating = false;
         if (result && typeof result.deactivate === "function") {
           const deactivate = result.deactivate.bind(result);
           loaded.deactivate = async () => {
@@ -276,18 +315,31 @@ export class InstalledExtensionsService implements OnApplicationBootstrap, OnMod
         } else loaded.deactivate = () => void (active = false);
       } catch (err) {
         active = false;
+        activating = false;
         this.forgetCode(row.id);
         throw err;
       }
     }
     this.loaded.set(row.id, loaded);
+    if (loaded.functions.length > 0) await this.publishFunctions(row.id, loaded.functions);
     this.logger.log(`«${row.id}» ${manifest.version} ligada`);
+  }
+
+  /** Junta (ou tira, com `null`) as funções de uma extensão ao catálogo das fórmulas. Nunca lança. */
+  private async publishFunctions(id: string, functions: CodeFunction[] | null) {
+    try {
+      await this.registry.setCodeFunctions(id, functions);
+    } catch (err) {
+      this.logger.warn(`«${id}»: funções das fórmulas: ${shortError(err)}`);
+    }
   }
 
   private async unload(id: string) {
     const loaded = this.loaded.get(id);
     if (!loaded) return;
     this.loaded.delete(id);
+    // Primeiro as funções saem das fórmulas; as que as usam passam a dar «não está disponível».
+    if (loaded.functions.length > 0) await this.publishFunctions(id, null);
     try {
       await withTimeout(loaded.deactivate?.(), this.timeoutMs(), "deactivate");
     } catch (err) {
@@ -297,7 +349,8 @@ export class InstalledExtensionsService implements OnApplicationBootstrap, OnMod
   }
 
   /** O contexto (o «SDK», sdk.ts): a forma suportada de uma extensão falar com o CRM. */
-  private context(id: string, version: string, loaded: Loaded, isActive: () => boolean): ExtensionContext {
+  private context(id: string, manifest: ExtensionManifest, loaded: Loaded, isActive: () => boolean, isActivating: () => boolean): ExtensionContext {
+    const version = manifest.version;
     const logger = new Logger(`Extensão ${id}`);
     const readState = async () => ((await this.prisma.installedExtension.findUniqueOrThrow({ where: { id }, select: { state: true } })).state ?? {}) as Record<string, unknown>;
     return {
@@ -318,8 +371,63 @@ export class InstalledExtensionsService implements OnApplicationBootstrap, OnMod
           loaded.handlers.set(type, [...(loaded.handlers.get(type) ?? []), handler]);
         },
       },
+      formulas: {
+        register: (definition) => {
+          if (!isActive() || !isActivating()) throw new Error("formulas.register só se chama durante o activate");
+          if (loaded.functions.length >= MAX_CODE_FUNCTIONS) throw new Error(`Uma extensão regista até ${MAX_CODE_FUNCTIONS} funções`);
+          const signature = codeFunctionSignature(definition, id, manifest.name);
+          if (loaded.functions.some((f) => f.signature.name === signature.name)) throw new Error(`A função ${signature.name} já foi registada`);
+          const fn = (definition as FormulaFunctionDefinition).fn;
+          loaded.functions.push({ signature, def: codeFunctionDef(signature, (args, call) => this.callFunction(id, loaded, signature, fn, args, call)) });
+        },
+        fail: (message) => {
+          throw new FormulaFail(String(message));
+        },
+      },
       log: { info: (m) => logger.log(String(m)), warn: (m) => logger.warn(String(m)), error: (m) => logger.error(String(m)) },
     };
+  }
+
+  // ------------------------------------------------------------------------------------------- funções das fórmulas
+
+  /**
+   * Corre uma função de uma extensão numa fórmula (síncrono: o motor é síncrono). Os argumentos chegam no tipo
+   * declarado e copiados. Uma exceção (que não seja `fail`), uma promessa ou um resultado do tipo errado contam para o
+   * disjuntor, como um evento que falha; um sucesso recomeça a contagem.
+   */
+  private callFunction(id: string, loaded: Loaded, sig: CodeFunctionSignature, fn: FormulaFunctionDefinition["fn"], args: Value[], call: CallContext): Value {
+    if (this.loaded.get(id) !== loaded) return call.fail("a extensão foi desligada");
+    const input = sig.params.map((p, i) => {
+      const v = args[i] ?? null;
+      if (v === null || p.type === "any") return copy(v);
+      if (p.type === "text") return toText(v);
+      if (typeOfValue(v) !== p.type) return call.fail(`«${p.name}» é ${TYPE_LABELS[p.type]} e recebeu ${TYPE_LABELS[typeOfValue(v)]}`);
+      return copy(v);
+    });
+    let out: unknown;
+    try {
+      out = fn(...input);
+    } catch (err) {
+      if (err instanceof FormulaFail) return call.fail(err.message);
+      return this.functionFailed(id, loaded, sig, call, `falhou: ${shortError(err)}`);
+    }
+    if (typeof out === "object" && out !== null && typeof (out as { then?: unknown }).then === "function") {
+      return this.functionFailed(id, loaded, sig, call, "devolveu uma promessa (as funções das fórmulas são síncronas)");
+    }
+    if (out === undefined || !isFormulaValue(out, sig.returns)) {
+      return this.functionFailed(id, loaded, sig, call, `devia dar ${TYPE_LABELS[sig.returns]} e deu ${describe(out)}`);
+    }
+    if (loaded.failures > 0) {
+      loaded.failures = 0;
+      this.prisma.installedExtension.update({ where: { id }, data: { consecutiveFailures: 0 } }).catch(() => undefined);
+    }
+    return copy(out);
+  }
+
+  /** Conta a falha (em segundo plano: o motor é síncrono) e faz a fórmula dar erro. */
+  private functionFailed(id: string, loaded: Loaded, sig: CodeFunctionSignature, call: CallContext, message: string): never {
+    this.recordFailure(id, loaded, `${sig.name} ${message}`).catch((err) => this.logger.warn(`«${id}»: ${shortError(err)}`));
+    return call.fail(message);
   }
 
   // ------------------------------------------------------------------------------------------------------ eventos
@@ -380,6 +488,7 @@ export class InstalledExtensionsService implements OnApplicationBootstrap, OnMod
       permissions: m.permissions.map((p) => ({ permission: p, description: describePermission(p)! })),
       hasSettings: (m.settings ?? []).length > 0,
       subscriptions: [...(this.loaded.get(row.id)?.handlers.keys() ?? [])].sort(),
+      formulaFunctions: (this.loaded.get(row.id)?.functions ?? []).map((f) => f.signature.name),
       consecutiveFailures: row.consecutiveFailures,
       lastError: row.lastError,
       disabledReason: row.disabledReason,

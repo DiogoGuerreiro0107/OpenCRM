@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { BaseFieldRules, CustomField, CustomFieldEntityType } from "@opencrm/shared-types";
 import { listCustomFields } from "@/lib/custom-fields-api";
 import { listBaseFieldRules } from "@/lib/field-rules-api";
+import { useUnavailableFunctions } from "@/lib/formula-functions-api";
 import { rulesSummary } from "@/components/field-rules/FieldRulesEditor";
 import { listWorkItemTypes } from "@/lib/work-item-types-api";
 import { Select } from "@/components/ui/select";
@@ -51,6 +52,10 @@ export function CustomFieldsSettingsPage() {
   const setScopeId = (value: string) => setParams(value ? { entidade: "WORK_ITEM", ambito: value } : { entidade: "WORK_ITEM" }, { replace: true });
   const [dialogState, setDialogState] = useState<{ field: CustomField | null } | null>(null);
   const [baseField, setBaseField] = useState<BaseFieldRules | null>(null);
+  // Os campos com fórmulas que usam funções de extensões desligadas (Fase F3b): chave do campo → nomes.
+  const unavailable = useUnavailableFunctions();
+  const missingOf = (key: string) =>
+    unavailable.filter((u) => u.usage.some((x) => x.kind === "field" && x.entityType === entityType && x.field === key)).map((u) => u.name);
   const { data: baseFields, isLoading: baseLoading } = useQuery({
     queryKey: ["field-rules", entityType],
     queryFn: () => listBaseFieldRules(entityType),
@@ -120,6 +125,7 @@ export function CustomFieldsSettingsPage() {
               )}
               {baseFields?.map((field) => {
                 const summary = rulesSummary(field.rules, field.baseRequired);
+                const missing = missingOf(field.key);
                 return (
                   <tr key={field.key} className="cursor-pointer border-b border-border last:border-0 hover:bg-muted/30" onClick={() => setBaseField(field)}>
                     <td className="px-4 py-2 font-medium">
@@ -131,6 +137,7 @@ export function CustomFieldsSettingsPage() {
                     <td className="px-4 py-2">
                       <div className="flex flex-wrap gap-1">
                         {summary.length === 0 ? <span className="text-muted-foreground">—</span> : summary.map((s) => <Badge key={s}>{s}</Badge>)}
+                        <UnavailableBadge names={missing} />
                       </div>
                     </td>
                   </tr>
@@ -202,6 +209,7 @@ export function CustomFieldsSettingsPage() {
                     {rulesSummary(field.rules ?? {}).map((s) => (
                       <Badge key={s}>{s}</Badge>
                     ))}
+                    <UnavailableBadge names={missingOf(`custom:${field.id}`)} />
                   </div>
                 </td>
               </tr>
@@ -223,5 +231,15 @@ export function CustomFieldsSettingsPage() {
         />
       )}
     </div>
+  );
+}
+
+/** Uma fórmula do campo usa funções de extensões que já não estão disponíveis (Fase F3b): dá erro ao correr. */
+function UnavailableBadge({ names }: { names: string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <Badge className="border-amber-300 bg-amber-100 text-amber-900" title="A extensão que a dá está desligada ou já não a tem: a fórmula dá erro. Ver em Configurações › Funções.">
+      Função indisponível: {names.join(", ")}
+    </Badge>
   );
 }

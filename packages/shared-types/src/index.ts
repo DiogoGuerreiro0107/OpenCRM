@@ -508,10 +508,25 @@ export interface FormulaFunction {
   error: string | null;
 }
 
+/** Uma função de uma extensão ligada (Fase F3b): só a assinatura e a documentação (corre no servidor). */
+export interface FormulaCodeFunction {
+  /** O nome completo, com o prefixo da extensão (`OLA_MUNDO.SAUDAR`). */
+  name: string;
+  params: Array<{ name: string; type: FormulaValueType; optional?: boolean }>;
+  returns: FormulaValueType;
+  description: string;
+  example: string | null;
+  volatile: boolean;
+  /** O id da extensão. */
+  source: string;
+  /** O nome da extensão. */
+  sourceLabel: string;
+}
+
 export interface FormulaFunctionList {
   items: FormulaFunction[];
-  /** Funções em código, dos módulos e das extensões (Fase F3b). */
-  code: unknown[];
+  /** As funções das extensões ligadas (Fase F3b). */
+  code: FormulaCodeFunction[];
 }
 
 export interface FormulaFunctionInput {
