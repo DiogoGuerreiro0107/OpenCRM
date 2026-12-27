@@ -38,7 +38,8 @@ describe("Permissões configuráveis (e2e)", () => {
         // `equipment` (Fase 9a): equipamentos dos clientes, quem trabalha com eles.
         // `contracts` (Fase 9b): contratos de impressão gerida e os seus períodos (as leituras são da `equipment`).
         // `collections` (Fase 9g): cobranças, para quem trata da faturação.
-        ADMINISTRADOR: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals", "equipment", "contracts", "collections"],
+        // `approvals` (Fase 9h): aprovar propostas e encomendas, só o Administrador.
+        ADMINISTRADOR: ["approvals", "companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals", "equipment", "contracts", "collections"],
         COMERCIAL: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "orders", "proposals", "equipment", "contracts"],
         TECNICO: ["dailyWork", "makeCall", "equipment"],
         BACKOFFICE: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "equipment", "contracts", "collections"],

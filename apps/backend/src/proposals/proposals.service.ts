@@ -13,6 +13,7 @@ import { dayIn } from "../common/time-zone";
 import { DEFAULT_TIME_ZONE } from "../time-entries/time-entry-rules";
 import { computeLine, computeTotals, contractTotals, margin, proposalCode } from "./proposal-math";
 import { CreateProposalDto, CreateProposalLineDto, QueryProposalsDto, RejectProposalDto, UpdateProposalDto, UpdateProposalLineDto } from "./dto/proposal.dto";
+import { ApprovalEvents, ApprovalsService } from "../approvals/approvals.service";
 
 /** No máximo isto por proposta: as linhas vêm sempre todas com a proposta. */
 export const MAX_LINES_PER_PROPOSAL = 200;
@@ -85,6 +86,7 @@ export class ProposalsService {
     private readonly permissions: PermissionsService,
     private readonly automations: AutomationsService,
     private readonly webhooks: WebhooksService,
+    private readonly approvals: ApprovalsService,
   ) {}
 
   /**
@@ -489,9 +491,12 @@ export class ProposalsService {
   /** Muda o estado, com as datas que o acompanham, a nota na proposta e no negócio. */
   private async transition(id: string, step: keyof typeof NEXT, userId: string, role: Role | undefined, reason?: string) {
     const { from, to } = NEXT[step];
+    const approvalEvents: ApprovalEvents = [];
     await lockedTransaction(this.prisma, async (tx) => {
       const p = await this.lock(tx, id);
       this.assertFrom(p, step);
+      // Aprovações (Fase 9h): só se envia com a aprovação válida, quando a regra a pede.
+      if (step === "send") await this.approvals.gate(tx, "PROPOSAL", id, userId, approvalEvents);
       const now = new Date();
       let data: Prisma.ProposalUpdateInput;
       let what: string;
@@ -525,7 +530,11 @@ export class ProposalsService {
       const ref = step === "send" && updated.externalReference ? ` (referência ${updated.externalReference})` : "";
       await this.note(tx, id, `Proposta ${what}${ref}`, userId);
       await this.dealNote(tx, p, `${what}${ref}`, userId);
+      // Preparada: pede a aprovação se a regra a pedir. Reaberta: o pedido pendente cancela-se (vai mudar).
+      if (step === "prepare") await this.approvals.autoRequest(tx, "PROPOSAL", id, userId, approvalEvents);
+      if (step === "reopen") await this.approvals.cancelPending(tx, "PROPOSAL", id, userId, "A proposta foi reaberta", approvalEvents);
     });
+    this.approvals.publish(approvalEvents);
     // Depois de gravar (Fase 8c): «campo alterado» do estado (a regra do acompanhamento olha para «enviada»), «fechado»
     // ao aceitar ou rejeitar, e o webhook.
     await this.automations.dispatch({ entityType: "PROPOSAL", entityId: id, trigger: "FIELD_CHANGED", changedFields: ["status"], actorId: userId });

@@ -92,6 +92,8 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["custom-field-values", entityType, entityId] });
+      // Um campo sim/não pode pedir aprovação (Fase 9h).
+      queryClient.invalidateQueries({ queryKey: ["approvals", "check"] });
     },
   });
 

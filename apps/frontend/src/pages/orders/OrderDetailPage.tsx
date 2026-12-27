@@ -31,6 +31,7 @@ import { OrderBillingCard } from "./OrderBillingCard";
 import { CarrierPicker, CompanyPicker, ContactPicker, ProductPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
+import { RecordPanels } from "@/modules/hooks";
 import { ReadOnlyFieldset } from "@/components/ReadOnly";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -810,6 +811,8 @@ export function OrderDetailPage() {
     queryClient.setQueryData(["orders", "one", id], o);
     queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
     queryClient.invalidateQueries({ queryKey: ["timeline"] });
+    // Mudar as linhas ou o cliente muda o que se aprova (Fase 9h).
+    queryClient.invalidateQueries({ queryKey: ["approvals"] });
   };
   const advance = useMutation({ mutationFn: (step: Parameters<typeof advanceOrder>[1]) => advanceOrder(id, step), onSuccess: changed });
   const reserve = useMutation({ mutationFn: () => reserveOrderStock(id), onSuccess: changed });
@@ -932,6 +935,7 @@ export function OrderDetailPage() {
       )}
       {reserve.isError && <p className="text-sm text-red-600">{errorMessage(reserve.error, "Não foi possível reservar.")}</p>}
 
+      {order.status === "DRAFT" && <RecordPanels entity="order" orderId={order.id} recordCode={order.code} />}
       <LinesCard order={order} canEdit={canEdit} onChanged={changed} />
       <ShipmentsCard order={order} canEdit={canEdit} onChanged={changed} />
       {billingOn && <OrderBillingCard order={order} />}

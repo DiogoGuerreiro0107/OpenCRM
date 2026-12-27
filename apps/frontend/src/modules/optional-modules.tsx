@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { FileSignature, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, FileSignature, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -151,6 +151,28 @@ export const collectionsModule: FrontendModule = {
       entities: ["company", "contact"],
       order: 18,
       component: lazy(() => import("@/pages/receivables/ReceivablesPanel").then((m) => ({ default: m.ReceivablesPanel }))),
+    },
+  ],
+};
+
+/** Aprovações das propostas e encomendas (Fase 9h): a página dos pedidos, as regras e o cartão nas duas fichas. */
+export const approvalsModule: FrontendModule = {
+  id: "aprovacoes",
+  nav: [
+    { id: "aprovacoes:list", label: "Aprovações", icon: BadgeCheck, to: "/aprovacoes", section: "main", order: 38.7 },
+    { id: "aprovacoes:policies", label: "Aprovações", icon: BadgeCheck, to: "/configuracoes/aprovacoes", section: "settings", order: 26.5, writeArea: "approvals" },
+  ],
+  routes: [
+    { path: "/aprovacoes", page: lazy(() => import("@/pages/approvals/ApprovalsPage").then((m) => ({ default: m.ApprovalsPage }))) },
+    { path: "/configuracoes/aprovacoes", writeArea: "approvals", page: lazy(() => import("@/pages/settings/ApprovalsSettingsPage").then((m) => ({ default: m.ApprovalsSettingsPage }))) },
+  ],
+  recordPanels: [
+    {
+      id: "aprovacoes:check",
+      title: "Aprovação",
+      entities: ["proposal", "order"],
+      order: 1,
+      component: lazy(() => import("@/pages/approvals/ApprovalPanel").then((m) => ({ default: m.ApprovalPanel }))),
     },
   ],
 };

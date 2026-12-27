@@ -254,6 +254,8 @@ export const OPENAPI_SPEC = {
         description:
           "Faz o mesmo que criar a encomenda na interface (timeline, webhooks `order.created` e, com `confirm`, " +
           "`order.status_changed`). Com `confirm: true` nasce confirmada e reserva stock; senão fica em rascunho. " +
+          "Com o módulo «Aprovações» ligado e uma encomenda que precisa de aprovação, `confirm: true` deixa-a em rascunho com " +
+          "o pedido de aprovação feito (o `status` da resposta diz `DRAFT`); confirma-se no CRM depois de aprovada. " +
           "Tudo ou nada: se uma linha falhar, nada fica criado. Campos desconhecidos são ignorados.",
         security: [{ apiKey: ["orders:write"] }],
         parameters: [idempotencyHeader],
@@ -554,7 +556,7 @@ export const OPENAPI_SPEC = {
           customer_reference: { type: "string", maxLength: 100, description: "Por omissão, o external_id." },
           delivery_address: { type: "string", maxLength: 1000 },
           notes: { type: "string", maxLength: 5000, description: "Notas internas (ex.: o comentário do cliente)." },
-          confirm: { type: "boolean", description: "true: nasce confirmada e reserva stock. Por omissão false (rascunho)." },
+          confirm: { type: "boolean", description: "true: nasce confirmada e reserva stock (salvo se precisar de aprovação: fica em rascunho com o pedido). Por omissão false (rascunho)." },
           external_id: {
             type: "string",
             minLength: 1,

@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g a 2026-12-26). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -948,4 +948,145 @@ só na que corre). Só acrescenta; ensaio numa cópia da base de desenvolvimento
   - a ficha: registar uma promessa de 30,50 €, que fica pendente;
   - o cartão na ficha da empresa e o evento na timeline;
   - «Atualizar agora» com o simulado: 1 documento novo e 4 pagos.
+- **Imagens Docker:** constroem.
+
+---
+
+## Pacote 9h — Aprovações (plano, 2026-12-26)
+**Objetivo:** uma proposta ou uma encomenda fora do normal (valor alto, margem baixa, ou outra condição que a equipa
+defina) não segue sem alguém a aprovar. Quem aprova fica registado, com o motivo quando recusa.
+
+### O que já existe
+- **Propostas** (8a): rascunho → preparada → enviada → aceite / rejeitada. Têm custos e margens, que só veem quem
+  escreve nas propostas ou no catálogo. Um rascunho reaberto volta a poder mudar as linhas.
+- **Encomendas** (6a): rascunho → confirmada → … Não têm custos. Podem chegar confirmadas pela API pública (6e).
+- **Campos personalizados calculados** (F2b) com fórmulas sobre os campos do registo.
+
+### Regras (Configurações › Aprovações)
+Há uma regra por tipo de registo, propostas e encomendas, e uma condição chega para pedir aprovação:
+- **Valor acima de** X € (sem IVA):
+  - nas propostas, a única mais a mensal × prazo (o valor do contrato); sem prazo, a única mais uma mensalidade;
+  - nas encomendas, o subtotal.
+- **Margem abaixo de** Y % (só propostas, calculada sobre esse valor). Uma proposta sem custos não dispara.
+- **Campo «sim/não»:** um campo personalizado do tipo sim/não, escolhido na regra. Se estiver a «sim», pede
+  aprovação. Pode ser **calculado por fórmula** (F2b), e é por aqui que a equipa põe qualquer outra condição
+  (cliente, desconto, tipo de produto…) sem mexer no código.
+- **Quem pediu pode aprovar o próprio pedido?** Por omissão, não.
+- Sem nenhuma condição preenchida, nada pede aprovação.
+
+### Pedido de aprovação
+- **`ApprovalRequest`:**
+  - a proposta **ou** a encomenda (CHECK: exatamente uma; apaga-se com ela);
+  - o estado: pendente / aprovado / recusado / cancelado;
+  - os motivos (as condições que dispararam), o valor e a margem nesse momento;
+  - uma **impressão digital** do que foi aprovado (cliente, linhas, quantidades, preços, descontos, custos, prazo);
+  - quem pediu e quando, com uma nota opcional («porquê este desconto»);
+  - quem decidiu e quando, com o motivo (obrigatório ao recusar);
+  - no máximo um pendente por registo, garantido pela base de dados.
+- **A aprovação vale para o que foi aprovado.** Ao enviar ou confirmar, compara-se a impressão digital com o registo
+  atual. Se mudou alguma coisa depois de aprovado, é preciso pedir outra vez. Assim não é preciso apanhar cada
+  edição.
+- **Propostas:**
+  - ao **dar como preparada**, se precisar, o pedido cria-se sozinho;
+  - **enviar** recusa-se sem uma aprovação válida («A proposta precisa de aprovação: …»);
+  - **reabrir** cancela o pedido pendente.
+- **Encomendas:**
+  - em rascunho, «Pedir aprovação» quando precisa;
+  - **confirmar** recusa-se sem uma aprovação válida;
+  - uma encomenda da **API pública** que pede para ser confirmada e precisa de aprovação fica em rascunho, com o
+    pedido criado. A resposta diz o estado, e a encomenda confirma-se depois de aprovada.
+- **Aprovar ou recusar:**
+  - só com o pedido pendente e o registo ainda igual ao pedido (se mudou, o pedido cancela-se e é preciso pedir de
+    novo);
+  - recusado, a proposta ou encomenda fica como está, e pode pedir-se outra vez com uma nota.
+- **Quem pede:** quem escreve na área do registo (propostas ou encomendas). **Quem decide:** a área nova
+  **«Aprovações»**, por omissão só o Administrador.
+- **Margens à vista só de quem vê custos:** os motivos com a margem aparecem sem números a quem não vê custos.
+- **Avisos:**
+  - nota na timeline da proposta ou encomenda (e do negócio);
+  - webhooks `approval.requested` e `approval.decided`, para o n8n avisar por email quem aprova;
+  - atualização em tempo real.
+
+### Campos configuráveis
+- O pedido de aprovação é um histórico de decisões (como o registo das cobranças), sem campos que se editem: não
+  entra no dicionário.
+- A configurabilidade está no **campo sim/não calculado por fórmula** como condição da regra.
+
+### Módulo, permissões e API
+- Módulo opcional **`aprovacoes`** («Aprovações»), desligado por omissão. Aplica-se às propostas e às encomendas
+  conforme esses módulos estejam ligados. Área de escrita nova **«Aprovações»** (Administrador).
+- `GET /approvals/policies` · `PUT /approvals/policies/:entityType` (quem escreve na área «Aprovações»).
+- `GET /approvals?status=&entityType=&mine=` (paginado; mais antigos primeiro nos pendentes).
+- `GET /approvals/check/:entityType/:id`: precisa? motivos, pedido atual, válido ou desatualizado.
+- `POST /approvals` {entityType, entityId, note}: pedir.
+- `POST /approvals/:id/approve` {note?} · `POST /approvals/:id/reject` {note} · `POST /approvals/:id/cancel` (quem
+  pediu). Todas com auditoria.
+
+### Interface
+- **Aprovações** no menu:
+  - separadores Pendentes / Decididas e «os meus pedidos»;
+  - cada linha com o registo (com ligação), o cliente, o valor, os motivos, quem pediu e quando, e a nota;
+  - Aprovar e Recusar (com o motivo) para quem decide.
+- **Fichas da proposta e da encomenda:** um cartão «Aprovação» com o que dispara, o estado do pedido (pendente /
+  aprovado / recusado com o motivo / desatualizado), «Pedir aprovação» com nota e, para quem decide, Aprovar /
+  Recusar. Os botões Enviar e Confirmar explicam porque não avançam.
+- **Configurações › Aprovações:** as duas regras, com o seletor do campo sim/não (com pesquisa).
+
+### Fora do 9h
+- Níveis de aprovação (vários aprovadores em cadeia, limites por aprovador) e delegação.
+- Aprovar por email (fica para o n8n, com o webhook e a API).
+- Aprovações de outros registos (compras, devoluções), que se juntam quando esses pacotes precisarem.
+
+### Migração
+Tabelas novas `ApprovalPolicy` e `ApprovalRequest`, enums e CHECKs (exatamente um registo; estado coerente com as
+datas e quem decidiu; recusado com motivo; trinco do pendente). Só acrescenta.
+
+### Validação prevista
+- **Unitários:**
+  - a avaliação das regras (valor, margem, campo, sem condições, sem custos);
+  - a impressão digital (o que muda e o que não muda);
+  - o valor da proposta com e sem prazo.
+- **E2E:**
+  - proposta preparada → pedido automático → enviar recusado → aprovar → enviar;
+  - mudou depois de aprovada → pedir outra vez;
+  - recusar com motivo → pedir de novo;
+  - reabrir cancela;
+  - encomenda: confirmar recusado → pedir → aprovar → confirmar;
+  - encomenda pela API pública;
+  - quem pediu não aprova (e com a opção, aprova);
+  - permissões e margens escondidas;
+  - campo sim/não calculado;
+  - módulo desligado (nada pede);
+  - webhooks e auditoria.
+- **Prova por mutação**, **ensaio da migração**, **browser** e **imagens Docker**.
+
+### Execução do 9h (2026-12-26)
+- **Feito como planeado**, com quatro ajustes:
+  - pedir e cancelar ficam em `/approvals` (como no plano), com a rota aberta aos papéis que escrevem e a área do
+    registo (propostas ou encomendas) verificada no serviço;
+  - o cartão «Aprovação» só aparece antes de enviar ou confirmar (proposta em rascunho ou preparada, encomenda em
+    rascunho): depois, a timeline guarda o histórico;
+  - o seletor do campo sim/não é uma lista simples (só os campos sim/não do tipo: lista de configuração curta);
+  - uma regra que deixa de pedir aprovação cancela, ao enviar ou confirmar, o pedido pendente que sobrar.
+- **Unitários:** 577, dos quais 7 novos (`approval-rules.spec.ts`). Três testes estruturais acertados: a área nova
+  nas predefinições, no frontend e o módulo desligado por omissão.
+- **E2E:** 737 na bateria completa, 8 novos em `approvals.e2e-spec.ts`. O teste das predefinições por papel
+  (`permissions.e2e-spec.ts`) ganhou a área «Aprovações».
+- **Prova por mutação:** 39 mutações.
+  - Na primeira corrida, sobreviveram seis. Quatro eram falhas dos testes, já corrigidas: a regra que deixa de pedir
+    cancela o pendente, preparar com um pedido igual não faz outro, pedir sem a área e pedir sem precisar. A quinta
+    era uma verificação do módulo repetida, que saiu do código; a do módulo de cada tipo passou a ter teste.
+  - Fica uma equivalente: a área «Aprovações» verificada no serviço ao decidir, que o guarda da rota já garante.
+- **Migração:** aplicada pelo `migrate deploy` à base de testes, sem drift (`migrate diff --exit-code`); os CHECKs
+  são verificados no teste da base de dados. O ensaio numa cópia da base de desenvolvimento continua por fazer (como
+  no 9g).
+- **Browser:**
+  - comercial: preparar pede sozinho, enviar explica porquê;
+  - administrador: aprovar na página com nota, enviar, a timeline com o pedido (sem números da margem) e a decisão;
+  - Configurações: os valores e gravar;
+  - encomenda: pedir com nota (quem pediu não vê «Aprovar»), mudar uma linha e o aviso «mudou depois do pedido» em
+    tempo real.
+  - Um «aprovar» feito com as imagens Docker a construir esperou 15 s e respondeu «tenta de novo», embora tivesse
+    gravado. Repetido sem a construção, demora menos de 0,1 s. É a espera de todas as transações com bloqueio
+    (`lockedTransaction`), não deste pacote.
 - **Imagens Docker:** constroem.

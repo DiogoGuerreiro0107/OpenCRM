@@ -112,6 +112,11 @@ export const WRITE_AREAS = {
     description: "Atribuir o responsável e ligar ao cliente os documentos em dívida, registar contactos e promessas de pagamento e atualizar as dívidas a partir do programa de faturação (Fase 9g). Ver as cobranças é para todos.",
     defaultRoles: [ADMIN, BACKOFFICE, FINANCEIRO],
   },
+  approvals: {
+    label: "Aprovações",
+    description: "Aprovar ou recusar os pedidos de aprovação das propostas e encomendas e configurar as regras que os pedem (Fase 9h). Pedir a aprovação é de quem escreve nas propostas ou nas encomendas; ver os pedidos é para todos.",
+    defaultRoles: [ADMIN],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;

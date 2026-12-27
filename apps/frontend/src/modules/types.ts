@@ -39,7 +39,7 @@ export interface RouteContribution extends Visibility {
 }
 
 /** Fichas onde um cartão pode aparecer. */
-export type RecordEntity = "company" | "contact" | "deal" | "lead";
+export type RecordEntity = "company" | "contact" | "deal" | "lead" | "proposal" | "order";
 
 /** O que a ficha passa a cada cartão. */
 export interface RecordPanelProps {
@@ -47,6 +47,11 @@ export interface RecordPanelProps {
   contactId?: string;
   dealId?: string;
   leadId?: string;
+  /** Propostas e encomendas (Fase 9h: o cartão «Aprovação»). */
+  proposalId?: string;
+  orderId?: string;
+  /** O código do registo («PI-0001», «EN-0001»), para os títulos dos diálogos. */
+  recordCode?: string;
   /** Email do registo (para pré-preencher o destinatário). */
   email?: string | null;
   /** A empresa é fornecedor (Fase 5a). */

@@ -26,6 +26,7 @@ import { useModuleEnabled } from "@/lib/useModules";
 import { CompanyPicker, ContactPicker, ProductPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
+import { RecordPanels } from "@/modules/hooks";
 import { listTasks } from "@/lib/tasks-api";
 import { LoadMore, usePagedList } from "@/lib/pagination";
 import { TaskDialog } from "@/pages/tasks/TaskDialog";
@@ -680,6 +681,8 @@ export function ProposalDetailPage() {
     queryClient.invalidateQueries({ queryKey: ["timeline"] });
     // Enviar cria a tarefa de acompanhamento (Fase 8c).
     queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    // Preparar pede a aprovação; mudar as linhas ou o prazo muda o que se aprova (Fase 9h).
+    queryClient.invalidateQueries({ queryKey: ["approvals"] });
   };
   const advance = useMutation({ mutationFn: (step: ProposalStep) => advanceProposal(id, step), onSuccess: changed });
   const remove = useMutation({
@@ -783,6 +786,7 @@ export function ProposalDetailPage() {
         {proposal.seesCosts && " Os custos e as margens só aparecem a quem tem as áreas «Propostas» ou «Catálogo de produtos»."}
       </div>
 
+      {(proposal.status === "DRAFT" || proposal.status === "READY") && <RecordPanels entity="proposal" proposalId={proposal.id} recordCode={proposal.code} />}
       <LinesCard proposal={proposal} canEdit={canEdit} onChanged={changed} />
       <div className="grid gap-4 lg:grid-cols-2">
         <HeaderCard proposal={proposal} canEdit={canEdit} onSaved={changed} />

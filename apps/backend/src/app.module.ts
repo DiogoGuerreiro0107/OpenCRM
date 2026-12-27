@@ -31,6 +31,7 @@ import { ProposalsModule } from "./proposals/proposals.module";
 import { EquipmentModule } from "./equipment/equipment.module";
 import { ContractsModule } from "./contracts/contracts.module";
 import { ReceivablesModule } from "./receivables/receivables.module";
+import { ApprovalsModule } from "./approvals/approvals.module";
 import { SlaModule } from "./sla/sla.module";
 import { RecurrencesModule } from "./recurrences/recurrences.module";
 import { ChecklistsModule } from "./checklists/checklists.module";
@@ -88,6 +89,7 @@ import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
     EquipmentModule,
     ContractsModule,
     ReceivablesModule,
+    ApprovalsModule,
     SlaModule,
     RecurrencesModule,
     ChecklistsModule,

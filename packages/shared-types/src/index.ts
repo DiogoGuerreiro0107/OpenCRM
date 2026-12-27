@@ -1821,3 +1821,63 @@ export interface ReceivableSync {
   reopened: number;
   ignored: number;
 }
+
+// ---------------------------------------------------------------------------------------------- aprovações (9h)
+
+export type ApprovalEntity = "PROPOSAL" | "ORDER";
+export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+
+/** Uma condição da regra que o registo cumpre (a margem sem números para quem não vê custos). */
+export interface ApprovalReason {
+  kind: "amount" | "margin" | "field";
+  text: string;
+}
+
+export interface ApprovalPolicy {
+  entityType: ApprovalEntity;
+  amountAbove: number | null;
+  /** Só nas propostas. */
+  marginBelow: number | null;
+  flagField: { id: string; label: string } | null;
+  selfApproval: boolean;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  entityType: ApprovalEntity;
+  entity: {
+    id: string;
+    code: string;
+    title: string | null;
+    status: string;
+    company: { id: string; name: string } | null;
+    contact: { id: string; name: string } | null;
+  } | null;
+  status: ApprovalStatus;
+  reasons: ApprovalReason[];
+  amount: number;
+  /** Só para quem vê custos. */
+  marginPct?: number | null;
+  requestNote: string | null;
+  requestedBy: { id: string; name: string } | null;
+  requestedAt: string;
+  decidedBy: { id: string; name: string } | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  /** O registo ainda é o que foi pedido (nos pendentes e aprovados; null nos outros). */
+  current: boolean | null;
+  canDecide: boolean;
+  canCancel: boolean;
+}
+
+/** O estado da aprovação de uma proposta ou encomenda, para a ficha. */
+export interface ApprovalCheck {
+  enabled: boolean;
+  needed: boolean;
+  reasons: ApprovalReason[];
+  amount: number;
+  marginPct?: number | null;
+  approved: boolean;
+  latest: ApprovalRequest | null;
+  canRequest: boolean;
+}
