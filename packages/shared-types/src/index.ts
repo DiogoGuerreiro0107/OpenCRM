@@ -1308,6 +1308,38 @@ export interface CatalogImportError {
   message: string;
 }
 
+/** Importar de CSV (Fase 9k1): o tipo de registo. */
+export type ImportEntity = "companies" | "contacts" | "leads";
+export type ImportExistingMode = "skip" | "update";
+
+/** Mapeamento (um campo por coluna do ficheiro, ou null) e opções da importação de CSV. */
+export interface ImportConfig {
+  mapping?: Array<string | null>;
+  existing?: ImportExistingMode;
+  ownerId?: string | null;
+  createCompanies?: boolean;
+}
+
+/** Resultado de POST /imports/:tipo (pré-visualização ou importação). */
+export interface ImportResult {
+  file: { fileName: string | null; encoding: string; delimiter: string; headers: string[]; samples: string[][]; rowCount: number };
+  fields: Array<{ key: string; label: string; required: boolean; multi: boolean }>;
+  mapping: Array<string | null>;
+  options: { existing: ImportExistingMode; ownerId: string | null; createCompanies: boolean };
+  report: {
+    applied: boolean;
+    created: number;
+    updated: number;
+    unchanged: number;
+    skipped: number;
+    newCompanies: string[];
+    changes: Array<{ row: number; name: string; action: "created" | "updated"; fields: string[] }>;
+    changeCount: number;
+    errors: Array<{ row: number | null; column: string | null; message: string }>;
+    errorCount: number;
+  };
+}
+
 export interface CatalogImportReport {
   applied: boolean;
   fileName: string | null;

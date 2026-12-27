@@ -20,9 +20,14 @@ export function ContactsListPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Contactos</h1>
         {canCreate && (
-          <Button asChild>
-            <Link to="/contactos/novo">Novo contacto</Link>
-          </Button>
+          <div className="flex gap-2">
+            <Button asChild variant="outline">
+              <Link to="/importar?tipo=contactos">Importar CSV</Link>
+            </Button>
+            <Button asChild>
+              <Link to="/contactos/novo">Novo contacto</Link>
+            </Button>
+          </div>
         )}
       </div>
 

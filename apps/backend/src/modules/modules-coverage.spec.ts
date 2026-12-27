@@ -21,6 +21,8 @@ const CORE_CONTROLLERS = [
   "UsersController",
   "CompaniesController",
   "ContactsController",
+  // Importar empresas e contactos de CSV (Fase 9k1); o das leads é do módulo das leads.
+  "ImportsController",
   "TimelineController",
   "TasksController",
   // Registo de tempo (4b): serve qualquer item de trabalho, por isso é do núcleo das tarefas.

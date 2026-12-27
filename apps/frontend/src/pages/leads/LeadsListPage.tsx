@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Building2, User } from "lucide-react";
 import type { Lead, LeadKind, LeadStatus } from "@opencrm/shared-types";
@@ -74,7 +75,14 @@ export function LeadsListPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Leads</h1>
-        {canCreate && <Button onClick={() => setDialogState({ lead: null })}>Novo lead</Button>}
+        {canCreate && (
+          <div className="flex gap-2">
+            <Button asChild variant="outline">
+              <Link to="/importar?tipo=leads">Importar CSV</Link>
+            </Button>
+            <Button onClick={() => setDialogState({ lead: null })}>Novo lead</Button>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
