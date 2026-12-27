@@ -132,6 +132,7 @@ const RECORD_LABEL: Record<CustomFieldEntityType, { model: Prisma.ModelName; tex
   EQUIPMENT: { model: "Equipment", text: ["name", "serialNumber"], number: "number", prefix: "EQ" },
   CONTRACT: { model: "Contract", text: ["title"], number: "number", prefix: "Contrato" },
   RECEIVABLE: { model: "Receivable", text: ["documentNumber", "customerName"] },
+  CUSTOMER_RETURN: { model: "CustomerReturn", text: ["reason"], number: "number", prefix: "DV" },
 };
 
 /**

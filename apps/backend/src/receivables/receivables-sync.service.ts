@@ -182,7 +182,7 @@ export class ReceivablesSyncService {
     const out = new Map<string, Link>();
     if (docs.length === 0) return out;
     const requests = await tx.billingRequest.findMany({
-      where: { provider, externalId: { in: docs.map((d) => d.externalId) } },
+      where: { provider, kind: "INVOICE", externalId: { in: docs.map((d) => d.externalId) } },
       select: { id: true, externalId: true, order: { select: { companyId: true, contactId: true } } },
     });
     const byRequest = new Map(requests.map((r) => [r.externalId!, r]));
@@ -194,7 +194,7 @@ export class ReceivablesSyncService {
     let byTaxId: Map<string, string[]> | null = null;
     for (const d of docs) {
       const request = byRequest.get(d.externalId);
-      if (request) {
+      if (request?.order) {
         out.set(d.externalId, { companyId: request.order.companyId, contactId: request.order.contactId, billingRequestId: request.id });
         continue;
       }

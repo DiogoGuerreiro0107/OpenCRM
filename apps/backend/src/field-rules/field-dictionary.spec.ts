@@ -110,6 +110,7 @@ describe("dicionário dos campos (Fase F1)", () => {
       EQUIPMENT: ["nome", "marca", "modelo", "numero_serie", "localizacao", "data_de_compra", "garantia_ate", "observacoes"],
       CONTRACT: ["titulo", "mensalidade", "paginas_preto", "paginas_cores", "preco_pagina_preto", "preco_pagina_cores", "inicio", "fim", "observacoes"],
       RECEIVABLE: ["observacoes"],
+      CUSTOMER_RETURN: ["motivo", "observacoes"],
     });
     for (const list of Object.values(refs)) {
       expect(new Set(list).size).toBe(list.length);

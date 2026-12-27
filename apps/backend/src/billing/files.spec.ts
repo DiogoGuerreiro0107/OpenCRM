@@ -78,9 +78,19 @@ describe("ficheiros de saída", () => {
       customerEmail: "geral@grafica.pt", customerAddress: 'Rua "A"\nPorto', customerPostalCode: "4000-001", customerCity: "Porto", customerCountry: "",
       lineNumber: "1", sku: "TN-1", description: "Toner", quantity: "2", unitPrice: "50.5", discountPct: "0", vatRate: "23", lineTotal: "101",
       subtotal: "105.5", vatTotal: "24.27", total: "129.77", notes: "",
+      kind: "INVOICE", relatedDocument: "",
     });
     expect(rows[1]).toMatchObject({ lineNumber: "2", sku: "", description: "Portes", discountPct: "10", lineTotal: "4.5" });
     expect(toCsvFile(doc({ notes: " espaços " }))).toContain('" espaços "');
+  });
+
+  it("notas de crédito (9j1): o tipo e a fatura que corrigem, no fim das colunas (CSV) e no JSON", () => {
+    const credit = doc({ kind: "CREDIT_NOTE", reference: "DV-0001", relatedDocument: { number: "FT 2026/12", externalId: "x-12" } });
+    expect(CSV_COLUMNS.slice(-2)).toEqual(["kind", "relatedDocument"]);
+    const records = parseCsv(toCsvFile(credit).slice(1), ";");
+    const row = Object.fromEntries(CSV_COLUMNS.map((c, i) => [c, records[1][i]]));
+    expect(row).toMatchObject({ reference: "DV-0001", kind: "CREDIT_NOTE", relatedDocument: "FT 2026/12" });
+    expect(JSON.parse(toJsonFile(credit, new Date("2026-12-27T10:00:00Z")))).toMatchObject({ kind: "CREDIT_NOTE", relatedDocument: { number: "FT 2026/12", externalId: "x-12" } });
   });
 });
 
@@ -198,6 +208,26 @@ describe("programa por ficheiros", () => {
     expect(await files.sendDocument(doc())).toEqual({ status: "ACCEPTED" });
     expect(await ls("saida")).toEqual([]);
     expect(await files.checkDocument(key)).toEqual({ status: "ACCEPTED" });
+  });
+
+  it("notas de crédito (9j1): só com a opção; sem ela, recusa sem escrever nada, mas o que já saiu segue o seu caminho", async () => {
+    const credit = doc({ kind: "CREDIT_NOTE", reference: "DV-0001", relatedDocument: { number: "FT A/1", externalId: null } });
+    expect(new FilesBillingProvider(cfg()).creditNotes).toBe(false);
+    const off = new FilesBillingProvider(cfg({ creditNotes: false }));
+    await expect(off.sendDocument(credit)).rejects.toThrow(new BillingRejectedError("O programa por ficheiros não está marcado como lendo notas de crédito (Configurações › Faturação)"));
+    expect(await ls("saida")).toEqual([]);
+    // As faturas não mudam.
+    expect(await off.sendDocument(doc({ idempotencyKey: "crm-fatura" }))).toEqual({ status: "ACCEPTED" });
+
+    const on = new FilesBillingProvider(cfg({ creditNotes: true }));
+    expect(on.creditNotes).toBe(true);
+    expect(await on.sendDocument(credit)).toEqual({ status: "ACCEPTED" });
+    const name = exportFileName(credit, "json");
+    expect(name).toBe(`DV-0001_${key}.json`);
+    expect(JSON.parse(await fs.readFile(p("saida", name), "utf8"))).toMatchObject({ kind: "CREDIT_NOTE", relatedDocument: { number: "FT A/1", externalId: null } });
+    // Já saiu: desligar a opção depois não a recusa (nem a escreve outra vez).
+    expect(await off.sendDocument(credit)).toEqual({ status: "ACCEPTED" });
+    expect((await ls("saida")).filter((f) => f.startsWith("DV-"))).toEqual([name]);
   });
 
   it("CSV: sai com a extensão e o conteúdo do formato", async () => {

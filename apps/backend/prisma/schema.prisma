@@ -49,6 +49,7 @@ model User {
   salesOrdersCreated    SalesOrder[]          @relation("SalesOrderCreatedBy")
   purchaseOrdersCreated PurchaseOrder[]       @relation("PurchaseOrderCreatedBy")
   shipmentsCreated      Shipment[]            @relation("ShipmentCreatedBy")
+  returnsCreated        CustomerReturn[]      @relation("CustomerReturnCreatedBy")
   scheduledJobRuns      ScheduledJobRun[]
   approvedExtensions    InstalledExtension[]  @relation("InstalledExtensionApprovedBy")
   billingRequests       BillingRequest[]      @relation("BillingRequestedBy")
@@ -100,6 +101,8 @@ enum TimelineEntityType {
   EQUIPMENT
   /// Contratos de impressão gerida (Fase 9b).
   CONTRACT
+  /// Devoluções de clientes (Fase 9j1).
+  CUSTOMER_RETURN
 }
 
 model TimelineEvent {
@@ -1303,6 +1306,8 @@ model SalesOrder {
   shipments         Shipment[]
   billingRequest    BillingRequest?
   approvals         ApprovalRequest[]
+  /// Devoluções do cliente (Fase 9j1).
+  returns           CustomerReturn[]
 
   @@index([status, createdAt])
   @@index([createdAt, id])
@@ -1314,30 +1319,33 @@ model SalesOrder {
 
 /// Linha de uma encomenda de cliente (Fase 6a): produto do catálogo (opcional) ou texto livre. Limites por CHECK.
 model SalesOrderLine {
-  id                String         @id @default(uuid())
+  id                String               @id @default(uuid())
   orderId           String
-  order             SalesOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order             SalesOrder           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   position          Int
   productId         String?
-  product           Product?       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product           Product?             @relation(fields: [productId], references: [id], onDelete: Restrict)
   sku               String?
   description       String
-  quantity          Decimal        @db.Decimal(12, 2)
-  unitPrice         Decimal        @db.Decimal(12, 2)
-  discountPct       Decimal        @default(0) @db.Decimal(5, 2)
-  vatRate           Decimal        @db.Decimal(5, 2)
+  quantity          Decimal              @db.Decimal(12, 2)
+  unitPrice         Decimal              @db.Decimal(12, 2)
+  discountPct       Decimal              @default(0) @db.Decimal(5, 2)
+  vatRate           Decimal              @db.Decimal(5, 2)
   /// Total da linha sem IVA, já com o desconto (arredondado a cêntimos).
-  lineTotal         Decimal        @db.Decimal(14, 2)
+  lineTotal         Decimal              @db.Decimal(14, 2)
   /// Stock reservado para esta linha (Fase 6b): 0 até ao que falta enviar; o resto «aguarda stock». CHECK na migração.
-  reservedQuantity  Decimal        @default(0) @db.Decimal(12, 2)
+  reservedQuantity  Decimal              @default(0) @db.Decimal(12, 2)
   /// Quanto já saiu em expedições (Fase 6d): 0 até à quantidade. CHECK na migração.
-  shippedQuantity   Decimal        @default(0) @db.Decimal(12, 2)
+  shippedQuantity   Decimal              @default(0) @db.Decimal(12, 2)
   /// Por enviar = quantidade − enviado (Fase 6d). Mantido por trigger (nunca se escreve), para os filtros o compararem
   /// com o reservado.
-  unshippedQuantity Decimal        @default(0) @db.Decimal(12, 2)
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  unshippedQuantity Decimal              @default(0) @db.Decimal(12, 2)
+  /// Quanto está devolvido em devoluções não canceladas (Fase 9j1): 0 até ao enviado. CHECK na migração.
+  returnedQuantity  Decimal              @default(0) @db.Decimal(12, 2)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
   shipmentLines     ShipmentLine[]
+  returnLines       CustomerReturnLine[]
 
   @@index([orderId, position])
   @@index([productId])
@@ -1547,10 +1555,21 @@ enum BillingRequestStatus {
 
 /// Pedido de fatura de uma encomenda ao programa de faturação (Fase 7a, docs/plano-fase-7-faturacao.md): a fila de
 /// saída. Um por encomenda; o CRM nunca emite documentos, só pede e guarda a referência do que foi emitido.
+enum BillingDocumentKind {
+  INVOICE
+  /// Nota de crédito de uma devolução (Fase 9j1).
+  CREDIT_NOTE
+}
+
 model BillingRequest {
   id             String               @id @default(uuid())
-  orderId        String               @unique
-  order          SalesOrder           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  kind           BillingDocumentKind  @default(INVOICE)
+  /// A encomenda faturada (só nas faturas: uma por encomenda). CHECK na migração.
+  orderId        String?              @unique
+  order          SalesOrder?          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  /// A devolução creditada (só nas notas de crédito: uma por devolução, Fase 9j1).
+  returnId       String?              @unique
+  customerReturn CustomerReturn?      @relation(fields: [returnId], references: [id], onDelete: Restrict)
   /// O adaptador a que foi pedido (ex.: "simulado"); fica mesmo que o programa configurado mude.
   provider       String
   status         BillingRequestStatus @default(PENDING)
@@ -2263,4 +2282,50 @@ model PriceListItem {
   @@index([priceListId, createdAt, id])
   @@index([productId])
   @@index([categoryId])
+}
+
+/// Fase 9j1: devolução de um cliente sobre o que lhe foi enviado (docs/plano-fase-9-extras.md).
+enum CustomerReturnStatus {
+  REQUESTED
+  RECEIVED
+  CANCELLED
+}
+
+model CustomerReturn {
+  id            String               @id @default(uuid())
+  number        Int                  @unique @default(autoincrement())
+  orderId       String
+  order         SalesOrder           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  status        CustomerReturnStatus @default(REQUESTED)
+  reason        String
+  notes         String?
+  requestedAt   DateTime             @default(now())
+  receivedAt    DateTime?
+  cancelledAt   DateTime?
+  cancelReason  String?
+  createdById   String?
+  createdBy     User?                @relation("CustomerReturnCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  lines         CustomerReturnLine[]
+  /// O pedido da nota de crédito (um por devolução).
+  creditRequest BillingRequest?
+
+  @@index([status, createdAt])
+  @@index([createdAt, id])
+  @@index([orderId])
+}
+
+model CustomerReturnLine {
+  id             String         @id @default(uuid())
+  returnId       String
+  customerReturn CustomerReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  orderLineId    String
+  orderLine      SalesOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  quantity       Decimal        @db.Decimal(12, 2)
+  /// Volta ao stock: decide-se na receção (vazio até lá).
+  restock        Boolean?
+
+  @@unique([returnId, orderLineId])
+  @@index([orderLineId])
 }

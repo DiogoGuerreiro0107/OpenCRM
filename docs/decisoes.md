@@ -1375,3 +1375,37 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Fora do dicionário dos campos:** as listas são configuração (como as categorias e as transportadoras) e a lista do
   cliente é uma ligação. O preço que a lista dá passa a ser o da linha, que não está no dicionário.
 - **Módulo «Listas de preços» desligado por omissão**, dependente dos produtos: muda os preços das linhas novas.
+
+## Fase 9j1: devoluções de clientes (2026-12-27)
+
+- **O 9j dividiu-se em dois:** a devolução de cliente com a nota de crédito (9j1) e a devolução ao fornecedor (9j2,
+  RMA e «fora para reparação»), que fica para o pacote seguinte e parte do que não voltou ao stock.
+- **A devolução é sobre o que saiu de uma encomenda** (confirmada, enviada ou entregue). Por linha, até ao enviado
+  menos o já devolvido. O devolvido fica em `SalesOrderLine.returnedQuantity`, com um CHECK (entre 0 e o enviado): dois
+  pedidos ao mesmo tempo nunca devolvem mais do que saiu. Cancelar liberta-o. Devolver sem encomenda fica de fora.
+- **Estados:** pedida → recebida, ou cancelada (CHECK nas datas). Recebida, já não se cancela: corrige-se com
+  movimentos de stock. O motivo e as observações mudam enquanto não estiver cancelada.
+- **«Volta ao stock» decide-se na receção, por linha** (por omissão sim): quem recebe é que vê o estado da mercadoria.
+  As que voltam, de produtos que controlam stock e com o módulo «Stock» ligado, dão entrada `RETURN` (origem: a
+  devolução) e servem as encomendas à espera, como as receções das compras. A receção é de uma vez (toda a devolução).
+- **A encomenda não muda de estado** com as devoluções: a ficha mostra o cartão «Devoluções» e o devolvido nas linhas.
+- **A nota de crédito vai pela mesma fila das faturas** (`BillingRequest` com o tipo `CREDIT_NOTE`): a mesma chave, as
+  repetições, a quarentena e as confirmações. A fatura continua ligada à encomenda (`orderId`, uma por encomenda); a
+  nota de crédito liga-se à devolução (`returnId`, uma por devolução) e chega à encomenda por ela; um CHECK impede as
+  misturas. Só de uma devolução recebida e com a fatura **emitida pelo CRM**; sem ela (faturada fora), pede-se no
+  programa.
+- **O conteúdo da nota de crédito:** o cliente tal como foi na fatura (da fotografia do pedido da fatura), o documento
+  que corrige (número e id externo), todas as linhas devolvidas (voltem ou não ao stock) com o preço, o desconto e o
+  IVA da linha da encomenda, valores positivos e os totais calculados como nas encomendas.
+- **Programa por ficheiros:** só manda notas de crédito com a opção nova «O programa lê notas de crédito». Um programa
+  preparado só para faturas, que ignorasse o tipo, emitiria uma fatura. A verificação é no pedido e no envio de um
+  ficheiro novo (o que já saiu segue o seu caminho). O CSV ganha `kind` e `relatedDocument` no fim das colunas; o
+  JSON ganha `relatedDocument`. O simulado emite «NC SIM/n», e as dívidas simuladas só partem das faturas.
+- **As rotas da nota de crédito ficam com a faturação** (`/billing/returns/:id`, módulo e área «Faturação»); as da
+  devolução em `/returns` (área nova «Devoluções de clientes»: Administrador e Backoffice, porque a receção mexe no
+  stock). Webhooks `return.received` e `return.credited`.
+- **Campos configuráveis:** a devolução entra no dicionário (`CUSTOMER_RETURN`: motivo e observações) e nos campos
+  personalizados. As linhas e as quantidades vêm da encomenda e ficam fora.
+- **Módulo «Devoluções de clientes» desligado por omissão**, dependente das encomendas.
+- **Fora do 9j1:** automações sobre as devoluções, a API pública das devoluções, notas de crédito sem devolução e
+  trocas ou reenvios automáticos.

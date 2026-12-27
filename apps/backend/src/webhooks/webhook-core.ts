@@ -18,6 +18,8 @@ export const EVENT_CATALOG = {
   "order.shipped": "Expedição registada (envio total ou parcial), com a transportadora e o código de seguimento",
   "order.shipment_updated": "Expedição corrigida (por exemplo, o código de seguimento chegou depois)",
   "order.invoiced": "Fatura da encomenda emitida no programa de faturação (número e id externo)",
+  "return.received": "Devolução de cliente recebida (Fase 9j1): as linhas e o que voltou ao stock",
+  "return.credited": "Nota de crédito da devolução emitida no programa de faturação (número, id externo e a fatura que corrige)",
   "proposal.created": "Proposta interna criada (sem custos nem margens)",
   "proposal.status_changed": "Proposta interna mudou de estado (preparada, reaberta, enviada, aceite, rejeitada com o motivo)",
   "approval.requested": "Pedido de aprovação de uma proposta ou encomenda (Fase 9h), com os motivos (sem margens)",

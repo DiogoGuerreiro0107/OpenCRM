@@ -33,6 +33,8 @@ export interface FilesConfig {
   /** Onde o programa deixa os documentos em dívida (Fase 9g). */
   receivablesFolder: string;
   format: FilesFormat;
+  /** O programa lê notas de crédito (Fase 9j1): sem isto, não saem (um programa só de faturas emitiria uma fatura). */
+  creditNotes?: boolean;
 }
 
 export const DEFAULT_STOCK_FOLDER = "stock";
@@ -169,6 +171,9 @@ export function toJsonFile(doc: BillingDocumentRequest, createdAt: Date) {
 export const CSV_COLUMNS = [
   "key", "reference", "customerReference", "customerName", "customerTaxId", "customerEmail", "customerAddress", "customerPostalCode", "customerCity", "customerCountry",
   "lineNumber", "sku", "description", "quantity", "unitPrice", "discountPct", "vatRate", "lineTotal", "subtotal", "vatTotal", "total", "notes",
+  // Fase 9j1: o tipo (INVOICE ou CREDIT_NOTE) e, nas notas de crédito, o número da fatura que corrigem. No fim, para
+  // quem lê pela posição das colunas.
+  "kind", "relatedDocument",
 ] as const;
 
 function csvField(v: string | number | null): string {
@@ -184,6 +189,7 @@ export function toCsvFile(doc: BillingDocumentRequest) {
     [
       doc.idempotencyKey, doc.reference, doc.customerReference, c.name, c.taxId, c.email, c.address, c.postalCode, c.city, c.country,
       i + 1, l.sku, l.description, l.quantity, l.unitPrice, l.discountPct, l.vatRate, l.lineTotal, doc.totals.subtotal, doc.totals.vatTotal, doc.totals.total, doc.notes,
+      doc.kind, doc.relatedDocument?.number ?? null,
     ].map(csvField).join(";"),
   );
   return "\uFEFF" + [CSV_COLUMNS.join(";"), ...rows].join("\r\n") + "\r\n";
@@ -504,6 +510,10 @@ export class FilesBillingProvider implements BillingProvider {
   readonly id = "ficheiros";
   readonly label = "Ficheiros (pasta partilhada)";
 
+  get creditNotes() {
+    return this.cfg.creditNotes === true;
+  }
+
   constructor(
     private readonly cfg: FilesConfig,
     private readonly now: () => number = Date.now,
@@ -628,6 +638,10 @@ export class FilesBillingProvider implements BillingProvider {
     if (record) {
       await this.finishPending(d, record);
       return { status: "ACCEPTED" };
+    }
+    // Só aqui (um pedido novo): o que já saiu ou já tem resposta segue o seu caminho, mesmo que a opção mude.
+    if (doc.kind === "CREDIT_NOTE" && !this.creditNotes) {
+      throw new BillingRejectedError("O programa por ficheiros não está marcado como lendo notas de crédito (Configurações › Faturação)");
     }
     const file = exportFileName(doc, this.cfg.format);
     const content = this.cfg.format === "csv" ? toCsvFile(doc) : toJsonFile(doc, new Date(this.now()));

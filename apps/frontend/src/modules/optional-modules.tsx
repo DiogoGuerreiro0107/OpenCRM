@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { BadgeCheck, BadgePercent, FileSignature, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, BadgePercent, FileSignature, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -196,6 +196,19 @@ export const priceListsModule: FrontendModule = {
       order: 19,
       component: lazy(() => import("@/pages/price-lists/PriceListPanel").then((m) => ({ default: m.PriceListPanel }))),
     },
+  ],
+};
+
+/**
+ * Devoluções de clientes (Fase 9j1): a lista no menu e a ficha; criam-se no cartão «Devoluções» da encomenda (que a
+ * ficha da encomenda mostra com o módulo ligado).
+ */
+export const returnsModule: FrontendModule = {
+  id: "devolucoes",
+  nav: [{ id: "devolucoes:list", label: "Devoluções", icon: Undo2, to: "/devolucoes", section: "main", order: 39.2 }],
+  routes: [
+    { path: "/devolucoes", page: lazy(() => import("@/pages/returns/ReturnsListPage").then((m) => ({ default: m.ReturnsListPage }))) },
+    { path: "/devolucoes/:id", page: lazy(() => import("@/pages/returns/ReturnDetailPage").then((m) => ({ default: m.ReturnDetailPage }))) },
   ],
 };
 

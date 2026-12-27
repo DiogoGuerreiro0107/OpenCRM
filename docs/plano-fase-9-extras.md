@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i e 9j1 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -20,7 +20,8 @@ duplicados. Um pacote (e um PR) de cada vez; cada pacote detalha-se quando chega
 | **9g — Cobranças** | Faturas em dívida (vindas da faturação, Fase 7) com vencimento; tarefas de cobrança automáticas por atraso; registo de contactos e promessas de pagamento | 7 | Médio |
 | **9h — Aprovações** | Propostas (e encomendas) acima de um valor ou abaixo de uma margem pedem aprovação antes de seguir; quem aprova, com motivo | 8a | Baixo |
 | **9i — Listas de preços** | Preços por cliente ou grupo de clientes (preço fixo ou desconto por categoria), usados nas propostas e encomendas | 5, 8a | Médio |
-| **9j — Devoluções** | Devolução de cliente (linhas da encomenda, entrada no stock, pedido de nota de crédito à faturação) e ao fornecedor (RMA, «fora para reparação») | 6, 7 | Alto |
+| **9j1 — Devoluções de clientes** | Devolução de cliente (linhas da encomenda, entrada no stock, pedido de nota de crédito à faturação) | 6, 7 | Alto |
+| **9j2 — Devoluções ao fornecedor** | Devolução ao fornecedor (RMA, «fora para reparação»), com a saída do stock e o que o fornecedor fez | 6c, 9j1 | Médio |
 | **9k — Importar CSV e duplicados** | Importar empresas, contactos e leads de CSV (ex.: exportação do Bitrix24) com pré-visualização e tudo ou nada; encontrar e juntar empresas e contactos duplicados | — | Médio |
 
 A ordem põe primeiro o que outros pacotes usam (equipamentos → contratos e SLA) e deixa para o fim os de maior risco
@@ -1225,3 +1226,137 @@ a unicidade do nome. Só acrescenta.
   - backoffice: regra nova de categoria, regra mudada de desconto para preço fixo, os clientes da lista, a lista de um
     cliente escolhida no cartão da empresa (com a nota na timeline).
 - **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (como no 9g e no 9h).
+
+---
+
+## Pacote 9j1 — Devoluções de clientes (plano, 2026-12-27)
+**Objetivo:** registar a devolução de um cliente sobre o que lhe foi enviado: que linhas e quantas, o motivo, a
+receção (o que volta ao stock e o que não volta) e, quando já há fatura, pedir a **nota de crédito** ao programa de
+faturação pela mesma fila das faturas.
+
+**Divisão do 9j:** o pacote da tabela era grande e mexia em duas coisas diferentes. A devolução de cliente com a nota
+de crédito fica neste pacote (9j1); a devolução ao fornecedor (RMA, «fora para reparação») passa a um pacote próprio
+(9j2), que parte do que este deixa (o que não voltou ao stock).
+
+### O que já existe
+- **Stock** (5b): movimentos só de acrescentar; já há o tipo «Devolução» (`RETURN`, sempre positivo), hoje só manual.
+- **Encomendas** (6a–6d): as linhas guardam o enviado (`shippedQuantity`); depois de enviar não se cancela nem se
+  mexe nas linhas.
+- **Faturação** (7a–7b): a fila de pedidos (`BillingRequest`), um por encomenda, só faturas (`kind: "INVOICE"`), com a
+  chave que impede dois documentos, a quarentena e as confirmações. O contrato canónico já previa a nota de crédito
+  («entra quando houver o primeiro programa real»).
+- **Cobranças** (9g): os documentos com saldo 0 ou negativo (notas de crédito) já se ignoram.
+
+### Modelo
+- `CustomerReturn`: número («DV-0001»), a encomenda, o estado (**pedida → recebida**, ou **cancelada**), o motivo
+  (obrigatório), observações, datas (pedida, recebida, cancelada) e o motivo do cancelamento, quem a criou.
+- `CustomerReturnLine`: a linha da encomenda, a quantidade (> 0) e «volta ao stock» (decide-se na receção).
+- `SalesOrderLine.returnedQuantity`: o que está devolvido (em devoluções não canceladas). CHECK: entre 0 e o enviado.
+  Assim, a base de dados impede devolver mais do que saiu, mesmo com dois pedidos ao mesmo tempo.
+- `BillingRequest` passa a ter o tipo (`INVOICE` ou `CREDIT_NOTE`) e `returnId`. A fatura continua ligada à encomenda
+  (`orderId`, um por encomenda); a nota de crédito liga-se à devolução (`returnId`, uma por devolução) e chega à
+  encomenda por ela. CHECK: uma fatura tem a encomenda e não a devolução; uma nota de crédito, o contrário.
+
+### Regras
+- **Criar:** de uma encomenda confirmada, enviada ou entregue, com alguma coisa enviada. Por linha, até ao que saiu
+  menos o já devolvido. Pelo menos uma linha; cada linha uma vez.
+- **Receber:** só uma devolução pedida. Por linha, «volta ao stock» (por omissão sim). As linhas que voltam, de produtos
+  que controlam stock e com o módulo «Stock» ligado, lançam a entrada `RETURN` (origem: a devolução); o que entra serve
+  as encomendas à espera de stock, como nas receções das compras. As que não voltam (avariado, aberto) ficam registadas
+  como tal, para o 9j2.
+- **Cancelar:** só uma devolução pedida, com motivo; liberta o devolvido nas linhas. Recebida, já não se cancela
+  (corrige-se com movimentos de stock).
+- **Nota de crédito** (área «Faturação», módulo «Faturação» ligado): só de uma devolução recebida, com a fatura da
+  encomenda **emitida**, uma por devolução. O pedido leva:
+  - o cliente tal como foi na fatura (da fotografia do pedido da fatura);
+  - o documento de origem (número e id externo da fatura);
+  - as linhas devolvidas (todas, voltem ou não ao stock) com o preço, o desconto e o IVA da linha da encomenda, e os
+    totais calculados como nas encomendas;
+  - a referência «DV-0001» e, nas notas, a encomenda e o motivo.
+
+  Segue pela mesma fila (chave, repetições, quarentena, confirmação). Emitida, fica o número na devolução e na
+  encomenda, com o webhook `return.credited`.
+- **Programas:** o simulado emite «NC SIM/n». O por ficheiros só manda notas de crédito com a opção nova
+  «O programa lê notas de crédito» ligada: um programa preparado só para faturas, que ignore o tipo, emitiria uma
+  fatura em vez de uma nota de crédito. O CSV ganha, no fim, as colunas `kind` e `relatedDocument` (o JSON já tinha
+  `kind`; ganha `relatedDocument`). Sem a opção, o pedido recusa-se com a indicação de pedir a nota no programa.
+- A encomenda não muda de estado com as devoluções: a ficha mostra-as e as linhas mostram o devolvido.
+
+### Campos configuráveis
+- A devolução entra no dicionário dos campos (`CUSTOMER_RETURN`: motivo e observações) e nos campos personalizados, e
+  as gravações passam pelas regras dos campos, como os outros registos.
+
+### Módulo, permissões e API
+- Módulo `devolucoes` («Devoluções de clientes»), depende das encomendas, desligado por omissão.
+- Área nova «Devoluções de clientes» (`returns`): criar, alterar o motivo e as observações, receber (dá entrada no stock) e
+  cancelar. Por omissão Administrador e Backoffice. Pedir a nota de crédito é da área «Faturação». Ver é para todos.
+- `GET /returns` (pesquisa pelo código, pela encomenda, pelo cliente e pelo motivo; filtro de estado e de encomenda;
+  paginado), `GET /returns/:id`, `POST /returns`, `PATCH /returns/:id`, `POST /returns/:id/receive`,
+  `POST /returns/:id/cancel`. A nota de crédito fica com a faturação (módulo e área «Faturação»):
+  `GET /billing/returns/:returnId` e `POST /billing/returns/:returnId/credit-note`. Auditoria em todas as escritas.
+- Webhooks `return.received` e `return.credited`. Histórico próprio (`CUSTOMER_RETURN`) e uma nota na encomenda.
+- A lista da faturação mostra o tipo de documento e, nas notas de crédito, a devolução.
+
+### Interface
+- Menu «Devoluções» (perto das encomendas): lista com pesquisa e filtro de estado.
+- Na encomenda: cartão «Devoluções» com as da encomenda e «Nova devolução» (linhas, quantidades até ao que se pode
+  devolver, motivo); as linhas mostram o devolvido.
+- Ficha da devolução: encomenda e cliente, linhas, motivo e observações, «Receber» (com «volta ao stock» por linha),
+  «Cancelar», «Pedir nota de crédito» e o estado do pedido, campos personalizados e histórico.
+- Configurações › Faturação: a opção nova; a lista dos pedidos com o tipo.
+
+### Fora do 9j1
+- A devolução ao fornecedor (9j2).
+- Devolver sem encomenda (artigos vendidos fora do CRM), trocas e reenvios automáticos.
+- Notas de crédito sem devolução (descontos, acertos de preço) e anulação de faturas.
+- Automações sobre as devoluções e a API pública das devoluções.
+
+### Migração
+Só acrescenta: tabelas novas, `returnedQuantity` (0), os tipos novos (`CustomerReturnStatus`,
+`BillingDocumentKind`, `CUSTOMER_RETURN` nos históricos) e, no `BillingRequest`, o tipo (`INVOICE` nos que já
+existem), `returnId` e `orderId` passa a poder ficar vazio (só nas notas de crédito, pelo CHECK).
+
+### Validação prevista
+- Unitários: o documento da nota de crédito (linhas, totais, cliente e origem) e os CSV/JSON novos.
+- E2E:
+  - criar (limites: o enviado, o já devolvido, linhas de outra encomenda, encomenda em rascunho ou sem envios);
+  - receber (entradas no stock só nas que voltam e com o stock ligado; reservas servidas);
+  - cancelar (liberta o devolvido); permissões; módulo desligado; campos e auditoria;
+  - nota de crédito (sem fatura, fatura por emitir, devolução por receber, duas vezes, o pedido no simulado e nos
+    ficheiros com e sem a opção, a confirmação e o webhook); as faturas continuam como antes.
+- Bateria completa, prova por mutação, typecheck, `vite build`, browser e imagens Docker.
+
+### Execução do 9j1 (2026-12-27)
+- **Backend:**
+  - módulo `returns` (serviço, controlador, DTOs) com `CustomerReturn` e `CustomerReturnLine`;
+  - `SalesOrderLine.returnedQuantity`, mais os CHECKs da migração (o devolvido entre 0 e o enviado, as datas e o
+    estado, o motivo não vazio);
+  - a receção usa o `recordMovement`/`allocateWaiting` das compras.
+- **Faturação:**
+  - `BillingRequest.kind` (`INVOICE`/`CREDIT_NOTE`), com o `orderId` opcional, o `returnId` e um CHECK que não deixa
+    misturar;
+  - `buildCreditNoteDocument`; o simulado emite «NC SIM/n»;
+  - o adaptador por ficheiros acrescenta `kind`/`relatedDocument` e só manda notas de crédito com a opção
+    `filesCreditNotes`;
+  - as cobranças e as dívidas simuladas só leem faturas.
+- **Rotas:** a nota de crédito ficou em `/billing/returns/:returnId` (módulo e área «Faturação») em vez de
+  `/returns/:id/credit-note`.
+- **Frontend:**
+  - lista «Devoluções» (pesquisa, estado) e ficha: linhas, receção por linha, cancelamento, motivo e observações,
+    nota de crédito com «Tentar de novo», campos personalizados e timeline;
+  - cartão «Devoluções» na encomenda, com o diálogo «Nova devolução»; o devolvido nas linhas;
+  - na Configurações › Faturação, o tipo do documento e o filtro;
+  - a aba «Devoluções» nos campos personalizados; auditoria e tempo real.
+- **Validação:**
+  - unitários: 588 (4 novos);
+  - e2e: bateria completa com 748 (6 novos em `returns.e2e-spec.ts`; acertados os de permissões e regras dos campos);
+  - migração sem drift na base de testes; typecheck, `vite build` e imagens Docker;
+  - browser como Backoffice e Financeiro:
+    - criar com o limite do que saiu; receber com uma linha fora do stock;
+    - a nota de crédito no simulado (205,41 €); cancelar;
+    - a lista da faturação; a ficha só para leitura.
+  - O browser apanhou três acertos de interface: o «—» nas canceladas, o nome acessível das caixas «Volta ao stock» e
+    a largura do filtro.
+- **Prova por mutação:** 46 de 46 apanhadas, depois de um teste novo: as dívidas do simulado não contam a nota de
+  crédito.
+- **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (o modo automático não o permitiu).

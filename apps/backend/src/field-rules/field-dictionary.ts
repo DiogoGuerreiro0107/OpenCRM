@@ -152,6 +152,8 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
   // Cobranças (Fase 9g): só o que se escreve no CRM no documento; os dados dele vêm do programa de faturação. O
   // registo da cobrança (contactos e promessas) é um histórico, como as notas da timeline: fica de fora.
   RECEIVABLE: fields("Receivable", [long("notes", "Observações")]),
+  // Devoluções de clientes (Fase 9j1): o que se escreve; as linhas e as quantidades vêm da encomenda.
+  CUSTOMER_RETURN: fields("CustomerReturn", [long("reason", "Motivo", required), long("notes", "Observações")]),
 };
 
 /** Tipo de registo de cada modelo do dicionário (para o middleware). */

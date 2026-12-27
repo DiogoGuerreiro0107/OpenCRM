@@ -10,7 +10,7 @@ export interface AuthUser {
 export type TimelineEventType = "NOTE" | "CALL" | "EMAIL" | "MEETING" | "FILE" | "SYSTEM";
 
 /** `ORDER`: encomendas de cliente (Fase 6a). */
-export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT";
+export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "CUSTOMER_RETURN";
 
 export interface TimelineEvent {
   id: string;
@@ -364,7 +364,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN";
 
 export type CustomFieldType =
   | "TEXT"
@@ -1361,6 +1361,8 @@ export interface SalesOrderLine {
   /** Já enviado em expedições e o que falta enviar (Fase 6d). */
   shippedQuantity: number;
   unshippedQuantity: number;
+  /** Devolvido em devoluções não canceladas (Fase 9j1). */
+  returnedQuantity: number;
   /** O que falta enviar e não está reservado, numa encomenda confirmada com produto que controla stock. */
   waitingQuantity: number;
   /** `onOrder` (Fase 6c): em compra, só nas linhas à espera e com o módulo «Compras» ligado. */
@@ -1924,4 +1926,73 @@ export interface PriceListCompany {
   name: string;
   taxId: string | null;
   city: string | null;
+}
+
+// ── Devoluções de clientes (Fase 9j1) ───────────────────────────────────────────────────────────────────────────
+
+export type CustomerReturnStatus = "REQUESTED" | "RECEIVED" | "CANCELLED";
+
+/** O pedido da nota de crédito da devolução (na fila da faturação). */
+export interface CustomerReturnCredit {
+  id: string;
+  status: "PENDING" | "SENDING" | "WAITING" | "UNKNOWN" | "ISSUED" | "FAILED";
+  documentNumber: string | null;
+  lastError: string | null;
+  issuedAt: string | null;
+}
+
+export interface CustomerReturnOrder {
+  id: string;
+  code: string;
+  status: string;
+  customer: string | null;
+  company: { id: string; name: string } | null;
+  contact: { id: string; name: string } | null;
+}
+
+export interface CustomerReturnSummary {
+  id: string;
+  code: string;
+  status: CustomerReturnStatus;
+  reason: string;
+  order: CustomerReturnOrder;
+  lineCount: number;
+  quantity: number;
+  requestedAt: string;
+  receivedAt: string | null;
+  cancelledAt: string | null;
+  credit: CustomerReturnCredit | null;
+  createdAt: string;
+}
+
+export interface CustomerReturnLine {
+  id: string;
+  orderLineId: string;
+  productId: string | null;
+  sku: string | null;
+  description: string;
+  quantity: number;
+  /** Volta ao stock: decide-se na receção (null até lá). */
+  restock: boolean | null;
+  unitPrice: number;
+  discountPct: number;
+  vatRate: number;
+}
+
+export interface CustomerReturn {
+  id: string;
+  code: string;
+  status: CustomerReturnStatus;
+  reason: string;
+  notes: string | null;
+  order: CustomerReturnOrder & { companyId: string | null; contactId: string | null; invoice: { status: string; documentNumber: string | null } | null };
+  lines: CustomerReturnLine[];
+  requestedAt: string;
+  receivedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  credit: CustomerReturnCredit | null;
+  createdBy: { id: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
 }
