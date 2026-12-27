@@ -1308,6 +1308,31 @@ export interface CatalogImportError {
   message: string;
 }
 
+/** Duplicados (Fase 9k2): o tipo de registo. */
+export type DuplicateType = "companies" | "contacts" | "leads";
+
+/** Um grupo de registos que parecem o mesmo, com os motivos. */
+export interface DuplicateGroup {
+  records: Array<{ id: string; name: string; detail: string[]; createdAt: string }>;
+  reasons: Array<{ kind: "taxId" | "name" | "email" | "phone"; label: string; ids: string[] }>;
+}
+
+export interface DuplicateGroupPage extends Page<DuplicateGroup> {
+  total: number;
+}
+
+/** Os registos lado a lado (GET /duplicates/:tipo/compare). */
+export interface DuplicateComparison {
+  records: Array<{ id: string; name: string; createdAt: string; linked: string[] }>;
+  fields: Array<{ key: string; label: string; values: Array<{ id: string; display: string | null }>; differs: boolean; joined: boolean }>;
+}
+
+export interface MergeResult {
+  id: string;
+  removed: string[];
+  linked: string[];
+}
+
 /** Importar de CSV (Fase 9k1): o tipo de registo. */
 export type ImportEntity = "companies" | "contacts" | "leads";
 export type ImportExistingMode = "skip" | "update";

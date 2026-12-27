@@ -22,6 +22,9 @@ export function ContactsListPage() {
         {canCreate && (
           <div className="flex gap-2">
             <Button asChild variant="outline">
+              <Link to="/duplicados?tipo=contactos">Duplicados</Link>
+            </Button>
+            <Button asChild variant="outline">
               <Link to="/importar?tipo=contactos">Importar CSV</Link>
             </Button>
             <Button asChild>

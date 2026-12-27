@@ -50,6 +50,9 @@ export function CompaniesListPage() {
         {canCreate && (
           <div className="flex gap-2">
             <Button asChild variant="outline">
+              <Link to="/duplicados?tipo=empresas">Duplicados</Link>
+            </Button>
+            <Button asChild variant="outline">
               <Link to="/importar?tipo=empresas">Importar CSV</Link>
             </Button>
             <Button asChild>

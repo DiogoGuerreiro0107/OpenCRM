@@ -2415,3 +2415,24 @@ model SupplierReturnLine {
   @@index([productId])
   @@index([customerReturnLineId])
 }
+
+enum DuplicateEntity {
+  COMPANY
+  CONTACT
+  LEAD
+}
+
+/// «Não são duplicados» (Fase 9k2, docs/plano-fase-9-extras.md): os pares que deixam de aparecer juntos na procura de
+/// duplicados. `aId` < `bId` (CHECK). Sem chaves estrangeiras (as três tabelas): a junção apaga os pares de quem
+/// desaparece; um par de um registo apagado não incomoda ninguém.
+model DuplicateDismissal {
+  id        String          @id @default(uuid())
+  type      DuplicateEntity
+  aId       String
+  bId       String
+  byId      String?
+  createdAt DateTime        @default(now())
+
+  @@unique([type, aId, bId])
+  @@index([type, bId])
+}
