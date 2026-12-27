@@ -1438,3 +1438,69 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
   (segue, enviada, resultado, cancelada). A ficha do produto passa a ligar os movimentos às devoluções (as dos clientes
   também, que faltavam no 9j1).
 - **Fora:** ligação à compra de origem, valores do crédito, fechos parciais, automações e API pública.
+
+## Fase 9k1: importar CSV (2026-12-27)
+
+- **O 9k divide-se:**
+  - **9k1:** importar empresas, contactos e leads de CSV;
+  - **9k2:** encontrar e juntar duplicados. A junção mexe em todas as tabelas que apontam para empresas e contactos,
+    por isso fica num pacote próprio.
+- **CSV sem biblioteca:**
+  - separador (`;`, `,`, tabulação, `|`) e codificação (UTF-8 com ou sem BOM, senão Windows-1252) detetados;
+  - aspas à maneira do Excel;
+  - limites de 10 MB, 20 000 linhas e 200 colunas.
+- **Mapeamento:**
+  - o CRM sugere-o pelos nomes das colunas (os rótulos do CRM, os nomes habituais do Bitrix24, os personalizados pelo
+    rótulo ou pelo nome); quem importa muda-o;
+  - o nome e as observações podem vir de várias colunas.
+- **Já existe?**
+  - empresa: o NIF; sem NIF, o nome;
+  - contacto: o email; sem email, o nome na mesma empresa;
+  - lead: o email; sem email, o telefone.
+
+  **O que fazer:**
+  - «saltar» (por omissão) ou «atualizar». Atualizar mexe só nas colunas com valor: **uma célula vazia nunca apaga**
+    (ao contrário do catálogo, onde a exportação e a importação são o mesmo ficheiro);
+  - o NIF, o email e os telefones comparam-se normalizados, como nas chaves: «509 999 990» não substitui «509999990»;
+  - a mesma chave duas vezes no ficheiro é erro;
+  - várias correspondências ao atualizar também são erro.
+- **Pré-visualização = importação desfeita:**
+  - corre a gravação a sério numa transação, com um `SAVEPOINT` por linha ou por lote, e desfaz no fim;
+  - as regras e fórmulas dos campos, as validações dos personalizados e os CHECKs dão o mesmo resultado na
+    pré-visualização e na importação;
+  - um lote que falha repete-se linha a linha, para dizer quais linhas falham.
+- **Velocidade (20 000 linhas, máquina de desenvolvimento):**
+
+  | Operação | Tempo |
+  |---|---|
+  | Criar (pré-visualizar ou importar) | ~6 s |
+  | Sem alterações | ~2 s |
+  | Atualizar, com as mesmas alterações | ~5 s |
+  | Atualizar, todas diferentes | ~45 s |
+
+  Faz-se no pedido; não há trabalho em segundo plano.
+- **Empresas dos contactos:**
+  - pelo NIF ou pelo nome;
+  - as que faltam criam-se (opção ligada por omissão), com a origem «Importação». Pede também a escrita das
+    empresas.
+- **Leads:**
+  - não se importam «convertidas»;
+  - o tipo segue o modo do módulo;
+  - **não correm as automações nem os webhooks de «lead criada»**: uma importação de milhares de leads não cria milhares
+    de tarefas de primeiro contacto;
+  - as leads convertidas que já existem nunca se atualizam.
+- **Valores por omissão:**
+  - o responsável escolhido vale para as linhas novas sem responsável;
+  - as empresas novas sem origem ficam com a origem «Importação»;
+  - os campos personalizados não mapeados ficam vazios.
+- **Registo:**
+  - uma nota na timeline por registo criado ou atualizado;
+  - uma entrada na auditoria por importação (`company.imported`, `contact.imported`, `lead.imported`).
+- **Rotas:** `POST /imports/companies|contacts|leads`, com a área de escrita de cada tipo (as leads pedem o módulo).
+  O corpo é o ficheiro; o mapeamento e as opções vão em `config` (JSON na query).
+- **Fora:**
+  - negócios e tarefas;
+  - `.xlsx` diretamente;
+  - mapeamentos guardados;
+  - segundo plano;
+  - duplicados (9k2).

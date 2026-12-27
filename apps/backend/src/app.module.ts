@@ -35,6 +35,7 @@ import { ApprovalsModule } from "./approvals/approvals.module";
 import { PriceListsModule } from "./price-lists/price-lists.module";
 import { ReturnsModule } from "./returns/returns.module";
 import { SupplierReturnsModule } from "./supplier-returns/supplier-returns.module";
+import { ImportsModule } from "./imports/imports.module";
 import { SlaModule } from "./sla/sla.module";
 import { RecurrencesModule } from "./recurrences/recurrences.module";
 import { ChecklistsModule } from "./checklists/checklists.module";
@@ -96,6 +97,7 @@ import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
     PriceListsModule,
     ReturnsModule,
     SupplierReturnsModule,
+    ImportsModule,
     SlaModule,
     RecurrencesModule,
     ChecklistsModule,

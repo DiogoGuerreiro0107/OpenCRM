@@ -48,9 +48,14 @@ export function CompaniesListPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Empresas</h1>
         {canCreate && (
-          <Button asChild>
-            <Link to="/empresas/novo">Nova empresa</Link>
-          </Button>
+          <div className="flex gap-2">
+            <Button asChild variant="outline">
+              <Link to="/importar?tipo=empresas">Importar CSV</Link>
+            </Button>
+            <Button asChild>
+              <Link to="/empresas/novo">Nova empresa</Link>
+            </Button>
+          </div>
         )}
       </div>
 

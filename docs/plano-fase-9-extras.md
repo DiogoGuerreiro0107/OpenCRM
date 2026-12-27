@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i, 9j1 e 9j2 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i, 9j1, 9j2 e 9k1 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -22,7 +22,8 @@ duplicados. Um pacote (e um PR) de cada vez; cada pacote detalha-se quando chega
 | **9i — Listas de preços** | Preços por cliente ou grupo de clientes (preço fixo ou desconto por categoria), usados nas propostas e encomendas | 5, 8a | Médio |
 | **9j1 — Devoluções de clientes** | Devolução de cliente (linhas da encomenda, entrada no stock, pedido de nota de crédito à faturação) | 6, 7 | Alto |
 | **9j2 — Devoluções ao fornecedor** | Devolução ao fornecedor (RMA, «fora para reparação»), com a saída do stock e o que o fornecedor fez | 6c, 9j1 | Médio |
-| **9k — Importar CSV e duplicados** | Importar empresas, contactos e leads de CSV (ex.: exportação do Bitrix24) com pré-visualização e tudo ou nada; encontrar e juntar empresas e contactos duplicados | — | Médio |
+| **9k1 — Importar CSV** | Importar empresas, contactos e leads de CSV (ex.: exportação do Bitrix24) com pré-visualização e tudo ou nada | — | Médio |
+| **9k2 — Duplicados** | Encontrar e juntar empresas e contactos duplicados | 9k1 (opcional) | Alto |
 
 A ordem põe primeiro o que outros pacotes usam (equipamentos → contratos e SLA) e deixa para o fim os de maior risco
 nos dados (devoluções, importação e junção). Pode mudar-se a qualquer altura.
@@ -1494,3 +1495,163 @@ Só acrescenta:
   todos os da devolução (antes só os que voltavam), para a mutação «o que volta entra» deixar de sobreviver por o
   produto creditado não estar no mapa.
 - **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (o modo automático não o permitiu).
+
+---
+
+## Pacote 9k1 — Importar CSV (plano, 2026-12-27)
+**Objetivo:** trazer para o CRM as empresas, os contactos e as leads de outro sistema (a exportação CSV do Bitrix24, uma
+folha de cálculo guardada como CSV), sem criar repetidos e sem meio-ficheiro importado.
+
+**Divisão do 9k:** a importação (9k1) e a junção de duplicados (9k2) separam-se. A junção mexe em todas as tabelas que
+apontam para empresas e contactos e merece um pacote próprio. A importação já evita os repetidos mais óbvios.
+
+### O que já existe
+- A importação do catálogo em Excel (8b): pré-visualização com o mesmo relatório, tudo ou nada, erros por linha e
+  coluna, leitura do pedido em bruto com limite de tamanho e os conversores de células (texto, número, sim/não, data,
+  campos personalizados).
+- As regras dos campos (Fase F), aplicadas a cada gravação pelo middleware do Prisma.
+- A normalização do NIF e do telefone da conversão das leads.
+
+### Ficheiro
+- **CSV** com cabeçalho na primeira linha. O separador (`;`, `,`, tabulação) e a codificação (UTF-8, com ou sem BOM,
+  ou Windows-1252, a do Excel em português) detetam-se sozinhos. Aspas à maneira do Excel (`""` dentro de aspas,
+  quebras de linha dentro de aspas).
+- **Limites:** 10 MB, 20 000 linhas e 200 colunas.
+
+### Colunas → campos (mapeamento)
+- Cada coluna do ficheiro liga-se a um campo do CRM ou fica de fora. O CRM sugere o mapeamento pelo nome da coluna
+  (os nomes do CRM, sem acentos nem maiúsculas, e os nomes habituais da exportação do Bitrix24); quem importa muda o
+  que quiser.
+- **Empresas:** nome (obrigatório), nome fiscal, NIF, telefone, email, site, morada, código postal, localidade, país,
+  estado, origem, responsável, observações, fornecedor e os campos personalizados.
+- **Contactos:** nome (obrigatório), email, telefone, telemóvel, cargo, departamento, canal preferencial, decisor,
+  consentimento de marketing, observações, empresa, responsável e os campos personalizados.
+- **Leads:** nome (obrigatório), tipo (empresa ou pessoa), empresa, NIF, cargo, telefone, email, origem, interesse,
+  estado, próxima ação, responsável, observações e os campos personalizados.
+- **O nome pode vir de várias colunas** (ex.: «Nome» e «Apelido» do Bitrix24), juntas por esta ordem com um espaço; as
+  observações também (uma linha por coluna). Os outros campos só de uma coluna.
+- **Listas** (estado, origem, canal, interesse, tipo): o código ou o rótulo, sem acentos nem maiúsculas.
+- **Sim/não:** sim, não, s, n, x, 1, 0, true, false. **Datas:** DD/MM/AAAA ou AAAA-MM-DD.
+- **Responsável:** o email ou o nome de um utilizador ativo. **Empresa do contacto:** o NIF ou o nome de uma empresa.
+
+### Regras
+- **Já existe?**
+  - empresa: o mesmo NIF; sem NIF, o mesmo nome (sem acentos nem maiúsculas), se só houver uma;
+  - contacto: o mesmo email; sem email, o mesmo nome na mesma empresa;
+  - lead: o mesmo email; sem email, o mesmo telefone.
+- **O que fazer ao que já existe:** «saltar» (por omissão) ou «atualizar». Atualizar mexe só nas colunas mapeadas, e
+  uma célula vazia não apaga.
+- **No mesmo ficheiro,** a mesma chave duas vezes é um erro (na segunda linha).
+- **Valores por omissão:**
+  - o responsável escolhido nas opções vale para as linhas sem responsável;
+  - as empresas novas sem origem ficam com a origem «Importação».
+- **Empresa do contacto que não existe:** com a opção «criar as empresas que faltam» (ligada por omissão), cria-se
+  com o nome, a origem «Importação» e o responsável por omissão; desligada, é um erro.
+- **Leads:**
+  - não se importam como «convertida» (só a conversão faz isso);
+  - o tipo segue o modo do módulo: sem coluna, «empresa» se houver nome de empresa (como na API);
+  - a importação não corre as automações nem manda os webhooks de «criada» (não nascem milhares de tarefas de
+    primeiro contacto).
+- **Tudo passa pelas mesmas regras da ficha:**
+  - os formatos (email);
+  - as regras e fórmulas dos campos (o middleware das regras corre em cada gravação);
+  - as validações dos campos personalizados e os calculados;
+  - os CHECKs da base de dados.
+
+### Pré-visualização e tudo ou nada
+- **A pré-visualização faz a importação a sério dentro de uma transação e desfaz tudo no fim.** Cada linha grava-se num
+  ponto de restauro (`SAVEPOINT`); uma linha que falha volta ao ponto e fica como erro, com o número da linha e a
+  coluna quando se sabe. Assim a pré-visualização e a importação dão exatamente o mesmo resultado (as regras dos
+  campos, as fórmulas, os CHECKs).
+- **Relatório:** criados, atualizados, sem alterações, saltados (já existiam), empresas criadas para os contactos, as
+  primeiras 300 alterações (linha, nome, o que muda) e os primeiros 500 erros.
+- **Importar** só um ficheiro sem erros, tudo numa transação. A timeline de cada registo diz «Importado de CSV
+  (ficheiro)» ou «Atualizado pela importação de CSV: campos». A auditoria regista a importação (ficheiro e
+  contagens).
+
+### Permissões e API
+- **Áreas:** a escrita da área do tipo (empresas, contactos ou leads). Criar empresas para os contactos pede também a
+  escrita das empresas. As leads pedem o módulo das leads.
+- **Rota:** `POST /imports/:tipo` (`companies`, `contacts`, `leads`). O corpo é o ficheiro em bruto. Na query:
+  - `dryRun` (por omissão `true`);
+  - `fileName`;
+  - `config` (JSON com o mapeamento e as opções); sem `config`, usa o mapeamento sugerido.
+
+  A resposta traz o ficheiro lido (colunas, exemplos, separador, codificação, linhas), os campos possíveis, o
+  mapeamento usado e o relatório.
+
+### Interface
+- **Página «Importar»** (`/importar`), com «Importar CSV» nas listas de empresas, contactos e leads (só a quem escreve).
+- **Passos:**
+  1. Escolher o tipo e o ficheiro.
+  2. Ligar as colunas aos campos (com exemplos de cada coluna) e as opções: o que fazer ao que existe, o responsável
+     por omissão e, nos contactos, criar as empresas que faltam.
+  3. Ver a pré-visualização: as contagens, os erros (linha, coluna, mensagem) e as alterações.
+
+  Cada mudança volta a verificar. «Importar N registos» só sem erros; no fim, o relatório e as ligações às listas.
+
+### Fora do 9k1
+- Importar negócios, tarefas ou atividades; Excel (`.xlsx`) diretamente (guarda-se como CSV).
+- Guardar mapeamentos para reutilizar.
+- Importar em segundo plano (as 20 000 linhas fazem-se no pedido).
+- Juntar duplicados (9k2).
+
+### Migração
+Nenhuma.
+
+### Validação prevista
+- **Unitários:** o leitor de CSV (separadores, aspas, quebras de linha, BOM, Windows-1252) e a sugestão do mapeamento.
+- **E2E:**
+  - empresas: criar, saltar, atualizar, o NIF repetido, os erros por linha, as regras dos campos e os personalizados,
+    o tudo ou nada;
+  - contactos: a empresa por NIF ou nome, criar as que faltam, o nome de várias colunas;
+  - leads: o modo, «convertida» recusada, sem automações;
+  - as permissões, a auditoria e os limites.
+- Bateria completa, prova por mutação, typecheck, `vite build`, browser (um CSV do Bitrix24 de exemplo) e imagens
+  Docker.
+
+### Execução do 9k1 (2026-12-27)
+- **Backend:**
+  - pasta `imports/`:
+    - `csv.ts`: o leitor de CSV;
+    - `import-fields.ts`: os campos de cada tipo, com os nomes alternativos (PT, EN e Bitrix24), e a sugestão do
+      mapeamento;
+    - `imports.service.ts`;
+    - dois controladores: empresas e contactos no núcleo; as leads pedem o módulo;
+  - a gravação passa pelo mesmo caminho da ficha: as regras e fórmulas dos campos, os campos personalizados e o modo
+    das leads;
+  - as criações e as atualizações sem campos personalizados gravam-se em lotes de 500, cada um com um `SAVEPOINT`. Se
+    um lote falha, repete-se linha a linha;
+  - as atualizações iguais juntam-se num `updateMany`;
+  - sem migração.
+- **Velocidade (20 000 empresas, pré-visualização):**
+
+  | Operação | Antes dos lotes | Com lotes |
+  |---|---|---|
+  | Criar | 137 s | ~6 s |
+  | Atualizar, com as mesmas alterações | — | ~5 s |
+  | Atualizar, todas diferentes | 148 s | ~45 s |
+- **Frontend:**
+  - página «Importar de CSV» (`/importar`): o tipo e o ficheiro; as colunas com exemplos e o campo de cada uma; as
+    opções; a pré-visualização refeita a cada mudança; «Importar N ...» só sem erros; o relatório;
+  - «Importar CSV» nas listas de empresas, contactos e leads (só para quem pode escrever);
+  - os rótulos e os grupos da auditoria.
+- **Validação:**
+  - unitários: 600;
+  - e2e: bateria completa com 767 (15 em `imports.e2e-spec.ts`);
+  - sem drift; typecheck, `vite build` e imagens Docker;
+  - browser como Backoffice:
+    - contactos de um CSV com os cabeçalhos do Bitrix24: o mapeamento sugerido, os erros por linha, desligar colunas,
+      importar, a empresa criada e a timeline;
+    - empresas em Windows-1252 com vírgulas: atualizar, com o responsável por omissão;
+  - como Leitura apenas: sem botão e sem acesso à página.
+- **Acertos que o browser apanhou:**
+  - o NIF «509 999 990» aparecia como alteração de «509999990». O NIF, o email e os telefones passam a comparar-se
+    normalizados;
+  - «1 novos» passa a «1 novo»;
+  - a página volta ao topo depois de importar.
+- **Prova por mutação:** 60 de 60 apanhadas, depois de:
+  - tirar o código do BOM (o `TextDecoder` já o tira);
+  - acrescentar testes para as observações de várias colunas, o ambíguo ao atualizar, o personalizado igual, um CHECK
+    da base de dados (o lote desfaz-se até ao ponto), as leads convertidas, o rótulo de um personalizado e o tipo das
+    leads pelo rótulo.
