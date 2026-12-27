@@ -44,6 +44,18 @@ export class BillingController {
     return this.billing.request(dto.orderId, user.userId);
   }
 
+  /** O pedido da nota de crédito de uma devolução (ou null), Fase 9j1. */
+  @Get("returns/:returnId")
+  forReturn(@Param("returnId") returnId: string) {
+    return this.billing.forReturn(returnId);
+  }
+
+  @Audit("billing.credit_note_requested", { target: "customer_return", param: "returnId" })
+  @Post("returns/:returnId/credit-note")
+  creditNote(@Param("returnId") returnId: string, @CurrentUser() user: Actor) {
+    return this.billing.requestCreditNote(returnId, user.userId);
+  }
+
   @Audit("billing.retried", { target: "billing_request" })
   @HttpCode(HttpStatus.OK)
   @Post("requests/:id/retry")

@@ -26,7 +26,8 @@ export function BillingSettingsPage() {
   const canBill = useCanWrite("billing");
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<"" | BillingStatus>("");
-  const list = usePagedList(["billing", "requests", status], (cursor) => listBillingRequests({ status: status || undefined, cursor, limit: 50 }));
+  const [kind, setKind] = useState<"" | "INVOICE" | "CREDIT_NOTE">("");
+  const list = usePagedList(["billing", "requests", status, kind], (cursor) => listBillingRequests({ status: status || undefined, kind: kind || undefined, cursor, limit: 50 }));
   const test = useMutation({ mutationFn: testBillingConnection });
   const retry = useMutation({ mutationFn: retryBilling, onSuccess: () => queryClient.invalidateQueries({ queryKey: ["billing"] }) });
 
@@ -65,21 +66,28 @@ export function BillingSettingsPage() {
       <Card>
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-medium">Pedidos de fatura</h2>
-            <Select aria-label="Estado" className="h-8 w-56" value={status} onChange={(e) => setStatus(e.target.value as "" | BillingStatus)}>
-              <option value="">Todos os estados</option>
-              {(Object.keys(BILLING_STATUS) as BillingStatus[]).map((s) => (
-                <option key={s} value={s}>
-                  {BILLING_STATUS[s].label}
-                </option>
-              ))}
-            </Select>
+            <h2 className="font-medium">Pedidos ao programa</h2>
+            <div className="flex flex-wrap gap-2">
+              <Select aria-label="Tipo de documento" className="h-8 w-60" value={kind} onChange={(e) => setKind(e.target.value as "" | "INVOICE" | "CREDIT_NOTE")}>
+                <option value="">Faturas e notas de crédito</option>
+                <option value="INVOICE">Faturas</option>
+                <option value="CREDIT_NOTE">Notas de crédito</option>
+              </Select>
+              <Select aria-label="Estado" className="h-8 w-56" value={status} onChange={(e) => setStatus(e.target.value as "" | BillingStatus)}>
+                <option value="">Todos os estados</option>
+                {(Object.keys(BILLING_STATUS) as BillingStatus[]).map((s) => (
+                  <option key={s} value={s}>
+                    {BILLING_STATUS[s].label}
+                  </option>
+                ))}
+              </Select>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr>
-                  <th className="py-1 pr-2 font-medium">Encomenda</th>
+                  <th className="py-1 pr-2 font-medium">Documento pedido</th>
                   <th className="py-1 pr-2 font-medium">Cliente</th>
                   <th className="py-1 pr-2 text-right font-medium">Total</th>
                   <th className="py-1 pr-2 font-medium">Estado</th>
@@ -91,16 +99,33 @@ export function BillingSettingsPage() {
                 {!list.isLoading && list.items.length === 0 && (
                   <tr>
                     <td colSpan={6} className="py-3 text-muted-foreground">
-                      Ainda não há pedidos de fatura{status ? " neste estado" : ""}.
+                      Ainda não há pedidos{status || kind ? " com estes filtros" : ""}.
                     </td>
                   </tr>
                 )}
                 {list.items.map((r) => (
                   <tr key={r.id} className="border-t border-border align-top">
                     <td className="py-1.5 pr-2">
-                      <Link to={`/encomendas/${r.order.id}`} className="font-mono text-xs hover:underline">
-                        {r.order.code}
-                      </Link>
+                      {r.kind === "CREDIT_NOTE" && r.return ? (
+                        <>
+                          <div className="text-xs">Nota de crédito</div>
+                          <Link to={`/devolucoes/${r.return.id}`} className="font-mono text-xs hover:underline">
+                            {r.return.code}
+                          </Link>
+                          <span className="text-xs text-muted-foreground">
+                            {" "}
+                            · {r.order.code}
+                            {r.relatedDocument ? ` · ${r.relatedDocument}` : ""}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-xs">Fatura</div>
+                          <Link to={`/encomendas/${r.order.id}`} className="font-mono text-xs hover:underline">
+                            {r.order.code}
+                          </Link>
+                        </>
+                      )}
                     </td>
                     <td className="py-1.5 pr-2">{r.order.customer ?? "—"}</td>
                     <td className="whitespace-nowrap py-1.5 pr-2 text-right tabular-nums">{money(r.total)}</td>

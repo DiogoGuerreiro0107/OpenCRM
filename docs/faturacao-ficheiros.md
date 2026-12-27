@@ -81,10 +81,28 @@ Uma linha por artigo, com os dados do documento repetidos em cada linha. Separad
 UTF-8 com BOM, fim de linha CRLF; campos com `;`, aspas ou quebras de linha vão entre aspas (`""` para uma aspa).
 
 ```
-key;reference;customerReference;customerName;customerTaxId;customerEmail;customerAddress;customerPostalCode;customerCity;customerCountry;lineNumber;sku;description;quantity;unitPrice;discountPct;vatRate;lineTotal;subtotal;vatTotal;total;notes
+key;reference;customerReference;customerName;customerTaxId;customerEmail;customerAddress;customerPostalCode;customerCity;customerCountry;lineNumber;sku;description;quantity;unitPrice;discountPct;vatRate;lineTotal;subtotal;vatTotal;total;notes;kind;relatedDocument
 ```
 
-`key` é a chave; os restantes têm o mesmo significado que no JSON.
+`key` é a chave; os restantes têm o mesmo significado que no JSON. As duas últimas colunas (`kind` e
+`relatedDocument`, desde a Fase 9j1) ficaram no fim para não mudar a posição das outras.
+
+### Notas de crédito (Fase 9j1)
+
+Com o módulo «Devoluções de clientes», uma devolução recebida pode pedir a **nota de crédito** da fatura da
+encomenda. Sai pela mesma pasta, com a mesma chave e as mesmas confirmações, mas:
+
+- `kind` é `CREDIT_NOTE` (nas faturas, `INVOICE`);
+- `reference` é o código da devolução («DV-0001»), e o nome do ficheiro começa por ele;
+- `relatedDocument` é a fatura que corrige: no JSON, `{ "number": "FT 2026/12", "externalId": "…" }`; no CSV, só o
+  número;
+- o cliente é o mesmo da fatura; as linhas são as devolvidas, com os preços da encomenda e **valores positivos** (o
+  tipo é que diz que é um crédito);
+- `notes` diz a devolução, a encomenda, a fatura e o motivo.
+
+**Importante:** um programa preparado só para faturas, que ignore `kind`, emitiria uma **fatura** em vez de uma nota
+de crédito. Por isso, as notas de crédito só saem com a opção **«O programa lê notas de crédito»** ligada em
+Configurações → Faturação; desligada, o CRM recusa o pedido e diz para a pedir no programa.
 
 ## Confirmações (entrada)
 

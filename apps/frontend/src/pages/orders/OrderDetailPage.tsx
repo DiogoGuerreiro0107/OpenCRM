@@ -29,6 +29,7 @@ import { useCanWrite } from "@/lib/useCanWrite";
 import { useModuleEnabled } from "@/lib/useModules";
 import { quoteHint, useListPrice } from "@/lib/useListPrice";
 import { OrderBillingCard } from "./OrderBillingCard";
+import { OrderReturnsCard } from "./OrderReturnsCard";
 import { CarrierPicker, CompanyPicker, ContactPicker, ProductPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
@@ -370,6 +371,7 @@ function LinesCard({ order, canEdit, onChanged }: { order: SalesOrder; canEdit: 
                         </div>
                       )}
                       {order.status === "CONFIRMED" && order.partiallyShipped && l.unshippedQuantity <= 0 && <div className="text-xs text-muted-foreground">Enviada</div>}
+                      {l.returnedQuantity > 0 && <div className="text-xs text-amber-700">Devolvido {qty(l.returnedQuantity)}</div>}
                       {stockOn && <LineStock line={l} status={order.status} />}
                     </td>
                     <td className="py-1.5 text-right tabular-nums">{qty(l.quantity)}</td>
@@ -829,6 +831,7 @@ export function OrderDetailPage() {
   const ordersOn = useModuleEnabled("encomendas");
   const purchasesOn = useModuleEnabled("compras");
   const billingOn = useModuleEnabled("faturacao");
+  const returnsOn = useModuleEnabled("devolucoes");
 
   const changed = (o: SalesOrder) => {
     queryClient.setQueryData(["orders", "one", id], o);
@@ -962,6 +965,7 @@ export function OrderDetailPage() {
       <LinesCard order={order} canEdit={canEdit} onChanged={changed} />
       <ShipmentsCard order={order} canEdit={canEdit} onChanged={changed} />
       {billingOn && <OrderBillingCard order={order} />}
+      {returnsOn && order.status !== "DRAFT" && <OrderReturnsCard order={order} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <HeaderCard order={order} canEdit={canEdit} onSaved={changed} />
         <div className="space-y-4">

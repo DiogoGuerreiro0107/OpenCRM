@@ -1,4 +1,4 @@
-import { buildBillingDocument, MAX_REJECTIONS, OrderForBilling, retryDelayMs } from "./billing-document";
+import { buildBillingDocument, buildCreditNoteDocument, MAX_REJECTIONS, OrderForBilling, retryDelayMs } from "./billing-document";
 import { BillingRejectedError } from "./billing-provider";
 import { SimulatedBillingProvider, SimulatedState, SimulationMode } from "./providers/simulated";
 
@@ -92,5 +92,48 @@ describe("programa simulado", () => {
     expect(await provider.checkDocument("k1")).toMatchObject({ status: "ISSUED", number: "FT SIM/1" });
     expect(state().accepted).toEqual([]);
     expect(await provider.testConnection()).toMatchObject({ ok: true });
+  });
+
+  it("notas de crédito (9j1): «NC SIM/n», também quando confirma depois; as faturas continuam «FT»", async () => {
+    const { provider, setMode } = setup("issue");
+    const credit = (key: string) => ({ ...doc(key), kind: "CREDIT_NOTE" as const, relatedDocument: { number: "FT SIM/1", externalId: "sim-1" } });
+    expect(provider.creditNotes).toBe(true);
+    expect(await provider.sendDocument(doc("f1"))).toMatchObject({ number: "FT SIM/1" });
+    expect(await provider.sendDocument(credit("n1"))).toMatchObject({ number: "NC SIM/2" });
+    expect(await provider.sendDocument(credit("n1"))).toMatchObject({ number: "NC SIM/2" });
+    setMode("async");
+    expect(await provider.sendDocument(credit("n2"))).toEqual({ status: "ACCEPTED" });
+    expect(await provider.checkDocument("n2")).toMatchObject({ status: "ISSUED", number: "NC SIM/3" });
+    setMode("issue");
+    expect(await provider.sendDocument(doc("f2"))).toMatchObject({ number: "FT SIM/4" });
+  });
+});
+
+describe("pedido da nota de crédito (9j1)", () => {
+  const invoice = buildBillingDocument(order(), "crm-fatura");
+  const build = (lines: Parameters<typeof buildCreditNoteDocument>[0]["lines"]) =>
+    buildCreditNoteDocument({ returnCode: "DV-0003", orderCode: "EN-0007", reason: "  Toner com defeito ", invoice, related: { number: "FT 2026/12", externalId: "x-12" }, lines, idempotencyKey: "crm-nc" });
+
+  it("o cliente da fatura, a fatura que corrige, as linhas devolvidas e os totais como nas encomendas", () => {
+    const doc = build([
+      { sku: " TN-1 ", description: "Toner", quantity: 1, unitPrice: 50.5, discountPct: 0, vatRate: 23 },
+      { sku: null, description: "Papel", quantity: 3, unitPrice: 3.33, discountPct: 10, vatRate: 6 },
+    ]);
+    expect(doc).toEqual({
+      kind: "CREDIT_NOTE",
+      idempotencyKey: "crm-nc",
+      reference: "DV-0003",
+      relatedDocument: { number: "FT 2026/12", externalId: "x-12" },
+      customerReference: invoice.customerReference,
+      customer: invoice.customer,
+      lines: [
+        { sku: "TN-1", description: "Toner", quantity: 1, unitPrice: 50.5, discountPct: 0, vatRate: 23, lineTotal: 50.5 },
+        // 3 × 3,33 × 0,9 = 8,991 → 8,99; IVA 0,5394 → 0,54
+        { sku: null, description: "Papel", quantity: 3, unitPrice: 3.33, discountPct: 10, vatRate: 6, lineTotal: 8.99 },
+      ],
+      // IVA da 1.ª: 11,615 → 11,62
+      totals: { subtotal: 59.49, vatTotal: 12.16, total: 71.65 },
+      notes: "Devolução DV-0003 da encomenda EN-0007 (fatura FT 2026/12): Toner com defeito",
+    });
   });
 });

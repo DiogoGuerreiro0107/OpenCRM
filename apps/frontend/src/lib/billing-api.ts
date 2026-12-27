@@ -7,7 +7,12 @@ export type BillingStatus = "PENDING" | "SENDING" | "WAITING" | "UNKNOWN" | "ISS
 
 export interface BillingRequestView {
   id: string;
+  /** Fatura da encomenda ou nota de crédito de uma devolução (Fase 9j1). */
+  kind: "INVOICE" | "CREDIT_NOTE";
   order: { id: string; code: string; status: string; customer: string | null };
+  /** Só nas notas de crédito: a devolução e a fatura que corrigem. */
+  return: { id: string; code: string } | null;
+  relatedDocument: string | null;
   provider: string;
   status: BillingStatus;
   attempts: number;
@@ -36,7 +41,7 @@ export const getOrderBilling = async (orderId: string) => (await api.get<Billing
 export const requestInvoice = async (orderId: string) => (await api.post<BillingRequestView>("/billing/requests", { orderId })).data;
 export const retryBilling = async (id: string) => (await api.post<BillingRequestView>(`/billing/requests/${id}/retry`)).data;
 export const testBillingConnection = async () => (await api.post<{ provider: string; ok: boolean; message: string }>("/billing/test")).data;
-export const listBillingRequests = async (params: { status?: BillingStatus } & PageParams) =>
+export const listBillingRequests = async (params: { status?: BillingStatus; kind?: "INVOICE" | "CREDIT_NOTE" } & PageParams) =>
   (await api.get<Page<BillingRequestView>>("/billing/requests", { params })).data;
 
 /** Comparação do stock do CRM com o do programa de faturação (Fase 7c). O CRM compara e mostra; nunca corrige. */

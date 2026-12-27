@@ -69,6 +69,9 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   approvals: ["approvals", "timeline"],
   // Listas de preços (Fase 9i): as listas, as regras e a lista de cada cliente (com a nota na timeline da empresa).
   "price-lists": ["price-lists", "timeline"],
+  // Devoluções de clientes (Fase 9j1): o devolvido nas linhas da encomenda, a entrada no stock (que serve encomendas à
+  // espera) e a nota de crédito na fila da faturação.
+  returns: ["returns", "orders", "timeline", "products", "stock", "tasks", "billing"],
   // Equipamentos dos clientes (Fase 9a); a ficha mostra os contratos e as leituras (9b).
   equipment: ["equipment", "timeline", "contracts"],
   // Contratos e contadores (Fase 9b): os períodos dependem das leituras e dos equipamentos do contrato.

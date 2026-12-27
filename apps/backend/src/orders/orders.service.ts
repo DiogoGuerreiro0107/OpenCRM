@@ -154,6 +154,8 @@ export class OrdersService {
       reservedQuantity: reserved,
       shippedQuantity: Number(line.shippedQuantity),
       unshippedQuantity: unshipped,
+      /** Devolvido em devoluções não canceladas (Fase 9j1). */
+      returnedQuantity: Number(line.returnedQuantity),
       waitingQuantity: status === "CONFIRMED" && product?.tracksStock ? round2(unshipped - reserved) : 0,
       product: product
         ? { id: product.id, tracksStock: product.tracksStock, stockOnHand: Number(product.stockOnHand), reserved: Number(product.reserved), available: round2(Number(product.stockOnHand) - Number(product.reserved)) }

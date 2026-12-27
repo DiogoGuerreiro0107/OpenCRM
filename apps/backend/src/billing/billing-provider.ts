@@ -27,13 +27,24 @@ export interface BillingLine {
   lineTotal: number;
 }
 
-/** O pedido canónico: igual para qualquer programa. Fotografia da encomenda no momento do pedido. */
+/** O documento que uma nota de crédito corrige (a fatura da encomenda, Fase 9j1). */
+export interface BillingRelatedDocument {
+  number: string;
+  externalId: string | null;
+}
+
+/**
+ * O pedido canónico: igual para qualquer programa. Fotografia da encomenda (ou da devolução) no momento do pedido.
+ * Uma nota de crédito (Fase 9j1) leva as linhas devolvidas, com valores positivos, e o documento que corrige.
+ */
 export interface BillingDocumentRequest {
-  kind: "INVOICE";
+  kind: "INVOICE" | "CREDIT_NOTE";
   /** Repetir com a mesma chave nunca cria dois documentos. */
   idempotencyKey: string;
-  /** O código da encomenda no CRM («EN-0001»). */
+  /** O código da encomenda no CRM («EN-0001») ou, numa nota de crédito, o da devolução («DV-0001»). */
   reference: string;
+  /** Só nas notas de crédito: a fatura que corrige. */
+  relatedDocument?: BillingRelatedDocument | null;
   customerReference: string | null;
   customer: BillingCustomer;
   lines: BillingLine[];
@@ -55,6 +66,11 @@ export class BillingRejectedError extends Error {}
 export interface BillingProvider {
   id: string;
   label: string;
+  /**
+   * Se o programa emite notas de crédito (Fase 9j1). Um programa preparado só para faturas que ignorasse o tipo
+   * emitiria uma fatura: sem isto (ou `false`), o núcleo não pede notas de crédito.
+   */
+  creditNotes?: boolean;
   testConnection(): Promise<{ ok: boolean; message: string }>;
   /**
    * Envia o pedido. Idempotente pela chave. Qualquer erro que não seja `BillingRejectedError` conta como RESULTADO

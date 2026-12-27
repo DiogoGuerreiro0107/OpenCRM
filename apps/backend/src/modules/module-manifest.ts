@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -354,6 +354,14 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         default: "json",
       },
       {
+        key: "filesCreditNotes",
+        label: "O programa lê notas de crédito",
+        description:
+          "Só no programa por ficheiros: liga quando o programa já distingue o tipo do documento (kind = CREDIT_NOTE, com a fatura em relatedDocument). Desligado, as notas de crédito das devoluções não saem: um programa preparado só para faturas emitiria uma fatura.",
+        type: "boolean",
+        default: false,
+      },
+      {
         key: "filesExportFolder",
         label: "Pasta de saída",
         description: "Só no programa por ficheiros: subpasta da pasta da faturação do servidor onde o CRM deixa os pedidos.",
@@ -417,6 +425,16 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     // Muda os preços das linhas novas: liga-se quando houver listas.
     defaultEnabled: false,
     permissions: ["data:priceLists:write"],
+  },
+  {
+    id: "devolucoes",
+    label: "Devoluções de clientes",
+    description:
+      "Devoluções sobre o que foi enviado a um cliente: as linhas e as quantidades, o motivo, a receção (o que volta ao stock e o que não volta) e, com a faturação ligada e a fatura emitida, o pedido da nota de crédito ao programa de faturação.",
+    dependsOn: ["encomendas"],
+    // Mexe no stock e pede notas de crédito: liga-se quando for preciso.
+    defaultEnabled: false,
+    permissions: ["data:returns:write", "data:stock:write", "data:billing:write", "webhooks:emit"],
   },
 ];
 

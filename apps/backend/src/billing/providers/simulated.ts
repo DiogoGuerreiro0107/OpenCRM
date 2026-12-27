@@ -15,6 +15,8 @@ export interface SimulatedState {
   issued: Record<string, { externalId: string; number: string; issuedAt: string }>;
   /** Aceites e ainda sem número (comportamento «aceita e confirma depois»). */
   accepted: string[];
+  /** As chaves das notas de crédito pedidas (Fase 9j1): emitem-se como «NC SIM/<n>», mesmo na confirmação. */
+  credits?: string[];
 }
 
 export type SimulationMode = "issue" | "reject" | "no-response" | "async";
@@ -57,6 +59,7 @@ const empty = (): SimulatedState => ({ counter: 0, issued: {}, accepted: [] });
 export class SimulatedBillingProvider implements BillingProvider {
   readonly id = "simulado";
   readonly label = "Simulado";
+  readonly creditNotes = true;
 
   constructor(
     private readonly store: SimulatedStore,
@@ -77,8 +80,9 @@ export class SimulatedBillingProvider implements BillingProvider {
       doc = state.issued[key];
       if (doc) return null;
       const counter = state.counter + 1;
-      doc = { externalId: `sim-${counter}`, number: `FT SIM/${counter}`, issuedAt: new Date().toISOString() };
-      return { counter, issued: { ...state.issued, [key]: doc }, accepted: state.accepted.filter((k) => k !== key) };
+      const prefix = (state.credits ?? []).includes(key) ? "NC" : "FT";
+      doc = { externalId: `sim-${counter}`, number: `${prefix} SIM/${counter}`, issuedAt: new Date().toISOString() };
+      return { ...state, counter, issued: { ...state.issued, [key]: doc }, accepted: state.accepted.filter((k) => k !== key) };
     });
     return doc!;
   }
@@ -91,6 +95,12 @@ export class SimulatedBillingProvider implements BillingProvider {
     const state = await this.state();
     const existing = state.issued[doc.idempotencyKey];
     if (existing) return { status: "ISSUED", ...existing };
+    if (doc.kind === "CREDIT_NOTE" && !(state.credits ?? []).includes(doc.idempotencyKey)) {
+      await this.store.update((stored) => {
+        const now = { ...empty(), ...stored };
+        return (now.credits ?? []).includes(doc.idempotencyKey) ? null : { ...now, credits: [...(now.credits ?? []), doc.idempotencyKey] };
+      });
+    }
     switch (this.mode()) {
       case "reject":
         throw new BillingRejectedError("O programa de faturação recusou o documento (simulação)");
