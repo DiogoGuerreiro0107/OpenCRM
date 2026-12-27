@@ -1302,3 +1302,15 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Módulo «Cobranças» desligado por omissão**, dependente da faturação. **Área nova «Cobranças»**
   (Administrador, Backoffice, Financeiro); todos os utilizadores com sessão veem.
 
+## Auditoria: mailparser 3.15 no email-worker (2026-12-26)
+
+- A auditoria do CI (`pnpm audit --prod --audit-level=high`) passou a falhar com dois avisos altos no `domutils`
+  (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr). Entravam por `email-worker › mailparser › html-to-text › htmlparser2`.
+  O `domutils` corrigido (4.0.3+) não serve ao `htmlparser2` 10, por isso um override não resolve.
+- O `mailparser` deixou de usar o `html-to-text` a partir da 3.15.11. Fica a **3.15.11**, e não a mais recente
+  (3.15.14), porque a mais recente e o `nodemailer` de que depende tinham sido publicados há horas. O pnpm só instala
+  versões com pelo menos um dia (`minimumReleaseAge`), e não se abre exceção a essa proteção.
+- **Sem o `html-to-text`, um email só em HTML (por exemplo com anexos) deixa de trazer texto.** O worker passa a gerar
+  o texto a partir do HTML (`src/html-text.mjs`, sem dependências): parágrafos e quebras viram linhas, os itens de
+  lista ganham «- » e as entidades descodificam-se. A entrada por email (9f) usa esse texto na descrição do que cria.
+
