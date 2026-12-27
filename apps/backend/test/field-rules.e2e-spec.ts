@@ -152,11 +152,28 @@ describe("Regras dos campos (e2e)", () => {
       },
       read: async (r) => (await prisma().customerReturn.findUniqueOrThrow({ where: { id: r.id as string } })).reason,
     },
+    // Devoluções ao fornecedor (Fase 9j2): criada pela API, de um produto do stock.
+    SUPPLIER_RETURN: {
+      field: "reason",
+      sentences: true,
+      create: async () => {
+        await prisma().company.update({ where: { id: companyId }, data: { isSupplier: true } });
+        const product = await prisma().product.create({ data: { sku: "RMA-1", name: "Toner" } });
+        return (
+          await api()
+            .post("/supplier-returns")
+            .set("Authorization", admin)
+            .send({ supplierId: companyId, reason: "pagará em parte", lines: [{ productId: product.id, quantity: 1 }] })
+            .expect(201)
+        ).body;
+      },
+      read: async (r) => (await prisma().supplierReturn.findUniqueOrThrow({ where: { id: r.id as string } })).reason,
+    },
   };
 
   it("todos os tipos de registo: uma regra «MAIÚSCULAS» aplica-se ao criar pela API (o teste falha se faltar um tipo)", async () => {
     expect(Object.keys(CASES).sort()).toEqual([...CUSTOM_FIELD_ENTITY_TYPES].sort());
-    for (const id of ["faturacao", "cobrancas", "devolucoes"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
+    for (const id of ["faturacao", "cobrancas", "devolucoes", "devolucoes-fornecedor"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
     for (const type of CUSTOM_FIELD_ENTITY_TYPES) {
       const c = CASES[type];
       await rules(type, c.field, { case: c.sentences ? "SENTENCES" : "UPPER" });

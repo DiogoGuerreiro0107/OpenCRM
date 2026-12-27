@@ -10,7 +10,7 @@ export interface AuthUser {
 export type TimelineEventType = "NOTE" | "CALL" | "EMAIL" | "MEETING" | "FILE" | "SYSTEM";
 
 /** `ORDER`: encomendas de cliente (Fase 6a). */
-export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "CUSTOMER_RETURN";
+export type TimelineEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "TASK" | "ORDER" | "PURCHASE_ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "CUSTOMER_RETURN" | "SUPPLIER_RETURN";
 
 export interface TimelineEvent {
   id: string;
@@ -364,7 +364,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN" | "SUPPLIER_RETURN";
 
 export type CustomFieldType =
   | "TEXT"
@@ -1324,7 +1324,7 @@ export interface CatalogImportReport {
 }
 
 /** Movimentos de stock (Fase 5b). Só se acrescentam; a quantidade tem sinal. */
-export type StockMovementType = "INITIAL" | "PURCHASE_IN" | "SALE_OUT" | "RETURN" | "ADJUSTMENT" | "SERVICE_PART";
+export type StockMovementType = "INITIAL" | "PURCHASE_IN" | "SALE_OUT" | "RETURN" | "ADJUSTMENT" | "SERVICE_PART" | "SUPPLIER_RETURN";
 
 export interface StockMovement {
   id: string;
@@ -1974,6 +1974,9 @@ export interface CustomerReturnLine {
   quantity: number;
   /** Volta ao stock: decide-se na receção (null até lá). */
   restock: boolean | null;
+  /** O que já seguiu para o fornecedor (Fase 9j2) e em que devoluções. */
+  supplierQuantity: number;
+  supplierReturns: Array<{ id: string; code: string; status: SupplierReturnStatus; quantity: number; outcome: SupplierReturnOutcome | null }>;
   unitPrice: number;
   discountPct: number;
   vatRate: number;
@@ -1992,6 +1995,63 @@ export interface CustomerReturn {
   cancelledAt: string | null;
   cancelReason: string | null;
   credit: CustomerReturnCredit | null;
+  createdBy: { id: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Devoluções ao fornecedor (Fase 9j2, docs/plano-fase-9-extras.md)
+
+export type SupplierReturnStatus = "OPEN" | "SENT" | "CLOSED" | "CANCELLED";
+export type SupplierReturnKind = "RETURN" | "REPAIR";
+/** Trocado, reparado e recusado e devolvido voltam ao stock. */
+export type SupplierReturnOutcome = "CREDITED" | "REPLACED" | "REPAIRED" | "REJECTED" | "WRITTEN_OFF";
+
+export interface SupplierReturnSummary {
+  id: string;
+  code: string;
+  kind: SupplierReturnKind;
+  status: SupplierReturnStatus;
+  reason: string;
+  rmaNumber: string | null;
+  supplier: { id: string; name: string };
+  lineCount: number;
+  quantity: number;
+  sentAt: string | null;
+  closedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+}
+
+export interface SupplierReturnLine {
+  id: string;
+  productId: string;
+  sku: string;
+  description: string;
+  quantity: number;
+  /** De onde vem: o stock (null) ou uma devolução de cliente. */
+  customerReturn: { id: string; code: string; lineId: string } | null;
+  /** O disponível (stock − reservado), nas linhas do stock de uma devolução aberta. */
+  available: number | null;
+  outcome: SupplierReturnOutcome | null;
+}
+
+export interface SupplierReturn {
+  id: string;
+  code: string;
+  kind: SupplierReturnKind;
+  status: SupplierReturnStatus;
+  reason: string;
+  rmaNumber: string | null;
+  notes: string | null;
+  supplierDocument: string | null;
+  supplier: { id: string; name: string };
+  lines: SupplierReturnLine[];
+  sentAt: string | null;
+  closedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
   createdBy: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;

@@ -17,6 +17,8 @@ import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ReturnStatusBadge, dateTime, qty } from "./return-ui";
+import { NewSupplierReturnDialog, type CustomerLineChoice } from "../supplier-returns/NewSupplierReturnDialog";
+import { OUTCOMES } from "../supplier-returns/supplier-return-ui";
 
 /**
  * Ficha da devolução de cliente (Fase 9j1): as linhas, o motivo, «Receber» (o que volta ao stock), «Cancelar» e a nota
@@ -35,7 +37,15 @@ function ReturnView({ ret }: { ret: CustomerReturn }) {
   const queryClient = useQueryClient();
   const canWrite = useCanWrite("returns");
   const billingOn = useModuleEnabled("faturacao");
+  const supplierOn = useModuleEnabled("devolucoes-fornecedor");
+  const canSupplier = useCanWrite("purchases");
   const [receiving, setReceiving] = useState(false);
+  const [toSupplier, setToSupplier] = useState(false);
+  // Linhas que não voltaram ao stock (de produtos do catálogo) e ainda não seguiram todas para o fornecedor (Fase 9j2).
+  const supplierChoices: CustomerLineChoice[] = ret.lines.flatMap((l) => {
+    const left = Math.round((l.quantity - l.supplierQuantity) * 100) / 100;
+    return ret.status === "RECEIVED" && l.restock === false && l.productId && left > 0 ? [{ customerReturnLineId: l.id, description: l.description, sku: l.sku, left }] : [];
+  });
   const [cancelling, setCancelling] = useState(false);
   const changed = () => {
     queryClient.invalidateQueries({ queryKey: ["returns"] });
@@ -88,8 +98,13 @@ function ReturnView({ ret }: { ret: CustomerReturn }) {
       {ret.status === "CANCELLED" && ret.cancelReason && <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">Cancelada: {ret.cancelReason}</p>}
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>Linhas devolvidas</CardTitle>
+          {supplierOn && canSupplier && supplierChoices.length > 0 && (
+            <Button size="sm" variant="outline" onClick={() => setToSupplier(true)}>
+              Devolver ao fornecedor
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           <table className="w-full text-sm">
@@ -117,6 +132,21 @@ function ReturnView({ ret }: { ret: CustomerReturn }) {
                   <td className="py-1.5 text-right tabular-nums">{qty(l.quantity)}</td>
                   <td className="py-1.5 pl-4">
                     {l.restock !== null ? (l.restock ? "Sim" : "Não") : <span className="text-muted-foreground">{ret.status === "REQUESTED" ? "decide-se ao receber" : "—"}</span>}
+                    {l.supplierReturns.length > 0 && (
+                      <div className="text-xs text-muted-foreground">
+                        Fornecedor:{" "}
+                        {l.supplierReturns.map((s, i) => (
+                          <span key={s.id}>
+                            {i > 0 && "; "}
+                            <Link to={`/devolucoes-fornecedor/${s.id}`} className="font-mono hover:underline">
+                              {s.code}
+                            </Link>{" "}
+                            ({qty(s.quantity)}
+                            {s.outcome ? `, ${OUTCOMES[s.outcome].label.toLowerCase()}` : s.status === "CANCELLED" ? ", cancelada" : ""})
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -140,6 +170,7 @@ function ReturnView({ ret }: { ret: CustomerReturn }) {
       </div>
       <TimelineSection entityType="CUSTOMER_RETURN" entityId={ret.id} />
 
+      {toSupplier && <NewSupplierReturnDialog onClose={() => setToSupplier(false)} customerLines={supplierChoices} customerReturnCode={ret.code} />}
       {receiving && (
         <ReceiveDialog
           ret={ret}

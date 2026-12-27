@@ -1409,3 +1409,32 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
 - **Módulo «Devoluções de clientes» desligado por omissão**, dependente das encomendas.
 - **Fora do 9j1:** automações sobre as devoluções, a API pública das devoluções, notas de crédito sem devolução e
   trocas ou reenvios automáticos.
+
+## Fase 9j2: devoluções ao fornecedor (2026-12-27)
+
+- **De onde vem cada linha:**
+  - do **stock**: um produto do catálogo, uma vez por devolução;
+  - de uma **devolução de cliente** recebida, de uma linha que não voltou ao stock: o que já seguiu fica em
+    `CustomerReturnLine.supplierQty`, com um CHECK que não deixa mandar mais do que se devolveu nem das linhas que
+    voltaram ao stock.
+- **Estados:** aberta → enviada → fechada; cancelada só antes de enviar (depois fecha-se com «recusado e devolvido»).
+  As linhas não mudam depois de criar: cancela-se e cria-se outra.
+- **O envio tira do stock só as linhas do stock**, e só até ao disponível: o reservado para as encomendas não sai.
+  As linhas das devoluções de clientes não estavam no stock e não saem.
+- **Ao fechar,** escolhe-se um resultado por linha, todas de uma vez:
+  - **trocado**, **reparado** e **recusado e devolvido** voltam: dão entrada nos produtos que controlam stock (também
+    o que veio de um cliente) e servem as encomendas à espera;
+  - **creditado** e **abatido** não mexem no stock.
+  Para voltar a mandar ao cliente o que veio reparado, faz-se uma encomenda: sai do stock como as outras.
+- **Tipo de movimento novo `SUPPLIER_RETURN`:** negativo no envio, positivo no que volta. O CHECK do sinal passou a
+  dizer o que é proibido (entradas negativas, saídas positivas), para não nomear o valor novo do enum na migração que
+  o cria. Não se lança à mão.
+- **Sem valores:** o crédito do fornecedor fica na contabilidade; o CRM guarda o número do documento dele.
+- **Área «Compras a fornecedor»** (sem área nova): é de quem trata com os fornecedores e lança as entradas. Módulo
+  «Devoluções ao fornecedor», desligado por omissão, dependente das compras.
+- **Campos configuráveis:** `SUPPLIER_RETURN` no dicionário (motivo, n.º RMA com a referência `rma`, observações,
+  documento do fornecedor) e nos campos personalizados.
+- **Notas:** na timeline da devolução ao fornecedor e, quando a linha vem de um cliente, na devolução de cliente
+  (segue, enviada, resultado, cancelada). A ficha do produto passa a ligar os movimentos às devoluções (as dos clientes
+  também, que faltavam no 9j1).
+- **Fora:** ligação à compra de origem, valores do crédito, fechos parciais, automações e API pública.

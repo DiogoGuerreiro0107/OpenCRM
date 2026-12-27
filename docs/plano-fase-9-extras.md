@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i e 9j1 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i, 9j1 e 9j2 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -1359,4 +1359,138 @@ existem), `returnId` e `orderId` passa a poder ficar vazio (só nas notas de cr�
     a largura do filtro.
 - **Prova por mutação:** 46 de 46 apanhadas, depois de um teste novo: as dívidas do simulado não contam a nota de
   crédito.
+- **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (o modo automático não o permitiu).
+
+## Pacote 9j2 — Devoluções ao fornecedor (plano, 2026-12-27)
+**Objetivo:** registar o que se manda de volta a um fornecedor, por defeito, troca ou reparação («fora para
+reparação»):
+- o quê e de onde vem: do stock, ou de uma devolução de cliente que não voltou ao stock;
+- o número de autorização do fornecedor (RMA);
+- o envio, que tira do stock o que estava em stock;
+- o que o fornecedor fez a cada linha. O que volta (trocado, reparado ou recusado e devolvido) dá entrada no stock.
+
+### O que já existe
+- **Compras** (6c): o fornecedor é uma empresa; a área «Compras a fornecedor» (Administrador e Backoffice); a receção
+  dá entrada no stock e serve as encomendas à espera (`allocateWaiting`).
+- **Stock** (5b, 6b): os movimentos são só de acrescentar, com o sinal fixo por tipo (CHECK). O disponível é o stock
+  menos o reservado para as encomendas confirmadas.
+- **Devoluções de clientes** (9j1): as linhas recebidas com «não volta ao stock» ficaram registadas, à espera disto.
+
+### Modelo
+- `SupplierReturn`, com o número «DF-0001»:
+  - o fornecedor e o tipo: **devolução** (crédito ou troca) ou **reparação**;
+  - o estado: **aberta → enviada → fechada**, ou **cancelada**;
+  - o motivo (obrigatório), o n.º RMA do fornecedor (opcional), as observações;
+  - as datas (enviada, fechada, cancelada), o motivo do cancelamento e quem a criou;
+  - ao fechar, o documento do fornecedor (opcional: nota de crédito, guia).
+- `SupplierReturnLine`:
+  - o produto do catálogo (com a referência e a descrição gravadas) e a quantidade (> 0);
+  - a origem: o stock, ou uma linha de uma devolução de cliente (`customerReturnLineId`);
+  - ao fechar, o resultado: **creditado**, **trocado**, **reparado**, **recusado e devolvido** ou **abatido**.
+- `CustomerReturnLine.supplierQuantity`: o que já seguiu para o fornecedor, em devoluções não canceladas. CHECK: entre
+  0 e a quantidade, e só nas linhas que não voltaram ao stock. A base de dados impede mandar duas vezes a mesma peça.
+- **Tipo de movimento novo** `SUPPLIER_RETURN`: negativo no envio, positivo no que volta.
+
+### Regras
+- **Criar (aberta):**
+  - o fornecedor tem de ser uma empresa;
+  - pelo menos uma linha, sem repetir o produto do stock nem a linha da devolução de cliente;
+  - as linhas de uma devolução de cliente têm de vir de uma devolução recebida, de uma linha que não voltou ao stock e
+    que tem produto, e até ao que falta mandar. Precisam do módulo «Devoluções de clientes».
+- **Alterar:**
+  - o motivo, as observações, o tipo e o RMA, enquanto não estiver fechada nem cancelada;
+  - as linhas não mudam: cancela-se e cria-se outra.
+- **Enviar (aberta → enviada):**
+  - as linhas do stock de produtos que controlam stock saem com `SUPPLIER_RETURN`;
+  - só até ao disponível: o reservado para encomendas não sai. Mensagem: «Toner: só há 3 disponíveis (5 em stock, 2
+    reservados)»;
+  - as linhas que vêm de uma devolução de cliente não mexem no stock (não estavam lá).
+- **Fechar (enviada → fechada):**
+  - um resultado por linha, todas de uma vez;
+  - «trocado», «reparado» e «recusado e devolvido» dão entrada (`SUPPLIER_RETURN`) nos produtos que controlam stock e
+    servem as encomendas à espera; «creditado» e «abatido» não mexem no stock;
+  - o documento do fornecedor e uma nota são opcionais.
+- **Cancelar:** só numa aberta, com motivo; liberta o que estava marcado nas devoluções de clientes. Depois de enviada
+  já não se cancela: fecha-se com «recusado e devolvido».
+- Sem custos nem valores: o crédito do fornecedor fica na contabilidade. O CRM guarda só o número do documento.
+
+### Campos configuráveis
+- Entra no dicionário dos campos (`SUPPLIER_RETURN`: motivo, n.º RMA, observações, documento do fornecedor) e nos
+  campos personalizados; as gravações passam pelas regras dos campos.
+
+### Módulo, permissões e API
+- Módulo `devolucoes-fornecedor` («Devoluções ao fornecedor»), depende das compras, desligado por omissão.
+- Usa a área «Compras a fornecedor» (`purchases`), que já é de quem trata com os fornecedores e lança as entradas.
+  Ver é para todos.
+- **Rotas:**
+  - `GET /supplier-returns` (pesquisa pelo código, RMA, fornecedor e motivo; filtros de estado, tipo e fornecedor;
+    paginado) e `GET /supplier-returns/:id`;
+  - `POST /supplier-returns`, `PATCH /supplier-returns/:id`;
+  - `POST /supplier-returns/:id/send`, `/close` e `/cancel`.
+- Auditoria nas escritas; webhooks `supplier_return.sent` e `supplier_return.closed`.
+- Histórico próprio (`SUPPLIER_RETURN`); nas devoluções de clientes de origem, uma nota quando a peça segue para o
+  fornecedor e outra com o resultado.
+- A devolução de cliente mostra, por linha, o que já seguiu para o fornecedor.
+
+### Interface
+- Menu «Devoluções a fornecedores» (junto das compras): lista com pesquisa e filtros, e «Nova devolução» com:
+  - o fornecedor (seletor com pesquisa), o tipo, o motivo e o RMA;
+  - as linhas do stock (produto com pesquisa e quantidade, com o disponível à vista).
+- **Na devolução de cliente recebida:** «Devolver ao fornecedor» com as linhas que não voltaram ao stock e falta
+  mandar.
+- **Ficha:**
+  - o fornecedor, as linhas com a origem e o resultado, o motivo, o RMA e as observações;
+  - «Enviar», «Fechar» (resultado por linha e documento do fornecedor) e «Cancelar»;
+  - campos personalizados e histórico.
+- Cartão «Devoluções ao fornecedor» na ficha das empresas fornecedoras.
+
+### Fora do 9j2
+- Ligar à compra de origem e valores ou custos do crédito.
+- Fechos parciais (uma linha de cada vez) e mudar as linhas depois de criar.
+- Reenviar ao cliente o que veio reparado: entra no stock e sai numa encomenda.
+- Automações e API pública.
+
+### Migração
+Só acrescenta:
+- as tabelas novas e os tipos (`SupplierReturnStatus`, `SupplierReturnKind`, `SupplierReturnOutcome`);
+- `SUPPLIER_RETURN` nos movimentos (o CHECK do sinal aceita os dois lados) e nos históricos;
+- `CustomerReturnLine.supplierQty` (0), com o CHECK.
+
+### Validação prevista
+- **E2E:**
+  - criar: as origens, os limites da devolução de cliente e os repetidos;
+  - enviar: as saídas, o disponível, as linhas da devolução de cliente sem stock;
+  - fechar: as entradas por resultado e as encomendas servidas;
+  - cancelar; permissões; módulo; campos; auditoria; webhooks; os CHECKs.
+- Bateria completa, prova por mutação, typecheck, `vite build`, browser e imagens Docker.
+
+### Execução do 9j2 (2026-12-27)
+- **Backend:**
+  - módulo `supplier-returns` (serviço, controlador, DTOs) com `SupplierReturn` e `SupplierReturnLine`;
+  - `CustomerReturnLine.supplierQty` (na API `supplierQuantity`, como estava no plano), mais os CHECKs da migração: o
+    que segue entre 0 e o devolvido, só das linhas que não voltaram ao stock; a quantidade positiva; o motivo não
+    vazio; o estado com as datas e o motivo do cancelamento;
+  - o CHECK do sinal dos movimentos reescrito pelo que é proibido, sem nomear o valor novo do enum;
+  - o envio e o fecho usam o `lockProducts`/`recordMovement`/`allocateWaiting` das compras e das devoluções;
+  - a devolução de cliente passa a mostrar, por linha, o que seguiu para o fornecedor (`supplierReturns`).
+- **Frontend:**
+  - menu «Devoluções a fornecedores»: lista (pesquisa, estado, tipo, fornecedor) e ficha (linhas com a origem, o
+    disponível e o resultado; Enviar, Fechar com o resultado por linha e o documento do fornecedor, Cancelar; dados,
+    campos personalizados e timeline);
+  - diálogo «Nova devolução» com linhas do stock (com o disponível à vista) e, a partir da ficha de uma devolução de
+    cliente, «Devolver ao fornecedor» com as linhas que não voltaram ao stock;
+  - cartão «Devoluções ao fornecedor» nas empresas fornecedoras;
+  - na ficha do produto, os movimentos ligam às devoluções (de clientes e ao fornecedor);
+  - a aba nos campos personalizados; auditoria e tempo real.
+- **Validação:**
+  - unitários: 588; e2e: bateria completa com 752 (4 novos em `supplier-returns.e2e-spec.ts`; acertados os das regras
+    dos campos);
+  - migração sem drift na base de testes; typecheck, `vite build` e imagens Docker;
+  - browser como Backoffice (da DV-0001 com o papel que não voltou ao stock mais 2 toners do stock com 3
+    disponíveis; enviar; fechar com o papel creditado e o toner trocado; a devolução de cliente, o produto, a lista e
+    o cartão no fornecedor) e como Comercial (só leitura);
+  - o browser apanhou dois acertos de interface: a altura dos selects do resultado e o RMA a partir em duas linhas.
+- **Prova por mutação:** 45 de 45 apanhadas, depois de uma correção: ao fechar, os produtos bloqueados passam a ser
+  todos os da devolução (antes só os que voltavam), para a mutação «o que volta entra» deixar de sobreviver por o
+  produto creditado não estar no mapa.
 - **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (o modo automático não o permitiu).
