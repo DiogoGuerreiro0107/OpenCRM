@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -1090,3 +1090,138 @@ datas e quem decidiu; recusado com motivo; trinco do pendente). Só acrescenta.
     gravado. Repetido sem a construção, demora menos de 0,1 s. É a espera de todas as transações com bloqueio
     (`lockedTransaction`), não deste pacote.
 - **Imagens Docker:** constroem.
+
+---
+
+## Pacote 9i — Listas de preços (plano, 2026-12-27)
+**Objetivo:** um cliente (ou um grupo de clientes) tem os seus preços: um preço fixo para alguns produtos ou um
+desconto por categoria. As propostas e as encomendas usam-nos sozinhas ao escolher o produto.
+
+### O que já existe
+- **Catálogo** (5a): o produto tem o preço de venda sem IVA (vazio = sob consulta) e uma categoria (lista simples).
+- **Linhas das propostas** (8a) **e das encomendas** (6a): escolher o produto preenche a descrição, a referência, o
+  preço e o IVA, que se podem mudar. Cada linha tem desconto % (0–100). Os preços ficam gravados na linha: mudar o
+  catálogo não muda as propostas nem as encomendas que já existem.
+- **API pública** (6e): uma linha por referência sem `unit_price` usa o preço de venda do produto.
+
+### Modelo
+- **`PriceList`**: nome (único, sem distinguir maiúsculas), ativa, observações.
+- **`PriceListItem`**, uma regra da lista:
+  - **por produto:** um **preço fixo** sem IVA **ou** um **desconto %** sobre o preço de venda;
+  - **por categoria:** um **desconto %** sobre o preço de venda dos produtos dessa categoria;
+  - CHECKs: exatamente um produto ou uma categoria; a categoria só com desconto; o produto com o preço ou o desconto
+    (um dos dois); preço ≥ 0; desconto acima de 0 e até 100. No máximo uma regra por produto e uma por categoria em cada
+    lista. A regra apaga-se com o produto, a categoria ou a lista.
+- **`Company.priceListId`**: a lista do cliente. **O grupo de clientes é a própria lista:** os clientes com a mesma
+  lista formam o grupo («Revendedores», «Escolas», …). Apagar a lista deixa os clientes sem lista.
+
+### Que preço se usa
+Para um produto e um cliente (a empresa do registo; sem empresa, a do contacto):
+1. a lista do cliente, se estiver ativa e o módulo ligado;
+2. a regra do produto: o preço fixo (desconto 0) ou o preço de venda com o desconto;
+3. senão, a regra da categoria do produto: o preço de venda com o desconto;
+4. senão, o preço de venda, sem desconto.
+
+O desconto vai para o **desconto da linha** (não se mistura no preço), para o cliente o ver. Um produto sob consulta
+com só um desconto continua sob consulta: é preciso escrever o preço. O preço e o desconto ficam gravados na linha e
+podem mudar-se à mão, como hoje.
+
+### Onde se aplica
+- **Propostas e encomendas:**
+  - ao escolher o produto numa linha, o preço e o desconto vêm da lista, com a indicação «Preço da lista
+    «Revendedores»» (produto ou categoria);
+  - no servidor, uma linha com produto sem preço (ou sem desconto) usa os da lista;
+  - as linhas que já existem não mudam quando a lista ou o cliente mudam.
+- **API pública:** uma linha por referência sem `unit_price` usa o preço da lista do cliente e, sem
+  `discount_pct`, o desconto da lista. Com `unit_price`, fica o preço que veio.
+
+### Campos configuráveis
+- As listas são configuração, como as categorias e as transportadoras: não são um tipo de registo com campos
+  personalizados, e por isso não entram no dicionário.
+- A lista do cliente é uma ligação (como o responsável): também fica fora do dicionário, pela regra do F1.
+- O preço e o desconto que a lista dá passam a ser os da linha, e as linhas não estão no dicionário.
+
+### Módulo, permissões e API
+- **Módulo opcional `listas-precos`** («Listas de preços»):
+  - depende do catálogo («Produtos»);
+  - desligado por omissão;
+  - desligado, as listas ficam guardadas mas não mudam nenhum preço.
+- **Área de escrita nova «Listas de preços»** (Administrador, Backoffice, Financeiro, como o catálogo):
+  - criar e alterar as listas e as regras;
+  - escolher a lista de cada cliente;
+  - quem faz propostas não dá a si mesmo uma lista com descontos, a menos que se lhe dê a área.
+- **Ver** as listas é para todos.
+- **API:**
+  - listas: `GET /price-lists` (paginado, com pesquisa), `POST`, `GET/PATCH/DELETE /price-lists/:id`;
+  - regras: `GET /price-lists/:id/items` (paginado, pesquisa pelo produto ou categoria), `POST`, `PATCH` e `DELETE`
+    `/price-lists/:id/items/:itemId`;
+  - clientes: `GET /price-lists/:id/companies` (paginado, com pesquisa);
+  - lista de um cliente: `GET` e `PUT /price-lists/company/:companyId` {priceListId|null};
+  - preço: `GET /price-lists/price?productId=&companyId=&contactId=`, que devolve o preço, o desconto e de onde
+    vêm (lista e regra), ou o preço de venda;
+  - tudo com auditoria e tempo real (`price-lists`).
+
+### Interface
+- **Configurações › Listas de preços:** as listas, com pesquisa, número de regras e de clientes, e ativa ou não.
+  Na ficha da lista:
+  - o nome, ativa e as observações;
+  - as regras por produto e por categoria, com paginação e pesquisa (seletores com pesquisa);
+  - os clientes com a lista.
+- **Ficha da empresa:** um cartão «Lista de preços» com a lista do cliente e o seletor (com pesquisa) para quem
+  tem a área.
+- **Linhas das propostas e encomendas:** escolher o produto pede o preço ao servidor, com a indicação de onde vem.
+
+### Fora do 9i
+- Validade das listas (datas de campanha) e preços por quantidade (escalões).
+- Importar e exportar as regras em Excel (como o catálogo, 8b).
+- Voltar a calcular as linhas de uma proposta ou encomenda quando muda o cliente: o preço fica o que se escolheu.
+- Uma lista por contacto sem empresa, e a lista do cliente na API pública.
+
+### Migração
+Tabelas novas `PriceList` e `PriceListItem` e a coluna `Company.priceListId` (`ON DELETE SET NULL`), com os CHECKs e
+a unicidade do nome. Só acrescenta.
+
+### Validação prevista
+- **Unitários:** a escolha do preço (preço fixo, desconto do produto, desconto da categoria, o produto ganha à
+  categoria, sem lista, lista inativa, produto sob consulta).
+- **E2E:**
+  - CRUD das listas e regras com as validações e os CHECKs;
+  - a lista do cliente e as permissões (comercial não muda);
+  - o preço pelo endpoint e nas linhas da proposta e da encomenda (sem preço no pedido);
+  - o contacto sem empresa usa a empresa do contacto;
+  - a API pública com e sem `unit_price`;
+  - o módulo desligado ou a lista inativa dão o preço de venda;
+  - apagar a lista deixa os clientes sem lista;
+  - a auditoria.
+- **Prova por mutação**, **ensaio da migração**, **browser** e **imagens Docker**.
+
+### Execução do 9i (2026-12-27)
+- **Backend:**
+  - módulo `price-lists`: a regra do preço pura (`price-rules.ts`), o serviço e o controlador;
+  - `linePrice` usado nas linhas das propostas e das encomendas e nas da API pública (`resolveLines` recebe quem dá o
+    preço);
+  - a nota da linha na timeline diz de onde veio o preço;
+  - a lista do cliente fica em `GET`/`PUT /price-lists/company/:companyId` e não em `/companies`, para ficar no
+    controlador do módulo (desligado, a rota dá 404).
+- **Frontend:**
+  - Configurações › Listas de preços (lista com pesquisa; ficha com as regras paginadas e os clientes);
+  - cartão «Lista de preços» na ficha da empresa, com o seletor com pesquisa;
+  - nas linhas, ao escolher o produto, o preço e o desconto vêm da lista, com a indicação;
+  - se não se mudarem, a linha vai sem eles e o servidor aplica a lista (e escreve a nota).
+- **Validação:**
+  - unitários: 584 (7 novos);
+  - e2e: bateria completa com 742 (5 novos em `price-lists.e2e-spec.ts`), mais o acerto do teste dos módulos (os
+    produtos têm mais um dependente);
+  - migração sem drift na base de testes; `vite build` e imagens Docker.
+- **Prova por mutação:** 32 de 35 apanhadas. As duas que mostraram testes em falta ganharam testes: mudar uma regra
+  sem tocar no preço fixo e os clientes da lista sem pesquisa. As três que sobram são equivalentes, porque os CHECKs
+  da base de dados as tornam impossíveis:
+  - um preço fixo nunca tem desconto;
+  - uma regra de produto nunca tem categoria;
+  - uma regra sem produto tem sempre categoria.
+- **Browser:**
+  - comercial: preço fixo e desconto da categoria nas linhas, com a indicação e a nota na timeline; a lista só em
+    leitura;
+  - backoffice: regra nova de categoria, regra mudada de desconto para preço fixo, os clientes da lista, a lista de um
+    cliente escolhida no cartão da empresa (com a nota na timeline).
+- **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (como no 9g e no 9h).

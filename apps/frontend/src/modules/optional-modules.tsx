@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { BadgeCheck, FileSignature, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, BadgePercent, FileSignature, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -173,6 +173,28 @@ export const approvalsModule: FrontendModule = {
       entities: ["proposal", "order"],
       order: 1,
       component: lazy(() => import("@/pages/approvals/ApprovalPanel").then((m) => ({ default: m.ApprovalPanel }))),
+    },
+  ],
+};
+
+/**
+ * Listas de preços (Fase 9i): em Configurações (ver é para todos; escrever, da área «Listas de preços») e o cartão na
+ * ficha da empresa com a lista do cliente.
+ */
+export const priceListsModule: FrontendModule = {
+  id: "listas-precos",
+  nav: [{ id: "listas-precos:lists", label: "Listas de preços", icon: BadgePercent, to: "/configuracoes/listas-precos", section: "settings", order: 25.5 }],
+  routes: [
+    { path: "/configuracoes/listas-precos", page: lazy(() => import("@/pages/price-lists/PriceListsPage").then((m) => ({ default: m.PriceListsPage }))) },
+    { path: "/configuracoes/listas-precos/:id", page: lazy(() => import("@/pages/price-lists/PriceListDetailPage").then((m) => ({ default: m.PriceListDetailPage }))) },
+  ],
+  recordPanels: [
+    {
+      id: "listas-precos:company",
+      title: "Lista de preços",
+      entities: ["company"],
+      order: 19,
+      component: lazy(() => import("@/pages/price-lists/PriceListPanel").then((m) => ({ default: m.PriceListPanel }))),
     },
   ],
 };

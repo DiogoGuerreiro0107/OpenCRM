@@ -1348,3 +1348,30 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
   publicados depois de gravar, tempo real (`approvals`), auditoria das decisões e das regras.
 - **Módulo «Aprovações» desligado por omissão:** muda o fluxo das propostas e encomendas, liga-se quando se quiser.
   Sem dependências: cada tipo só pede aprovação com o seu módulo ligado.
+
+## Fase 9i: listas de preços (2026-12-27)
+
+- **O grupo de clientes é a própria lista.** Cada empresa tem no máximo uma lista (`Company.priceListId`); os clientes
+  com a mesma lista formam o grupo («Revendedores», «Escolas»). Sem uma entidade «grupo» à parte. Sem empresa, usa-se a
+  empresa do contacto.
+- **Regras:** por produto, um preço fixo **ou** um desconto; por categoria, só um desconto. A regra do produto ganha à
+  da categoria; sem regra (ou lista desativada, ou módulo desligado), o preço de venda. CHECKs na base de dados: um
+  produto ou uma categoria; o valor certo para cada um; preço ≥ 0; desconto acima de 0 e até 100; uma regra por
+  produto e uma por categoria em cada lista.
+- **O desconto vai para o desconto da linha**, não para o preço: o cliente vê-o na proposta. O preço fixo entra com
+  desconto 0. Um produto sob consulta com só um desconto continua sob consulta: é preciso escrever o preço.
+- **O preço fica gravado na linha.** Mudar ou apagar a lista, ou o cliente da proposta, não muda as linhas que já
+  existem (voltar a calcular fica para depois).
+- **Quando a lista entra:** numa linha nova com produto, se o pedido não trouxer o preço. Se trouxer o preço, fica esse
+  e o desconto do pedido (ou 0). Se trouxer só o desconto, o preço fixo da lista conta e o desconto é o do pedido.
+  A interface pede o preço ao escolher o produto e mostra de onde vem; se não se mudar, manda a linha sem preço, e o
+  servidor aplica a lista e escreve na timeline «(preço da lista «Revendedores»)». A API pública faz o mesmo nas
+  linhas sem `unit_price`.
+- **Área nova «Listas de preços»** (Administrador, Backoffice, Financeiro, como o catálogo): criar e alterar as
+  listas e escolher a lista de cada cliente. Quem faz propostas não dá a si mesmo uma lista com descontos. Ver é para
+  todos (o menu está em Configurações para todos).
+- **Apagar uma lista** deixa os clientes sem lista (`SET NULL`), com confirmação a dizer quantos são; a mudança da lista
+  de um cliente fica na timeline da empresa e na auditoria.
+- **Fora do dicionário dos campos:** as listas são configuração (como as categorias e as transportadoras) e a lista do
+  cliente é uma ligação. O preço que a lista dá passa a ser o da linha, que não está no dicionário.
+- **Módulo «Listas de preços» desligado por omissão**, dependente dos produtos: muda os preços das linhas novas.

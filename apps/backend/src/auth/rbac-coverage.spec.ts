@@ -194,6 +194,8 @@ describe("predefinições das permissões (Fase 0d)", () => {
       // Área nova (Fase 9g).
       collections: ["ADMINISTRADOR", "BACKOFFICE", "FINANCEIRO"],
       approvals: ["ADMINISTRADOR"],
+      // Área nova (Fase 9i).
+      priceLists: ["ADMINISTRADOR", "BACKOFFICE", "FINANCEIRO"],
     });
   });
 });

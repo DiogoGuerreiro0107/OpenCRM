@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Carrier, CompanySummary, ContactSummary, Equipment, Product, SlaPolicy, UserSummary } from "@opencrm/shared-types";
+import type { Carrier, CompanySummary, ContactSummary, Equipment, PriceList, Product, SlaPolicy, UserSummary } from "@opencrm/shared-types";
 import { listCarriers } from "@/lib/orders-api";
 import { getCompany, listCompanies } from "@/lib/companies-api";
 import { getContact, listContacts } from "@/lib/contacts-api";
 import { equipmentLabel, getEquipment, listEquipment } from "@/lib/equipment-api";
 import { getProduct, listProducts } from "@/lib/products-api";
+import { getPriceList, listPriceLists } from "@/lib/price-lists-api";
 import { formatQty } from "@/lib/stock-api";
 import { getSlaPolicy, listSlaPolicies } from "@/lib/sla-api";
 import { listUsers } from "@/lib/tasks-api";
@@ -192,6 +193,24 @@ export function CarrierPicker({ emptyLabel = "Sem transportadora", ...props }: P
       getLabel={(c) => c.name}
       getDetail={(c) => (c.active ? null : "desativada")}
       pageSize={Number.POSITIVE_INFINITY}
+    />
+  );
+}
+
+/** Listas de preços ativas (Fase 9i), pesquisa no servidor pelo nome. */
+export function PriceListPicker({ emptyLabel = "Sem lista (preço de venda)", ...props }: PickerBase<PriceList>) {
+  return (
+    <RecordPicker<PriceList>
+      {...props}
+      emptyLabel={emptyLabel}
+      placeholder="Nome da lista..."
+      queryKey={["price-lists", "picker"]}
+      search={(search) => listPriceLists({ search: search || undefined, active: "true", limit: PAGE }).then((page) => page.items)}
+      resolve={getPriceList}
+      getId={(l) => l.id}
+      getLabel={(l) => l.name}
+      getDetail={(l) => (l.companyCount === 1 ? "1 cliente" : `${l.companyCount} clientes`)}
+      pageSize={PAGE}
     />
   );
 }

@@ -1881,3 +1881,47 @@ export interface ApprovalCheck {
   latest: ApprovalRequest | null;
   canRequest: boolean;
 }
+
+// ── Listas de preços (Fase 9i) ──────────────────────────────────────────────────────────────────────────────────
+
+export interface PriceList {
+  id: string;
+  name: string;
+  active: boolean;
+  notes: string | null;
+  itemCount: number;
+  companyCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Regra de uma lista: um produto (preço fixo OU desconto) ou uma categoria (desconto). */
+export interface PriceListItem {
+  id: string;
+  priceListId: string;
+  kind: "product" | "category";
+  product: { id: string; sku: string; name: string; salePrice: number | null; active: boolean; categoryId: string | null } | null;
+  category: { id: string; name: string; active: boolean } | null;
+  fixedPrice: number | null;
+  discountPct: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PriceSourceKind = "product_price" | "product_discount" | "category_discount";
+
+/** O preço de um produto para um cliente: o da lista dele ou o de venda (`source` null). `unitPrice` null = sob consulta. */
+export interface PriceQuote {
+  unitPrice: number | null;
+  discountPct: number;
+  source: { priceListId: string; priceListName: string; kind: PriceSourceKind } | null;
+  /** «preço da lista «Revendedores»»… */
+  text: string | null;
+}
+
+export interface PriceListCompany {
+  id: string;
+  name: string;
+  taxId: string | null;
+  city: string | null;
+}

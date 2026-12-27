@@ -16,6 +16,7 @@ import { trackingUrl } from "./carriers.service";
 import { linkExternalId, OrderIntake, resolveCustomer, resolveLines } from "./order-intake";
 import { apiKeyProvider } from "../public-api/external-provider";
 import { ApprovalEvents, ApprovalsService } from "../approvals/approvals.service";
+import { PriceListsService } from "../price-lists/price-lists.service";
 import { CancelOrderDto, CreateOrderDto, CreateOrderLineDto, FinishOrderDto, QueryOrdersDto, ShipOrderDto, UpdateOrderDto, UpdateOrderLineDto, UpdateShipmentDto } from "./dto/order.dto";
 
 /** No máximo isto por encomenda: as linhas vêm sempre todas com a encomenda. */
@@ -120,6 +121,7 @@ export class OrdersService {
     private readonly preparation: OrderPreparationService,
     private readonly webhooks: WebhooksService,
     private readonly approvals: ApprovalsService,
+    private readonly priceLists: PriceListsService,
   ) {}
 
   /** As encomendas reservam e gastam stock (Fase 6b) com o módulo «Stock» ligado (as encomendas estão, se cá chegou). */
@@ -401,21 +403,26 @@ export class OrdersService {
       const count = await tx.salesOrderLine.count({ where: { orderId } });
       if (count >= MAX_LINES_PER_ORDER) throw new BadRequestException(`Uma encomenda tem no máximo ${MAX_LINES_PER_ORDER} linhas`);
 
-      let product: { id: string; sku: string; name: string; salePrice: Prisma.Decimal | null; vatRate: Prisma.Decimal } | null = null;
+      let product: { id: string; sku: string; name: string; salePrice: Prisma.Decimal | null; categoryId: string | null; vatRate: Prisma.Decimal } | null = null;
       if (dto.productId) {
         if (!this.modules.isEnabled("produtos")) throw new BadRequestException("O módulo «Produtos» está desligado: descreve a linha à mão");
-        const found = await tx.product.findUnique({ where: { id: dto.productId }, select: { id: true, sku: true, name: true, salePrice: true, vatRate: true, active: true } });
+        const found = await tx.product.findUnique({ where: { id: dto.productId }, select: { id: true, sku: true, name: true, salePrice: true, categoryId: true, vatRate: true, active: true } });
         if (!found) throw new BadRequestException("Produto não encontrado");
         if (!found.active) throw new BadRequestException("Esse produto está desativado");
         product = found;
       }
       const description = dto.description?.trim() || product?.name;
       if (!description) throw new BadRequestException("Descreve a linha");
-      const unitPrice = dto.unitPrice ?? (product?.salePrice != null ? Number(product.salePrice) : undefined);
+      // Sem o preço no pedido, o da lista de preços do cliente (Fase 9i) ou o do catálogo.
+      const customer = await tx.salesOrder.findUniqueOrThrow({ where: { id: orderId }, select: { companyId: true, contactId: true } });
+      const price = product
+        ? await this.priceLists.linePrice(tx, product, customer, dto)
+        : { unitPrice: dto.unitPrice, discountPct: dto.discountPct ?? 0, from: null };
+      const unitPrice = price.unitPrice;
       if (unitPrice === undefined) throw new BadRequestException(product ? "Esse produto não tem preço: indica o preço" : "Indica o preço");
       const vatRate = dto.vatRate ?? (product ? Number(product.vatRate) : undefined);
       if (vatRate === undefined) throw new BadRequestException("Indica a taxa de IVA");
-      const discountPct = dto.discountPct ?? 0;
+      const discountPct = price.discountPct;
       const last = await tx.salesOrderLine.aggregate({ where: { orderId }, _max: { position: true } });
       const line = await tx.salesOrderLine.create({
         data: {
@@ -432,7 +439,7 @@ export class OrdersService {
         },
       });
       await this.refreshTotals(tx, orderId);
-      await this.note(tx, orderId, `Linha acrescentada: ${lineText(line)}`, userId);
+      await this.note(tx, orderId, `Linha acrescentada: ${lineText(line)}${price.from ? ` (${price.from})` : ""}`, userId);
     });
     return this.findOne(orderId);
   }
@@ -548,7 +555,11 @@ export class OrdersService {
     const served = await lockedTransaction(this.prisma, async (tx) => {
       await linkExternalId(tx, intake.externalLink, id);
       const customer = await resolveCustomer(tx, intake.customer);
-      const lines = await resolveLines(tx, intake.lines);
+      // O preço das linhas sem `unit_price` vem da lista de preços do cliente (Fase 9i), se tiver.
+      const priced = await resolveLines(tx, intake.lines, (product, asked) =>
+        this.priceLists.linePrice(tx, product, { companyId: customer.company?.id, contactId: customer.contact?.id }, asked),
+      );
+      const lines = priced.lines;
       const totals = computeTotals(lines);
       const text = (v: string | undefined) => v?.trim() || null;
       const order = await tx.salesOrder.create({
@@ -571,7 +582,7 @@ export class OrdersService {
       const external = intake.externalLink ? ` (n.º na origem: ${intake.externalLink.externalId})` : "";
       await this.note(tx, id, `Encomenda ${code} criada pela ${intake.origin}${external}`, userId);
       for (const n of customer.notes) await this.note(tx, id, n, userId);
-      await this.note(tx, id, `Linhas: ${lines.map((l) => lineText(l)).join("; ")}`, userId);
+      await this.note(tx, id, `Linhas: ${lines.map((l, i) => `${lineText(l)}${priced.from[i] ? ` (${priced.from[i]})` : ""}`).join("; ")}`, userId);
       const createdBy = `pela ${intake.origin}, com a encomenda ${code}`;
       if (customer.created.company && customer.company) {
         await tx.timelineEvent.create({ data: { entityType: "COMPANY", entityId: customer.company.id, type: "SYSTEM", description: `Empresa "${customer.company.name}" criada ${createdBy}.`, userId } });

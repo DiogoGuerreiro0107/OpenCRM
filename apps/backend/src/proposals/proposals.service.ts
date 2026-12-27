@@ -14,6 +14,7 @@ import { DEFAULT_TIME_ZONE } from "../time-entries/time-entry-rules";
 import { computeLine, computeTotals, contractTotals, margin, proposalCode } from "./proposal-math";
 import { CreateProposalDto, CreateProposalLineDto, QueryProposalsDto, RejectProposalDto, UpdateProposalDto, UpdateProposalLineDto } from "./dto/proposal.dto";
 import { ApprovalEvents, ApprovalsService } from "../approvals/approvals.service";
+import { PriceListsService } from "../price-lists/price-lists.service";
 
 /** No máximo isto por proposta: as linhas vêm sempre todas com a proposta. */
 export const MAX_LINES_PER_PROPOSAL = 200;
@@ -87,6 +88,7 @@ export class ProposalsService {
     private readonly automations: AutomationsService,
     private readonly webhooks: WebhooksService,
     private readonly approvals: ApprovalsService,
+    private readonly priceLists: PriceListsService,
   ) {}
 
   /**
@@ -400,12 +402,12 @@ export class ProposalsService {
       const count = await tx.proposalLine.count({ where: { proposalId } });
       if (count >= MAX_LINES_PER_PROPOSAL) throw new BadRequestException(`Uma proposta tem no máximo ${MAX_LINES_PER_PROPOSAL} linhas`);
 
-      let product: { id: string; sku: string; name: string; salePrice: Prisma.Decimal | null; vatRate: Prisma.Decimal; cost: number } | null = null;
+      let product: { id: string; sku: string; name: string; salePrice: Prisma.Decimal | null; categoryId: string | null; vatRate: Prisma.Decimal; cost: number } | null = null;
       if (dto.productId) {
         if (!this.modules.isEnabled("produtos")) throw new BadRequestException("O módulo «Produtos» está desligado: descreve a linha à mão");
         const found = await tx.product.findUnique({
           where: { id: dto.productId },
-          select: { id: true, sku: true, name: true, salePrice: true, vatRate: true, active: true, suppliers: { select: { preferredFor: true, costPrice: true } } },
+          select: { id: true, sku: true, name: true, salePrice: true, categoryId: true, vatRate: true, active: true, suppliers: { select: { preferredFor: true, costPrice: true } } },
         });
         if (!found) throw new BadRequestException("Produto não encontrado");
         if (!found.active) throw new BadRequestException("Esse produto está desativado");
@@ -413,11 +415,16 @@ export class ProposalsService {
       }
       const description = dto.description?.trim() || product?.name;
       if (!description) throw new BadRequestException("Descreve a linha");
-      const unitPrice = dto.unitPrice ?? (product?.salePrice != null ? Number(product.salePrice) : undefined);
+      // Sem o preço no pedido, o da lista de preços do cliente (Fase 9i) ou o do catálogo.
+      const customer = await tx.proposal.findUniqueOrThrow({ where: { id: proposalId }, select: { companyId: true, contactId: true } });
+      const price = product
+        ? await this.priceLists.linePrice(tx, product, customer, dto)
+        : { unitPrice: dto.unitPrice, discountPct: dto.discountPct ?? 0, from: null };
+      const unitPrice = price.unitPrice;
       if (unitPrice === undefined) throw new BadRequestException(product ? "Esse produto não tem preço: indica o preço" : "Indica o preço");
       const vatRate = dto.vatRate ?? (product ? Number(product.vatRate) : undefined);
       if (vatRate === undefined) throw new BadRequestException("Indica a taxa de IVA");
-      const values = { quantity: dto.quantity, unitPrice, discountPct: dto.discountPct ?? 0, vatRate, unitCost: dto.unitCost ?? product?.cost ?? 0 };
+      const values = { quantity: dto.quantity, unitPrice, discountPct: price.discountPct, vatRate, unitCost: dto.unitCost ?? product?.cost ?? 0 };
       const last = await tx.proposalLine.aggregate({ where: { proposalId }, _max: { position: true } });
       const line = await tx.proposalLine.create({
         data: {
@@ -433,7 +440,7 @@ export class ProposalsService {
         },
       });
       await this.refreshTotals(tx, proposalId);
-      await this.note(tx, proposalId, `Linha acrescentada: ${lineText(line)}`, userId);
+      await this.note(tx, proposalId, `Linha acrescentada: ${lineText(line)}${price.from ? ` (${price.from})` : ""}`, userId);
     });
     return this.findOne(proposalId, role);
   }

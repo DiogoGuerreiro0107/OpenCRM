@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -407,6 +407,16 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     // Muda o fluxo das propostas e encomendas: liga-se quando se quiser.
     defaultEnabled: false,
     permissions: ["data:approvals:write", "data:proposals:write", "data:orders:write", "webhooks:emit"],
+  },
+  {
+    id: "listas-precos",
+    label: "Listas de preços",
+    description:
+      "Preços por cliente ou grupo de clientes: preço fixo ou desconto por produto e desconto por categoria. Ao escolher o produto numa linha de uma proposta ou encomenda, o preço e o desconto vêm da lista do cliente (e ficam gravados na linha).",
+    dependsOn: ["produtos"],
+    // Muda os preços das linhas novas: liga-se quando houver listas.
+    defaultEnabled: false,
+    permissions: ["data:priceLists:write"],
   },
 ];
 

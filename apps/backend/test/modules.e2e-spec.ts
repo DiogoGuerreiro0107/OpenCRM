@@ -51,7 +51,8 @@ describe("Módulos opcionais (e2e)", () => {
         ]),
       );
       const produtos = res.body.find((e: { id: string }) => e.id === "produtos");
-      expect(produtos.dependents.sort()).toEqual(["compras", "encomendas", "stock"]);
+      // As listas de preços (9i) também dependem dos produtos.
+      expect(produtos.dependents.sort()).toEqual(["compras", "encomendas", "listas-precos", "stock"]);
       expect(res.body.find((e: { id: string }) => e.id === "compras").dependsOn).toEqual({ produtos: "^1.1.0", stock: "^1.1.0" });
 
       // O estado é o do registo de módulos.
