@@ -182,9 +182,13 @@ model Company {
   contracts      Contract[]
   /// Documentos em dívida (Fase 9g).
   receivables    Receivable[]
+  /// Lista de preços do cliente (Fase 9i): os clientes com a mesma lista formam um grupo.
+  priceListId    String?
+  priceList      PriceList?      @relation(fields: [priceListId], references: [id], onDelete: SetNull)
 
   @@index([ownerId])
   @@index([name, id])
+  @@index([priceListId, name, id])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
@@ -1181,6 +1185,8 @@ model Product {
   proposalLines            ProposalLine[]
   /// Equipamentos de clientes deste produto (Fase 9a).
   equipment                Equipment[]
+  /// Regras das listas de preços (Fase 9i).
+  priceListItems           PriceListItem[]
 
   @@index([categoryId])
   @@index([belowMin])
@@ -1190,14 +1196,16 @@ model Product {
 
 /// Categoria de produtos (lista simples). `nameKey` = nome sem maiúsculas nem espaços nas pontas, para ser único.
 model ProductCategory {
-  id        String    @id @default(uuid())
-  name      String
-  nameKey   String    @unique
-  sortOrder Int       @default(0)
-  active    Boolean   @default(true)
-  products  Product[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id             String          @id @default(uuid())
+  name           String
+  nameKey        String          @unique
+  sortOrder      Int             @default(0)
+  active         Boolean         @default(true)
+  products       Product[]
+  /// Descontos das listas de preços por categoria (Fase 9i).
+  priceListItems PriceListItem[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 }
 
 /// Fornecedor de um produto: a referência e o custo do fornecedor. No máximo um preferido por produto, garantido pela
@@ -2215,4 +2223,44 @@ model ApprovalRequest {
   @@index([proposalId, requestedAt])
   @@index([orderId, requestedAt])
   @@index([requestedById])
+}
+
+/// Lista de preços (Fase 9i, docs/plano-fase-9-extras.md): preços fixos por produto e descontos por produto ou
+/// categoria para os clientes que a têm. `nameKey` = nome sem maiúsculas nem espaços nas pontas, único.
+model PriceList {
+  id        String          @id @default(uuid())
+  name      String
+  nameKey   String          @unique
+  active    Boolean         @default(true)
+  notes     String?
+  items     PriceListItem[]
+  companies Company[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([name, id])
+}
+
+/// Regra de uma lista de preços: um produto (preço fixo OU desconto) ou uma categoria (desconto). CHECKs na migração;
+/// no máximo uma regra por produto e uma por categoria em cada lista.
+model PriceListItem {
+  id          String           @id @default(uuid())
+  priceListId String
+  priceList   PriceList        @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product?         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  categoryId  String?
+  category    ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  /// Preço fixo sem IVA (só nas regras de produto).
+  fixedPrice  Decimal?         @db.Decimal(12, 2)
+  /// Desconto (%) sobre o preço de venda.
+  discountPct Decimal?         @db.Decimal(5, 2)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@unique([priceListId, productId])
+  @@unique([priceListId, categoryId])
+  @@index([priceListId, createdAt, id])
+  @@index([productId])
+  @@index([categoryId])
 }

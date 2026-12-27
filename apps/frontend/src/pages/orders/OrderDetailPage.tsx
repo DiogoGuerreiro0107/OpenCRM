@@ -27,6 +27,7 @@ import { decimalInput, formatMoney, parseDecimal } from "@/lib/products-api";
 import { errorMessage } from "@/lib/errors";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { useModuleEnabled } from "@/lib/useModules";
+import { quoteHint, useListPrice } from "@/lib/useListPrice";
 import { OrderBillingCard } from "./OrderBillingCard";
 import { CarrierPicker, CompanyPicker, ContactPicker, ProductPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
@@ -215,6 +216,7 @@ function LineEditor({
   onSave,
   onCancel,
   catalog,
+  customer = {},
 }: {
   initial: LineForm;
   submitLabel: string;
@@ -223,18 +225,36 @@ function LineEditor({
   onSave: (input: OrderLineInput) => void;
   onCancel?: () => void;
   catalog: boolean;
+  /** O cliente da encomenda, para o preço da lista dele (Fase 9i). */
+  customer?: { companyId?: string | null; contactId?: string | null };
 }) {
   const [form, setForm] = useState(initial);
   const [product, setProduct] = useState<Product | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [priceHint, setPriceHint] = useState<string | null>(null);
+  // O preço e o desconto que a lista deu: se não se mudarem, a linha vai sem eles e o servidor aplica a lista (e diz
+  // na timeline de onde veio o preço).
+  const [quoted, setQuoted] = useState<{ productId: string; unitPrice: string; discountPct: string } | null>(null);
+  const listPrice = useListPrice(customer);
   const pick = (id: string, item: Product | null) => {
     setProduct(item);
-    // Escolher preenche a descrição, a referência, o preço e o IVA (editáveis).
+    setPriceHint(null);
+    setQuoted(null);
+    // Escolher preenche a descrição, a referência, o preço e o IVA (editáveis). O desconto escrito fica, a menos que
+    // viesse da lista do produto anterior.
     setForm(
       item
-        ? { ...form, productId: id, description: item.name, sku: item.sku, unitPrice: decimalInput(item.salePrice), vatRate: decimalInput(item.vatRate) }
+        ? { ...form, productId: id, description: item.name, sku: item.sku, unitPrice: decimalInput(item.salePrice), discountPct: priceHint ? "0" : form.discountPct, vatRate: decimalInput(item.vatRate) }
         : { ...form, productId: undefined },
     );
+    // O preço e o desconto da lista do cliente, se tiver (chegam depois; só se o produto ainda for o mesmo).
+    if (item)
+      void listPrice(id).then((q) => {
+        if (!q?.source) return;
+        setForm((f) => (f.productId === id ? { ...f, unitPrice: q.unitPrice === null ? f.unitPrice : decimalInput(q.unitPrice), discountPct: decimalInput(q.discountPct) } : f));
+        setPriceHint(quoteHint(q));
+        if (q.unitPrice !== null) setQuoted({ productId: id, unitPrice: decimalInput(q.unitPrice), discountPct: decimalInput(q.discountPct) });
+      });
   };
   return (
     <form
@@ -243,7 +263,9 @@ function LineEditor({
         e.preventDefault();
         const parsed = lineInputOf(form);
         setLocalError("error" in parsed ? parsed.error : null);
-        if ("input" in parsed) onSave(parsed.input);
+        if (!("input" in parsed)) return;
+        const fromList = quoted && form.productId === quoted.productId && form.unitPrice.trim() === quoted.unitPrice && form.discountPct.trim() === quoted.discountPct;
+        onSave(fromList ? { ...parsed.input, unitPrice: undefined, discountPct: undefined } : parsed.input);
       }}
     >
       {catalog && (
@@ -267,6 +289,7 @@ function LineEditor({
           )}
         </div>
       </div>
+      {priceHint && <p className="text-xs text-muted-foreground">{priceHint}</p>}
       {(localError || !!error) && <p className="text-xs text-red-600">{localError ?? errorMessage(error, "Não foi possível guardar a linha.")}</p>}
     </form>
   );
@@ -394,7 +417,7 @@ function LinesCard({ order, canEdit, onChanged }: { order: SalesOrder; canEdit: 
         {editable && (
           <div className="rounded-md border border-dashed border-border p-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">Acrescentar linha</p>
-            <LineEditor key={addKey} initial={emptyLine} submitLabel="Acrescentar" saving={add.isPending} error={add.error} catalog={productsOn} onSave={(input) => add.mutate(input)} />
+            <LineEditor key={addKey} initial={emptyLine} submitLabel="Acrescentar" saving={add.isPending} error={add.error} catalog={productsOn} customer={{ companyId: order.companyId, contactId: order.contactId }} onSave={(input) => add.mutate(input)} />
           </div>
         )}
         <p className="text-xs text-muted-foreground">Valores indicativos, para a equipa: a fatura é emitida no programa de faturação.</p>

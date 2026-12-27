@@ -9,10 +9,11 @@ describe("manifestos reais", () => {
     expect(manifestProblems()).toEqual([]);
   });
 
-  it("todos estão ativos por omissão (instalar a funcionalidade não muda o comportamento de ninguém), menos a faturação, as cobranças e as aprovações", () => {
+  it("todos estão ativos por omissão (instalar a funcionalidade não muda o comportamento de ninguém), menos a faturação, as cobranças, as aprovações e as listas de preços", () => {
     // A faturação (Fase 7a) é nova e não faz nada até alguém escolher o programa e pedir faturas: desligada. As
     // cobranças (9g) dependem dela. As aprovações (9h) mudam o fluxo das propostas e encomendas: liga-se quando se quiser.
-    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao", "cobrancas", "aprovacoes"]);
+    // As listas de preços (9i) mudam os preços das linhas novas: ligam-se quando houver listas.
+    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao", "cobrancas", "aprovacoes", "listas-precos"]);
   });
 
   it("cada módulo tem etiqueta e descrição", () => {
@@ -80,7 +81,7 @@ describe("dependências", () => {
     expect(activeDependents("deals", set("deals", "leads"), manifests)).toEqual([]);
   });
 
-  it("o stock (5b) e as encomendas (6a) dependem dos produtos, as compras (6c) dos produtos e do stock, os contratos (9b) dos equipamentos, o SLA (9c) das assistências, a entrada por email (9f) do email, as cobranças (9g) da faturação; desde a 3b as automações correm por tipo de registo", () => {
+  it("o stock (5b) e as encomendas (6a) dependem dos produtos, as compras (6c) dos produtos e do stock, os contratos (9b) dos equipamentos, o SLA (9c) das assistências, a entrada por email (9f) do email, as cobranças (9g) da faturação, as listas de preços (9i) dos produtos; desde a 3b as automações correm por tipo de registo", () => {
     expect(MODULE_MANIFESTS.filter((x) => x.dependsOn.length > 0).map((x) => [x.id, x.dependsOn])).toEqual([
       ["stock", ["produtos"]],
       ["encomendas", ["produtos"]],
@@ -90,6 +91,7 @@ describe("dependências", () => {
       ["compras", ["produtos", "stock"]],
       ["faturacao", ["encomendas"]],
       ["cobrancas", ["faturacao"]],
+      ["listas-precos", ["produtos"]],
     ]);
   });
 });

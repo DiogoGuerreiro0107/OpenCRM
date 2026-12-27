@@ -39,11 +39,12 @@ describe("Permissões configuráveis (e2e)", () => {
         // `contracts` (Fase 9b): contratos de impressão gerida e os seus períodos (as leituras são da `equipment`).
         // `collections` (Fase 9g): cobranças, para quem trata da faturação.
         // `approvals` (Fase 9h): aprovar propostas e encomendas, só o Administrador.
-        ADMINISTRADOR: ["approvals", "companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals", "equipment", "contracts", "collections"],
+        // `priceLists` (Fase 9i): listas de preços, como o catálogo.
+        ADMINISTRADOR: ["approvals", "companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals", "equipment", "contracts", "collections", "priceLists"],
         COMERCIAL: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "orders", "proposals", "equipment", "contracts"],
         TECNICO: ["dailyWork", "makeCall", "equipment"],
-        BACKOFFICE: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "equipment", "contracts", "collections"],
-        FINANCEIRO: ["companies", "dailyWork", "catalog", "billing", "contracts", "collections"],
+        BACKOFFICE: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "equipment", "contracts", "collections", "priceLists"],
+        FINANCEIRO: ["companies", "dailyWork", "catalog", "billing", "contracts", "collections", "priceLists"],
         LEITURA_APENAS: [],
       };
       for (const [role, areas] of Object.entries(expected)) {

@@ -23,6 +23,7 @@ import { decimalInput, formatMoney, parseDecimal } from "@/lib/products-api";
 import { errorMessage } from "@/lib/errors";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { useModuleEnabled } from "@/lib/useModules";
+import { quoteHint, useListPrice } from "@/lib/useListPrice";
 import { CompanyPicker, ContactPicker, ProductPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { TimelineSection } from "@/components/TimelineSection";
@@ -267,6 +268,7 @@ function LineEditor({
   onCancel,
   catalog,
   seesCosts,
+  customer = {},
 }: {
   initial: LineForm;
   submitLabel: string;
@@ -276,18 +278,36 @@ function LineEditor({
   onCancel?: () => void;
   catalog: boolean;
   seesCosts: boolean;
+  /** O cliente da proposta, para o preço da lista dele (Fase 9i). */
+  customer?: { companyId?: string | null; contactId?: string | null };
 }) {
   const [form, setForm] = useState(initial);
   const [product, setProduct] = useState<Product | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [priceHint, setPriceHint] = useState<string | null>(null);
+  // O preço e o desconto que a lista deu: se não se mudarem, a linha vai sem eles e o servidor aplica a lista (e diz
+  // na timeline de onde veio o preço).
+  const [quoted, setQuoted] = useState<{ productId: string; unitPrice: string; discountPct: string } | null>(null);
+  const listPrice = useListPrice(customer);
   const pick = (id: string, item: Product | null) => {
     setProduct(item);
+    setPriceHint(null);
+    setQuoted(null);
     // Escolher preenche a descrição, a referência, o preço e o IVA (editáveis); o custo vem do fornecedor, no servidor.
+    // O desconto escrito fica, a menos que viesse da lista do produto anterior.
     setForm(
       item
-        ? { ...form, productId: id, description: item.name, sku: item.sku, unitPrice: decimalInput(item.salePrice), vatRate: decimalInput(item.vatRate), unitCost: "" }
+        ? { ...form, productId: id, description: item.name, sku: item.sku, unitPrice: decimalInput(item.salePrice), discountPct: priceHint ? "0" : form.discountPct, vatRate: decimalInput(item.vatRate), unitCost: "" }
         : { ...form, productId: undefined },
     );
+    // O preço e o desconto da lista do cliente, se tiver (chegam depois; só se o produto ainda for o mesmo).
+    if (item)
+      void listPrice(id).then((q) => {
+        if (!q?.source) return;
+        setForm((f) => (f.productId === id ? { ...f, unitPrice: q.unitPrice === null ? f.unitPrice : decimalInput(q.unitPrice), discountPct: decimalInput(q.discountPct) } : f));
+        setPriceHint(quoteHint(q));
+        if (q.unitPrice !== null) setQuoted({ productId: id, unitPrice: decimalInput(q.unitPrice), discountPct: decimalInput(q.discountPct) });
+      });
   };
   return (
     <form
@@ -296,7 +316,9 @@ function LineEditor({
         e.preventDefault();
         const parsed = lineInputOf(form, seesCosts);
         setLocalError("error" in parsed ? parsed.error : null);
-        if ("input" in parsed) onSave(parsed.input);
+        if (!("input" in parsed)) return;
+        const fromList = quoted && form.productId === quoted.productId && form.unitPrice.trim() === quoted.unitPrice && form.discountPct.trim() === quoted.discountPct;
+        onSave(fromList ? { ...parsed.input, unitPrice: undefined, discountPct: undefined } : parsed.input);
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -353,6 +375,7 @@ function LineEditor({
           </Button>
         )}
       </div>
+      {priceHint && <p className="text-xs text-muted-foreground">{priceHint}</p>}
       {(localError || !!error) && <p className="text-xs text-red-600">{localError ?? errorMessage(error, "Não foi possível guardar a linha.")}</p>}
     </form>
   );
@@ -560,6 +583,7 @@ function LinesCard({ proposal, canEdit, onChanged }: { proposal: Proposal; canEd
               error={add.error}
               catalog={productsOn}
               seesCosts={proposal.seesCosts}
+              customer={{ companyId: proposal.companyId, contactId: proposal.contactId }}
               onSave={(input) => add.mutate(input)}
             />
           </div>

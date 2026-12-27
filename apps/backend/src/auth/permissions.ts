@@ -117,6 +117,11 @@ export const WRITE_AREAS = {
     description: "Aprovar ou recusar os pedidos de aprovação das propostas e encomendas e configurar as regras que os pedem (Fase 9h). Pedir a aprovação é de quem escreve nas propostas ou nas encomendas; ver os pedidos é para todos.",
     defaultRoles: [ADMIN],
   },
+  priceLists: {
+    label: "Listas de preços",
+    description: "Criar e alterar as listas de preços (preços fixos e descontos por produto ou categoria) e escolher a lista de cada cliente (Fase 9i). Ver as listas é para todos.",
+    defaultRoles: [ADMIN, BACKOFFICE, FINANCEIRO],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;

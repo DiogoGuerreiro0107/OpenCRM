@@ -166,16 +166,23 @@ export interface ResolvedLine {
   vatRate: number;
 }
 
+/** O preço de uma linha por referência sem `unit_price`: o da lista do cliente (Fase 9i) ou o do catálogo. */
+export type LinePricer = (
+  product: { id: string; salePrice: Prisma.Decimal | null; categoryId: string | null },
+  asked: { unitPrice?: number; discountPct?: number },
+) => Promise<{ unitPrice: number | undefined; discountPct: number; from: string | null }>;
+
 /**
  * Linhas: por referência (produto ativo do catálogo; o preço e o IVA do produto, a menos que venham no pedido) ou
  * livres (o DTO já exige descrição, preço e IVA). Uma linha que não se pode cumprir recusa a encomenda inteira.
+ * `from` diz, por linha, de que lista de preços veio o preço (para a timeline).
  */
-export async function resolveLines(tx: Tx, lines: OrderIntakeLine[]): Promise<ResolvedLine[]> {
+export async function resolveLines(tx: Tx, lines: OrderIntakeLine[], pricer: LinePricer): Promise<{ lines: ResolvedLine[]; from: (string | null)[] }> {
   const skus = [...new Set(lines.map((l) => l.sku?.trim()).filter((s): s is string => !!s))];
   const products = skus.length
     ? await tx.product.findMany({
         where: { OR: skus.map((sku) => ({ sku: { equals: sku, mode: "insensitive" as const } })) },
-        select: { id: true, sku: true, name: true, salePrice: true, vatRate: true, active: true },
+        select: { id: true, sku: true, name: true, salePrice: true, categoryId: true, vatRate: true, active: true },
       })
     : [];
   const find = (sku: string) => {
@@ -185,28 +192,33 @@ export async function resolveLines(tx: Tx, lines: OrderIntakeLine[]): Promise<Re
     return same.length === 1 ? same[0] : null;
   };
 
-  return lines.map((line, index) => {
+  const resolved: ResolvedLine[] = [];
+  const from: (string | null)[] = [];
+  for (const [index, line] of lines.entries()) {
     const at = `Linha ${index + 1}`;
     const sku = line.sku?.trim();
-    const discountPct = line.discountPct ?? 0;
     if (!sku) {
-      return { productId: null, sku: null, description: line.description!.trim(), quantity: line.quantity, unitPrice: line.unitPrice!, discountPct, vatRate: line.vatRate! };
+      resolved.push({ productId: null, sku: null, description: line.description!.trim(), quantity: line.quantity, unitPrice: line.unitPrice!, discountPct: line.discountPct ?? 0, vatRate: line.vatRate! });
+      from.push(null);
+      continue;
     }
     const product = find(sku);
     if (!product) throw new OrderIntakeError(`${at}: não há nenhum produto com a referência «${sku}»`, { line_index: index, sku, reason: "unknown_sku" });
     if (!product.active) throw new OrderIntakeError(`${at}: o produto «${product.sku}» está desativado`, { line_index: index, sku, reason: "inactive_product" });
-    const unitPrice = line.unitPrice ?? (product.salePrice === null ? undefined : Number(product.salePrice));
-    if (unitPrice === undefined) {
+    const price = await pricer(product, { unitPrice: line.unitPrice, discountPct: line.discountPct });
+    if (price.unitPrice === undefined) {
       throw new OrderIntakeError(`${at}: o produto «${product.sku}» não tem preço: indica unit_price`, { line_index: index, sku, reason: "missing_price" });
     }
-    return {
+    resolved.push({
       productId: product.id,
       sku: product.sku,
       description: line.description?.trim() || product.name,
       quantity: line.quantity,
-      unitPrice,
-      discountPct,
+      unitPrice: price.unitPrice,
+      discountPct: price.discountPct,
       vatRate: line.vatRate ?? Number(product.vatRate),
-    };
-  });
+    });
+    from.push(price.from);
+  }
+  return { lines: resolved, from };
 }
