@@ -119,6 +119,13 @@ export const CUSTOM_FIELD_ENTITIES = {
     writeArea: "returns",
     exists: async (prisma, id) => (await prisma.customerReturn.count({ where: { id } })) > 0,
   },
+  /** Devoluções ao fornecedor (Fase 9j2): escrevem na área das compras. */
+  SUPPLIER_RETURN: {
+    label: "Devoluções ao fornecedor",
+    module: "devolucoes-fornecedor",
+    writeArea: "purchases",
+    exists: async (prisma, id) => (await prisma.supplierReturn.count({ where: { id } })) > 0,
+  },
 } satisfies Record<string, CustomFieldEntity>;
 
 export type CustomFieldEntityType = keyof typeof CUSTOM_FIELD_ENTITIES;

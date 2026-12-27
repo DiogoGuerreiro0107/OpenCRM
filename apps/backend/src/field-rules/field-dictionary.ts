@@ -154,6 +154,13 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
   RECEIVABLE: fields("Receivable", [long("notes", "Observações")]),
   // Devoluções de clientes (Fase 9j1): o que se escreve; as linhas e as quantidades vêm da encomenda.
   CUSTOMER_RETURN: fields("CustomerReturn", [long("reason", "Motivo", required), long("notes", "Observações")]),
+  // Devoluções ao fornecedor (Fase 9j2): o que se escreve; as linhas e o fornecedor ficam fora.
+  SUPPLIER_RETURN: fields("SupplierReturn", [
+    long("reason", "Motivo", required),
+    text("rmaNumber", "N.º RMA", { ref: "rma" }),
+    long("notes", "Observações"),
+    text("supplierDocument", "Documento do fornecedor"),
+  ]),
 };
 
 /** Tipo de registo de cada modelo do dicionário (para o middleware). */

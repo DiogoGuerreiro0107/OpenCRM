@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { BadgeCheck, BadgePercent, FileSignature, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, BadgePercent, FileSignature, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -209,6 +209,29 @@ export const returnsModule: FrontendModule = {
   routes: [
     { path: "/devolucoes", page: lazy(() => import("@/pages/returns/ReturnsListPage").then((m) => ({ default: m.ReturnsListPage }))) },
     { path: "/devolucoes/:id", page: lazy(() => import("@/pages/returns/ReturnDetailPage").then((m) => ({ default: m.ReturnDetailPage }))) },
+  ],
+};
+
+/**
+ * Devoluções ao fornecedor (Fase 9j2): a lista no menu, a ficha e o cartão nas fichas das empresas fornecedoras. As
+ * linhas que não voltaram ao stock numa devolução de cliente seguem a partir da ficha dessa devolução.
+ */
+export const supplierReturnsModule: FrontendModule = {
+  id: "devolucoes-fornecedor",
+  nav: [{ id: "devolucoes-fornecedor:list", label: "Devoluções a fornecedores", icon: PackageX, to: "/devolucoes-fornecedor", section: "main", order: 39.6 }],
+  routes: [
+    { path: "/devolucoes-fornecedor", page: lazy(() => import("@/pages/supplier-returns/SupplierReturnsListPage").then((m) => ({ default: m.SupplierReturnsListPage }))) },
+    { path: "/devolucoes-fornecedor/:id", page: lazy(() => import("@/pages/supplier-returns/SupplierReturnDetailPage").then((m) => ({ default: m.SupplierReturnDetailPage }))) },
+  ],
+  recordPanels: [
+    {
+      id: "devolucoes-fornecedor:panel",
+      title: "Devoluções ao fornecedor",
+      entities: ["company"],
+      order: 32,
+      when: (props) => !!props.isSupplier,
+      component: lazy(() => import("@/pages/supplier-returns/SupplierReturnsPanel").then((m) => ({ default: m.SupplierReturnsPanel }))),
+    },
   ],
 };
 

@@ -4,7 +4,7 @@ import { api } from "./api";
 
 /** Stock (módulo stock, Fase 5b): livro de movimentos só de acrescentar. */
 
-export type ManualMovementType = Exclude<StockMovementType, "SERVICE_PART">;
+export type ManualMovementType = Exclude<StockMovementType, "SERVICE_PART" | "SUPPLIER_RETURN">;
 
 export async function listStockMovements(filters: { productId?: string; type?: StockMovementType } & PageParams) {
   const { data } = await api.get<Page<StockMovement>>("/stock/movements", { params: filters });
@@ -28,6 +28,7 @@ export const MOVEMENT_LABELS: Record<StockMovementType, string> = {
   RETURN: "Devolução",
   ADJUSTMENT: "Acerto de contagem",
   SERVICE_PART: "Peça em assistência",
+  SUPPLIER_RETURN: "Devolução ao fornecedor",
 };
 
 /** «1,5»; com sinal quando pedido («+2», «−3»). */

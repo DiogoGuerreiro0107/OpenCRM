@@ -72,6 +72,9 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // Devoluções de clientes (Fase 9j1): o devolvido nas linhas da encomenda, a entrada no stock (que serve encomendas à
   // espera) e a nota de crédito na fila da faturação.
   returns: ["returns", "orders", "timeline", "products", "stock", "tasks", "billing"],
+  // Devoluções ao fornecedor (Fase 9j2): o envio e o fecho mexem no stock (e servem encomendas à espera) e nas
+  // devoluções de clientes de onde vêm as linhas.
+  "supplier-returns": ["supplier-returns", "returns", "orders", "timeline", "products", "stock", "tasks"],
   // Equipamentos dos clientes (Fase 9a); a ficha mostra os contratos e as leituras (9b).
   equipment: ["equipment", "timeline", "contracts"],
   // Contratos e contadores (Fase 9b): os períodos dependem das leituras e dos equipamentos do contrato.

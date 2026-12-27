@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -435,6 +435,16 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     // Mexe no stock e pede notas de crédito: liga-se quando for preciso.
     defaultEnabled: false,
     permissions: ["data:returns:write", "data:stock:write", "data:billing:write", "webhooks:emit"],
+  },
+  {
+    id: "devolucoes-fornecedor",
+    label: "Devoluções ao fornecedor",
+    description:
+      "Devoluções e reparações no fornecedor (RMA): o que segue, do stock ou das devoluções de clientes que não voltaram ao stock, o envio (tira do stock) e o que o fornecedor fez a cada linha (o que volta dá entrada no stock).",
+    dependsOn: ["compras"],
+    // Mexe no stock: liga-se quando for preciso.
+    defaultEnabled: false,
+    permissions: ["data:purchases:write", "data:stock:write", "webhooks:emit"],
   },
 ];
 

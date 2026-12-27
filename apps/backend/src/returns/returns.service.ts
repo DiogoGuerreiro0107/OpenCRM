@@ -12,6 +12,7 @@ import { allocateWaiting, lockProducts, reservationText } from "../stock/reserva
 import { orderCode } from "../orders/order-code";
 import { OrderPreparationService } from "../orders/order-preparation.service";
 import { returnCode } from "./return-code";
+import { supplierReturnCode } from "../supplier-returns/supplier-return-code";
 import { CancelReturnDto, CreateReturnDto, QueryReturnsDto, ReceiveReturnDto, UpdateReturnDto } from "./dto/return.dto";
 
 export const RETURNS_MODULE = "devolucoes";
@@ -53,7 +54,11 @@ const LIST_INCLUDE = {
 const DETAIL_INCLUDE = {
   order: { select: { ...ORDER_SELECT, billingRequest: { select: { status: true, documentNumber: true } } } },
   lines: {
-    include: { orderLine: { select: { id: true, position: true, productId: true, sku: true, description: true, quantity: true, shippedQuantity: true, unitPrice: true, discountPct: true, vatRate: true } } },
+    include: {
+      orderLine: { select: { id: true, position: true, productId: true, sku: true, description: true, quantity: true, shippedQuantity: true, unitPrice: true, discountPct: true, vatRate: true } },
+      // O que seguiu para o fornecedor (Fase 9j2).
+      supplierLines: { select: { quantity: true, outcome: true, supplierReturn: { select: { id: true, number: true, status: true } } }, orderBy: { supplierReturn: { number: "asc" } } },
+    },
     orderBy: [{ orderLine: { position: "asc" } }, { id: "asc" }],
   },
   creditRequest: { select: CREDIT_SELECT },
@@ -165,6 +170,8 @@ export class ReturnsService {
         description: l.orderLine.description,
         quantity: Number(l.quantity),
         restock: l.restock,
+        supplierQuantity: Number(l.supplierQty),
+        supplierReturns: l.supplierLines.map((s) => ({ id: s.supplierReturn.id, code: supplierReturnCode(s.supplierReturn.number), status: s.supplierReturn.status, quantity: Number(s.quantity), outcome: s.outcome })),
         unitPrice: Number(l.orderLine.unitPrice),
         discountPct: Number(l.orderLine.discountPct),
         vatRate: Number(l.orderLine.vatRate),

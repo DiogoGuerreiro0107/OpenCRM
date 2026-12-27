@@ -20,6 +20,8 @@ export const EVENT_CATALOG = {
   "order.invoiced": "Fatura da encomenda emitida no programa de faturação (número e id externo)",
   "return.received": "Devolução de cliente recebida (Fase 9j1): as linhas e o que voltou ao stock",
   "return.credited": "Nota de crédito da devolução emitida no programa de faturação (número, id externo e a fatura que corrige)",
+  "supplier_return.sent": "Devolução ao fornecedor enviada (Fase 9j2): o fornecedor, o RMA e as linhas",
+  "supplier_return.closed": "Devolução ao fornecedor fechada: o que o fornecedor fez a cada linha e o documento dele",
   "proposal.created": "Proposta interna criada (sem custos nem margens)",
   "proposal.status_changed": "Proposta interna mudou de estado (preparada, reaberta, enviada, aceite, rejeitada com o motivo)",
   "approval.requested": "Pedido de aprovação de uma proposta ou encomenda (Fase 9h), com os motivos (sem margens)",

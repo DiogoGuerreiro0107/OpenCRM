@@ -50,6 +50,7 @@ model User {
   purchaseOrdersCreated PurchaseOrder[]       @relation("PurchaseOrderCreatedBy")
   shipmentsCreated      Shipment[]            @relation("ShipmentCreatedBy")
   returnsCreated        CustomerReturn[]      @relation("CustomerReturnCreatedBy")
+  rmasCreated           SupplierReturn[]      @relation("SupplierReturnCreatedBy")
   scheduledJobRuns      ScheduledJobRun[]
   approvedExtensions    InstalledExtension[]  @relation("InstalledExtensionApprovedBy")
   billingRequests       BillingRequest[]      @relation("BillingRequestedBy")
@@ -103,6 +104,7 @@ enum TimelineEntityType {
   CONTRACT
   /// Devoluções de clientes (Fase 9j1).
   CUSTOMER_RETURN
+  SUPPLIER_RETURN
 }
 
 model TimelineEvent {
@@ -178,6 +180,8 @@ model Company {
   salesOrders    SalesOrder[]
   /// Compras a este fornecedor (Fase 6c).
   purchaseOrders PurchaseOrder[]
+  /// Devoluções a este fornecedor (Fase 9j2).
+  rmas           SupplierReturn[]
   /// Propostas internas (Fase 8a).
   proposals      Proposal[]
   /// Equipamentos do cliente (Fase 9a).
@@ -187,7 +191,7 @@ model Company {
   receivables    Receivable[]
   /// Lista de preços do cliente (Fase 9i): os clientes com a mesma lista formam um grupo.
   priceListId    String?
-  priceList      PriceList?      @relation(fields: [priceListId], references: [id], onDelete: SetNull)
+  priceList      PriceList?       @relation(fields: [priceListId], references: [id], onDelete: SetNull)
 
   @@index([ownerId])
   @@index([name, id])
@@ -1153,34 +1157,35 @@ enum ProductUnit {
 /// Produto do catálogo (Fase 5a, docs/plano-fase-5-produtos-stock.md). Referência em maiúsculas e única; preço sem
 /// IVA (vazio = sob consulta). `searchText` é mantido por trigger (pesquisa sem acentos), como nas empresas.
 model Product {
-  id             String            @id @default(uuid())
-  sku            String            @unique
-  barcode        String?           @unique
+  id             String               @id @default(uuid())
+  sku            String               @unique
+  barcode        String?              @unique
   name           String
   description    String?
-  unit           ProductUnit       @default(UN)
-  salePrice      Decimal?          @db.Decimal(12, 2)
-  vatRate        Decimal           @default(23) @db.Decimal(5, 2)
+  unit           ProductUnit          @default(UN)
+  salePrice      Decimal?             @db.Decimal(12, 2)
+  vatRate        Decimal              @default(23) @db.Decimal(5, 2)
   categoryId     String?
-  category       ProductCategory?  @relation(fields: [categoryId], references: [id])
-  active         Boolean           @default(true)
+  category       ProductCategory?     @relation(fields: [categoryId], references: [id])
+  active         Boolean              @default(true)
   /// Controla stock (D6): não para serviços e revenda direta.
-  tracksStock    Boolean           @default(true)
+  tracksStock    Boolean              @default(true)
   /// Stock mínimo para o alerta (Fase 5b).
-  minStock       Decimal?          @db.Decimal(12, 2)
+  minStock       Decimal?             @db.Decimal(12, 2)
   /// Stock atual = soma dos movimentos (Fase 5b), mantido por trigger a cada movimento novo.
-  stockOnHand    Decimal           @default(0) @db.Decimal(12, 2)
+  stockOnHand    Decimal              @default(0) @db.Decimal(12, 2)
   /// Abaixo do mínimo (mínimo definido e stock atual menor), mantido por trigger.
-  belowMin       Boolean           @default(false)
+  belowMin       Boolean              @default(false)
   /// Reservado para encomendas confirmadas (Fase 6b) = soma de SalesOrderLine.reservedQuantity, mantido por trigger.
   /// Disponível = stockOnHand − reserved (calculado na resposta).
-  reserved       Decimal           @default(0) @db.Decimal(12, 2)
-  searchText     String            @default("")
+  reserved       Decimal              @default(0) @db.Decimal(12, 2)
+  searchText     String               @default("")
   suppliers      ProductSupplier[]
   stockMovements StockMovement[]
   serviceParts   ServicePart[]
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  rmaLines       SupplierReturnLine[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
 
   salesOrderLines          SalesOrderLine[]
   purchaseOrderLines       PurchaseOrderLine[]
@@ -1237,6 +1242,8 @@ enum StockMovementType {
   RETURN
   ADJUSTMENT
   SERVICE_PART
+  /// Devolução ao fornecedor (Fase 9j2): negativo no envio, positivo no que volta.
+  SUPPLIER_RETURN
 }
 
 /// Movimento de stock (Fase 5b, docs/plano-fase-5-produtos-stock.md): só se acrescenta (trigger recusa alterar e
@@ -2317,15 +2324,94 @@ model CustomerReturn {
 }
 
 model CustomerReturnLine {
-  id             String         @id @default(uuid())
+  id             String               @id @default(uuid())
   returnId       String
-  customerReturn CustomerReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  customerReturn CustomerReturn       @relation(fields: [returnId], references: [id], onDelete: Cascade)
   orderLineId    String
-  orderLine      SalesOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
-  quantity       Decimal        @db.Decimal(12, 2)
+  orderLine      SalesOrderLine       @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  quantity       Decimal              @db.Decimal(12, 2)
   /// Volta ao stock: decide-se na receção (vazio até lá).
   restock        Boolean?
+  /// O que já seguiu para o fornecedor (Fase 9j2), em devoluções ao fornecedor não canceladas. CHECK: entre 0 e a
+  /// quantidade, e só nas linhas que não voltaram ao stock.
+  supplierQty    Decimal              @default(0) @db.Decimal(12, 2)
+  supplierLines  SupplierReturnLine[]
 
   @@unique([returnId, orderLineId])
   @@index([orderLineId])
+}
+
+/// Estado de uma devolução ao fornecedor (Fase 9j2): aberta → enviada → fechada, ou cancelada (só aberta).
+enum SupplierReturnStatus {
+  OPEN
+  SENT
+  CLOSED
+  CANCELLED
+}
+
+/// Devolução (crédito ou troca) ou reparação («fora para reparação»).
+enum SupplierReturnKind {
+  RETURN
+  REPAIR
+}
+
+/// O que o fornecedor fez a cada linha. Trocado, reparado e recusado e devolvido voltam ao stock.
+enum SupplierReturnOutcome {
+  CREDITED
+  REPLACED
+  REPAIRED
+  REJECTED
+  WRITTEN_OFF
+}
+
+/// Devolução ao fornecedor (Fase 9j2, docs/plano-fase-9-extras.md): «DF-0001». O envio tira do stock as linhas do
+/// stock; o fecho dá entrada no que volta. CHECKs na migração: as datas acompanham o estado, o motivo não vazio.
+model SupplierReturn {
+  id               String               @id @default(uuid())
+  number           Int                  @unique @default(autoincrement())
+  supplierId       String
+  supplier         Company              @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  kind             SupplierReturnKind   @default(RETURN)
+  status           SupplierReturnStatus @default(OPEN)
+  reason           String
+  /// N.º de autorização do fornecedor (RMA).
+  rmaNumber        String?
+  notes            String?
+  /// Documento do fornecedor ao fechar (nota de crédito, guia).
+  supplierDocument String?
+  sentAt           DateTime?
+  closedAt         DateTime?
+  cancelledAt      DateTime?
+  cancelReason     String?
+  createdById      String?
+  createdBy        User?                @relation("SupplierReturnCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  lines            SupplierReturnLine[]
+
+  @@index([status, createdAt])
+  @@index([createdAt, id])
+  @@index([supplierId])
+}
+
+/// Linha de uma devolução ao fornecedor: um produto do catálogo, do stock ou de uma linha de uma devolução de cliente
+/// que não voltou ao stock (`customerReturnLineId`). O resultado escolhe-se ao fechar.
+model SupplierReturnLine {
+  id                   String                 @id @default(uuid())
+  returnId             String
+  supplierReturn       SupplierReturn         @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  position             Int
+  productId            String
+  product              Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sku                  String
+  description          String
+  quantity             Decimal                @db.Decimal(12, 2)
+  customerReturnLineId String?
+  customerReturnLine   CustomerReturnLine?    @relation(fields: [customerReturnLineId], references: [id], onDelete: Restrict)
+  outcome              SupplierReturnOutcome?
+
+  @@unique([returnId, customerReturnLineId])
+  @@index([returnId, position])
+  @@index([productId])
+  @@index([customerReturnLineId])
 }

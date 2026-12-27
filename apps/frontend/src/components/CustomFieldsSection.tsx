@@ -29,6 +29,7 @@ const WRITE_AREA_BY_ENTITY: Record<CustomFieldEntityType, WriteArea> = {
   CONTRACT: "contracts",
   RECEIVABLE: "collections",
   CUSTOMER_RETURN: "returns",
+  SUPPLIER_RETURN: "purchases",
 };
 
 interface CustomFieldsSectionProps {

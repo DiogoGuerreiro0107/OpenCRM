@@ -202,6 +202,14 @@ export function ProductStockCard({ product }: { product: Product }) {
                 <Link to={`/compras/${m.sourceId}`} className="font-medium hover:underline" title="Abrir a compra">
                   {MOVEMENT_LABELS[m.type]}
                 </Link>
+              ) : m.sourceType === "CUSTOMER_RETURN" && m.sourceId ? (
+                <Link to={`/devolucoes/${m.sourceId}`} className="font-medium hover:underline" title="Abrir a devolução do cliente">
+                  {MOVEMENT_LABELS[m.type]}
+                </Link>
+              ) : m.sourceType === "SUPPLIER_RETURN" && m.sourceId ? (
+                <Link to={`/devolucoes-fornecedor/${m.sourceId}`} className="font-medium hover:underline" title="Abrir a devolução ao fornecedor">
+                  {MOVEMENT_LABELS[m.type]}
+                </Link>
               ) : (
                 <span className="font-medium">{MOVEMENT_LABELS[m.type]}</span>
               )}
