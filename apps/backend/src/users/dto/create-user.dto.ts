@@ -1,5 +1,5 @@
 import { Role } from "@prisma/client";
-import { IsEmail, IsEnum, IsString, MinLength } from "class-validator";
+import { IsEmail, IsEnum, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
 
 export class CreateUserDto {
   @IsString()
@@ -16,4 +16,9 @@ export class CreateUserDto {
   @IsString()
   @MinLength(8)
   password!: string;
+
+  /** Responsável direto (Fase 10b1), opcional. */
+  @IsOptional()
+  @IsUUID()
+  managerId?: string;
 }

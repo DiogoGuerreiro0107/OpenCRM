@@ -35,13 +35,14 @@ export function UsersSettingsPage() {
               <th className="px-4 py-2 font-medium">Nome</th>
               <th className="px-4 py-2 font-medium">Email</th>
               <th className="px-4 py-2 font-medium">Papel</th>
+              <th className="px-4 py-2 font-medium">Responsável direto</th>
               <th className="px-4 py-2 font-medium">Estado</th>
             </tr>
           </thead>
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">
+                <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
                   A carregar...
                 </td>
               </tr>
@@ -58,6 +59,7 @@ export function UsersSettingsPage() {
                 </td>
                 <td className="px-4 py-2 text-muted-foreground">{u.email}</td>
                 <td className="px-4 py-2">{ROLE_LABELS[u.role]}</td>
+                <td className="px-4 py-2 text-muted-foreground">{u.manager?.name ?? "—"}</td>
                 <td className="px-4 py-2">
                   <Badge className={u.active ? "bg-green-100 text-green-800 border-green-200" : ""}>
                     {u.active ? "Ativo" : "Desativado"}

@@ -208,6 +208,9 @@ export interface ManagedUser {
   role: Role;
   active: boolean;
   createdAt: string;
+  /** Responsável direto (Fase 10b1). */
+  managerId: string | null;
+  manager: { id: string; name: string } | null;
 }
 
 export interface Task {
@@ -2138,3 +2141,7 @@ export interface NotificationPreference {
   inApp: boolean;
   email: boolean;
 }
+
+/** O que cada papel vê numa área (Fase 10b1): os seus registos, os da equipa, ou todos. */
+export type ReadScope = "OWN" | "TEAM" | "ALL";
+export type ReadArea = "leads" | "deals";

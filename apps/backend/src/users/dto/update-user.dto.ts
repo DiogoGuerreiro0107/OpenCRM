@@ -1,5 +1,5 @@
 import { Role } from "@prisma/client";
-import { IsBoolean, IsEnum, IsOptional, IsString, MinLength } from "class-validator";
+import { IsBoolean, IsEnum, IsOptional, IsString, IsUUID, MinLength, ValidateIf } from "class-validator";
 
 export class UpdateUserDto {
   @IsOptional()
@@ -14,4 +14,9 @@ export class UpdateUserDto {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+
+  /** Responsável direto (Fase 10b1); `null` tira-o. */
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsUUID()
+  managerId?: string | null;
 }

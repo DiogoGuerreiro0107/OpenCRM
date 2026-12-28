@@ -15,6 +15,8 @@ import { computeLine, computeTotals, contractTotals, margin, proposalCode } from
 import { CreateProposalDto, CreateProposalLineDto, QueryProposalsDto, RejectProposalDto, UpdateProposalDto, UpdateProposalLineDto } from "./dto/proposal.dto";
 import { ApprovalEvents, ApprovalsService } from "../approvals/approvals.service";
 import { PriceListsService } from "../price-lists/price-lists.service";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 /** No máximo isto por proposta: as linhas vêm sempre todas com a proposta. */
 export const MAX_LINES_PER_PROPOSAL = 200;
@@ -89,6 +91,7 @@ export class ProposalsService {
     private readonly webhooks: WebhooksService,
     private readonly approvals: ApprovalsService,
     private readonly priceLists: PriceListsService,
+    private readonly scopes: ScopesService,
   ) {}
 
   /**
@@ -230,10 +233,11 @@ export class ProposalsService {
    * O negócio existe (com o módulo ligado) e é do mesmo cliente: se tiver empresa ou contacto, pelo menos um tem de
    * coincidir com os da proposta. Um negócio sem cliente aceita-se.
    */
-  private async assertDeal(dealId: string, companyId: string | null, contactId: string | null) {
+  private async assertDeal(dealId: string, companyId: string | null, contactId: string | null, viewer?: Viewer) {
     if (!this.modules.isEnabled("deals")) throw new BadRequestException("O módulo «Funis e negócios» está desligado");
     const deal = await this.prisma.deal.findUnique({ where: { id: dealId }, select: { companyId: true, contactId: true } });
-    if (!deal) throw new BadRequestException("Negócio não encontrado");
+    // Um negócio fora do âmbito de quem liga (Fase 10b1) é como se não existisse.
+    if (!deal || !(await this.scopes.canSee(viewer, "DEAL", dealId))) throw new BadRequestException("Negócio não encontrado");
     if (!deal.companyId && !deal.contactId) return;
     const same = (!!deal.companyId && deal.companyId === companyId) || (!!deal.contactId && deal.contactId === contactId);
     if (!same) throw new BadRequestException("Esse negócio é de outro cliente");
@@ -273,7 +277,7 @@ export class ProposalsService {
     const contactId = dto.contactId || null;
     const dealId = dto.dealId || null;
     await this.assertCustomer(companyId, contactId);
-    if (dealId) await this.assertDeal(dealId, companyId, contactId);
+    if (dealId) await this.assertDeal(dealId, companyId, contactId, role ? { userId, role } : undefined);
     if (dto.assigneeId) await this.assertAssignee(dto.assigneeId);
     const validUntil = dto.validUntil ? toDay(dto.validUntil) : toDay(new Date(Date.now() + DEFAULT_VALIDITY_DAYS * 86_400_000).toISOString().slice(0, 10));
     const created = await lockedTransaction(this.prisma, async (tx) => {
@@ -316,7 +320,9 @@ export class ProposalsService {
       if (partyChanges) {
         if (existing.status !== "DRAFT") throw new ConflictException("O cliente e o negócio só se mudam enquanto a proposta é rascunho");
         await this.assertCustomer(companyId, contactId);
-        if (dealId) await this.assertDeal(dealId, companyId, contactId);
+        // Só o negócio que se liga agora tem de ser visível (manter o que já estava ligado não pede nada).
+        const linking = dto.dealId !== undefined && dto.dealId !== existing.dealId && role ? { userId, role } : undefined;
+        if (dealId) await this.assertDeal(dealId, companyId, contactId, linking);
       }
       if (dto.assigneeId) await this.assertAssignee(dto.assigneeId);
       const text = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() || null);

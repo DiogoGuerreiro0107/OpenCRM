@@ -12,6 +12,8 @@ import { assertKindAllowed, leadModeFrom } from "../leads/lead-mode";
 import { normalizePhone, normalizeTaxId } from "../leads/lead-conversion";
 import { companyKeys, contactKeys, DuplicateGroup, DuplicateType, groupDuplicates, KeyedRecord, KeyKind, leadKeys, pairKey } from "./duplicate-keys";
 import { JOINED_FIELDS, MERGE_MAP, MergeEntity, MergeField } from "./merge-map";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 /** No máximo, quantos registos se juntam de uma vez (o que fica e os que desaparecem). */
 export const MAX_MERGE = 10;
@@ -66,12 +68,18 @@ export class DuplicatesService {
     private readonly webhooks: WebhooksService,
     private readonly modules: ModulesService,
     private readonly computed: ComputedFieldsService,
+    private readonly scopes: ScopesService,
   ) {}
+
+  /** Só se compara, junta ou marca o que quem pede vê (Fase 10b1: as leads têm âmbito). Fora dele: `404`. */
+  private async assertVisible(type: DuplicateType, ids: string[], viewer?: Viewer) {
+    for (const id of ids) await this.scopes.assertVisible(viewer, MERGE_MAP[type].entityType, id, NOT_FOUND[type]);
+  }
 
   // ---------- Encontrar ----------
 
   /** As colunas das chaves e do resumo, de todos os registos do tipo (as leads convertidas ficam de fora). */
-  private async keyed(type: DuplicateType): Promise<{ records: KeyedRecord[]; summary: Map<string, GroupRecord> }> {
+  private async keyed(type: DuplicateType, viewer?: Viewer): Promise<{ records: KeyedRecord[]; summary: Map<string, GroupRecord> }> {
     const summary = new Map<string, GroupRecord>();
     const order = { orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }] };
     if (type === "companies") {
@@ -89,7 +97,7 @@ export class DuplicatesService {
       return { records: rows.map(contactKeys), summary };
     }
     const rows = await this.prisma.lead.findMany({
-      where: { status: { not: "CONVERTIDO" } },
+      where: { AND: [{ status: { not: "CONVERTIDO" } }, await this.scopes.leadWhere(viewer)] },
       select: { id: true, name: true, companyName: true, email: true, phone: true, taxId: true, createdAt: true },
       ...order,
     });
@@ -109,8 +117,8 @@ export class DuplicatesService {
   }
 
   /** Os grupos, pelo nome do primeiro registo, com pesquisa (em qualquer registo do grupo) e páginas. */
-  async list(type: DuplicateType, query: { search?: string; cursor?: string }) {
-    const { records, summary } = await this.keyed(type);
+  async list(type: DuplicateType, query: { search?: string; cursor?: string }, viewer?: Viewer) {
+    const { records, summary } = await this.keyed(type, viewer);
     const groups = groupDuplicates(records, await this.dismissedPairs(type));
     const term = foldSearch(query.search ?? "").trim();
     const view = groups
@@ -123,9 +131,10 @@ export class DuplicatesService {
   }
 
   /** «Não são duplicados»: todos os pares dos registos dados deixam de aparecer juntos. */
-  async dismiss(type: DuplicateType, ids: string[], actorId: string) {
+  async dismiss(type: DuplicateType, ids: string[], actorId: string, viewer?: Viewer) {
     const unique = [...new Set(ids)];
     if (unique.length < 2) throw new BadRequestException("Indica pelo menos dois registos");
+    await this.assertVisible(type, unique, viewer);
     await this.load(type, unique, this.prisma);
     const data: Prisma.DuplicateDismissalCreateManyInput[] = [];
     for (let i = 0; i < unique.length; i++)
@@ -208,9 +217,10 @@ export class DuplicatesService {
   }
 
   /** Os registos lado a lado: cada campo com o valor de cada um, os personalizados e o que está ligado a cada um. */
-  async compare(type: DuplicateType, ids: string[]) {
+  async compare(type: DuplicateType, ids: string[], viewer?: Viewer) {
     const unique = [...new Set(ids)];
     if (unique.length < 2 || unique.length > MAX_MERGE) throw new BadRequestException(`Escolhe entre 2 e ${MAX_MERGE} registos`);
+    await this.assertVisible(type, unique, viewer);
     const entity = MERGE_MAP[type];
     const rows = await this.load(type, unique, this.prisma);
     const [names, custom, counts] = await Promise.all([this.names(entity, rows), this.customFields(entity), this.counts(entity, unique, this.prisma)]);
@@ -237,7 +247,7 @@ export class DuplicatesService {
   async merge(
     type: DuplicateType,
     input: { targetId: string; sourceIds: string[]; values?: Record<string, string> },
-    ctx: { actorId: string; ip: string | null },
+    ctx: { actorId: string; ip: string | null; viewer?: Viewer },
   ) {
     const entity = MERGE_MAP[type];
     const sourceIds = [...new Set(input.sourceIds)];
@@ -245,6 +255,7 @@ export class DuplicatesService {
     if (sourceIds.includes(input.targetId)) throw new BadRequestException("O registo que fica não pode estar também nos que desaparecem");
     if (sourceIds.length + 1 > MAX_MERGE) throw new BadRequestException(`No máximo ${MAX_MERGE} registos de cada vez`);
     const all = [input.targetId, ...sourceIds];
+    await this.assertVisible(type, all, ctx.viewer);
     const custom = await this.customFields(entity);
     const choices = input.values ?? {};
     for (const [key, from] of Object.entries(choices)) {

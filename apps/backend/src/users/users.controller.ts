@@ -29,13 +29,13 @@ export class UsersController {
     return this.usersService.findAllManaged();
   }
 
-  @Audit("user.created", { target: "user", fields: ["name", "email", "role"] })
+  @Audit("user.created", { target: "user", fields: ["name", "email", "role", "managerId"] })
   @Post()
   create(@Body() dto: CreateUserDto) {
     return this.usersService.createUser(dto);
   }
 
-  @Audit("user.updated", { target: "user", fields: ["name", "email", "role", "active"] })
+  @Audit("user.updated", { target: "user", fields: ["name", "email", "role", "active", "managerId"] })
   @Patch(":id")
   update(@CurrentUser() user: { userId: string }, @Param("id") id: string, @Body() dto: UpdateUserDto) {
     return this.usersService.updateUser(user.userId, id, dto);

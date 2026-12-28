@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, UseGuards } from "@nestjs/common";
-import { Role } from "@prisma/client";
+import { ReadScope, Role } from "@prisma/client";
 import { ArrayUnique, IsArray, IsEnum } from "class-validator";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard";
 import { RolesGuard } from "./guards/roles.guard";
@@ -7,7 +7,16 @@ import { Roles, WriteRoles } from "./decorators/roles.decorator";
 import { CurrentUser } from "./decorators/current-user.decorator";
 import { ADMIN_ONLY } from "./permissions";
 import { PermissionsService } from "./permissions.service";
+import { ScopesService } from "./scopes.service";
 import { Audit } from "../audit/audit.decorator";
+
+class SetReadScopeDto {
+  @IsEnum(Role)
+  role!: Role;
+
+  @IsEnum(ReadScope)
+  scope!: ReadScope;
+}
 
 class SetPermissionDto {
   @IsArray()
@@ -24,11 +33,33 @@ class SetPermissionDto {
 @WriteRoles(...ADMIN_ONLY)
 @Controller()
 export class PermissionsController {
-  constructor(private readonly permissions: PermissionsService) {}
+  constructor(
+    private readonly permissions: PermissionsService,
+    private readonly scopes: ScopesService,
+  ) {}
 
   @Get("me/permissions")
   mine(@CurrentUser() user: { role: Role }) {
-    return { role: user.role, writeAreas: this.permissions.writeAreasFor(user.role) };
+    return { role: user.role, writeAreas: this.permissions.writeAreasFor(user.role), readScopes: this.scopes.readScopesFor(user.role) };
+  }
+
+  /** O que cada papel vê (Fase 10b1). Declarada antes de `permissions/:area` para não ser apanhada por ela. */
+  @Roles(...ADMIN_ONLY)
+  @Get("permissions/read-scopes")
+  readScopes() {
+    return this.scopes.list();
+  }
+
+  @Audit("read_scope.updated", { target: "read_scope_area", param: "area", fields: ["role", "scope"] })
+  @Patch("permissions/read-scopes/:area")
+  setReadScope(@Param("area") area: string, @Body() dto: SetReadScopeDto) {
+    return this.scopes.set(area, dto.role, dto.scope);
+  }
+
+  @Audit("read_scope.reset", { target: "read_scope_area", param: "area" })
+  @Delete("permissions/read-scopes/:area")
+  resetReadScope(@Param("area") area: string) {
+    return this.scopes.reset(area);
   }
 
   @Roles(...ADMIN_ONLY)

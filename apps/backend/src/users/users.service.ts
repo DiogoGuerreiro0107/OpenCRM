@@ -7,6 +7,7 @@ import { UpdateUserDto } from "./dto/update-user.dto";
 import { RealtimeService } from "../realtime/realtime.service";
 import { stopRunningTimers } from "../time-entries/time-entry-rules";
 import { hashToken } from "../common/secrets";
+import { teamOf } from "../auth/read-scopes";
 
 /** Campos que podem sair para a API. NUNCA passwordHash, refreshToken nem resetTokenHash. */
 const MANAGED_USER_SELECT = {
@@ -16,6 +17,8 @@ const MANAGED_USER_SELECT = {
   role: true,
   active: true,
   createdAt: true,
+  managerId: true,
+  manager: { select: { id: true, name: true } },
 } as const;
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
@@ -53,13 +56,29 @@ export class UsersService {
     return this.prisma.user.findMany({ select: MANAGED_USER_SELECT, orderBy: { name: "asc" } });
   }
 
+  /**
+   * O responsável direto (Fase 10b1): existe, está ativo, não é o próprio e não está abaixo dele (seria um ciclo: a
+   * equipa de cada um deixava de ter fim).
+   */
+  private async assertManager(userId: string | null, managerId: string) {
+    if (managerId === userId) throw new BadRequestException("Um utilizador não pode ser o seu próprio responsável");
+    const manager = await this.prisma.user.findUnique({ where: { id: managerId }, select: { active: true } });
+    if (!manager) throw new BadRequestException("Responsável não encontrado");
+    if (!manager.active) throw new BadRequestException("Esse utilizador está desativado");
+    if (userId && teamOf(await this.prisma.user.findMany({ select: { id: true, managerId: true } }), userId).includes(managerId)) {
+      throw new BadRequestException("Esse utilizador está abaixo deste na hierarquia (seria um ciclo)");
+    }
+  }
+
   async createUser(dto: CreateUserDto) {
+    if (dto.managerId) await this.assertManager(null, dto.managerId);
     try {
       return await this.prisma.user.create({
         data: {
           name: dto.name.trim(),
           email: normalizeEmail(dto.email),
           role: dto.role,
+          managerId: dto.managerId,
           passwordHash: await bcrypt.hash(dto.password, 10),
         },
         select: MANAGED_USER_SELECT,
@@ -76,6 +95,7 @@ export class UsersService {
     const target = await this.prisma.user.findUnique({ where: { id } });
     if (!target) throw new NotFoundException("Utilizador não encontrado");
 
+    if (dto.managerId) await this.assertManager(id, dto.managerId);
     const deactivating = dto.active === false && target.active;
     const changingRole = dto.role !== undefined && dto.role !== target.role;
 
@@ -99,6 +119,7 @@ export class UsersService {
         name: dto.name?.trim(),
         role: dto.role,
         active: dto.active,
+        managerId: dto.managerId,
         // Desativar termina a sessão: o refresh token deixa de servir (o de acesso é recusado em cada pedido).
         ...(deactivating ? { refreshToken: null } : {}),
       },

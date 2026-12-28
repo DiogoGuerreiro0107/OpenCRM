@@ -14,6 +14,8 @@ import {
   QueryEmailIntakeMessagesDto,
   UpdateEmailIntakeRuleDto,
 } from "./dto/email-intake.dto";
+import { Viewer } from "../auth/read-scopes";
+import { CurrentUser } from "../auth/decorators/current-user.decorator";
 
 const AUDITED = ["name", "active", "accountId", "recipient", "subjectContains", "knownSendersOnly", "target", "taskTypeId", "assigneeId"];
 
@@ -84,7 +86,7 @@ export class EmailIntakeController {
   }
 
   @Get("messages")
-  messages(@Query() query: QueryEmailIntakeMessagesDto) {
-    return this.intake.messagesFor(query);
+  messages(@Query() query: QueryEmailIntakeMessagesDto, @CurrentUser() user: Viewer) {
+    return this.intake.messagesFor(query, user);
   }
 }

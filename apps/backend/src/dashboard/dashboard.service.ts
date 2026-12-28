@@ -3,6 +3,9 @@ import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { OPEN_STEP_WHERE, stageTypeOf } from "../workflows/workflow-steps";
+import { Prisma } from "@prisma/client";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 const STALE_DEAL_DAYS = 14;
 
@@ -11,9 +14,13 @@ export class DashboardService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly modules: ModulesService,
+    private readonly scopes: ScopesService,
   ) {}
 
-  async getSummary() {
+  /** Os indicadores das leads e dos negócios contam só o que quem lê vê (Fase 10b1). */
+  async getSummary(viewer?: Viewer) {
+    const leadScope = await this.scopes.leadWhere(viewer);
+    const dealScope = await this.scopes.dealWhere(viewer);
     // Indicadores de um módulo desligado não se calculam nem se devolvem (ficam a null).
     const leadsOn = this.modules.isEnabled("leads");
     const dealsOn = this.modules.isEnabled("deals");
@@ -34,7 +41,7 @@ export class DashboardService {
     ] = await Promise.all([
       this.prisma.company.count(),
       this.prisma.contact.count(),
-      leadsOn ? this.prisma.lead.count({ where: { status: "NOVO" } }) : Promise.resolve(null),
+      leadsOn ? this.prisma.lead.count({ where: { AND: [leadScope, { status: "NOVO" }] } }) : Promise.resolve(null),
       this.prisma.workItem.count({
         where: { status: { in: OPEN_WORK_ITEM_STATUSES }, dueDate: { gte: startOfToday, lt: startOfTomorrow } },
       }),
@@ -42,13 +49,13 @@ export class DashboardService {
         where: { status: { in: OPEN_WORK_ITEM_STATUSES }, dueDate: { lt: startOfToday } },
       }),
       dealsOn
-        ? this.prisma.deal.count({ where: { stage: OPEN_STEP_WHERE, updatedAt: { lt: staleThreshold } } })
+        ? this.prisma.deal.count({ where: { AND: [dealScope, { stage: OPEN_STEP_WHERE, updatedAt: { lt: staleThreshold } }] } })
         : Promise.resolve(null),
-      dealsOn ? this.getPipelineBreakdown() : Promise.resolve([]),
+      dealsOn ? this.getPipelineBreakdown(dealScope) : Promise.resolve([]),
     ]);
 
     const openValueAgg = dealsOn
-      ? await this.prisma.deal.aggregate({ where: { stage: OPEN_STEP_WHERE }, _sum: { value: true } })
+      ? await this.prisma.deal.aggregate({ where: { AND: [dealScope, { stage: OPEN_STEP_WHERE }] }, _sum: { value: true } })
       : null;
 
     const dealsOpen = pipelines.reduce((sum, p) => sum + p.open, 0);
@@ -72,7 +79,7 @@ export class DashboardService {
     };
   }
 
-  private async getPipelineBreakdown() {
+  private async getPipelineBreakdown(dealScope: Prisma.DealWhereInput) {
     // Contagens na base de dados (por fase), em vez de ler todos os negócios de sempre para os contar aqui.
     const [pipelines, perStage] = await Promise.all([
       this.prisma.workflow.findMany({
@@ -80,7 +87,7 @@ export class DashboardService {
         include: { steps: { select: { id: true, category: true, outcome: true } } },
         orderBy: { createdAt: "asc" },
       }),
-      this.prisma.deal.groupBy({ by: ["stageId"], _count: true }),
+      this.prisma.deal.groupBy({ by: ["stageId"], where: dealScope, _count: true }),
     ]);
     const countByStage = new Map(perStage.map((g) => [g.stageId, g._count]));
 

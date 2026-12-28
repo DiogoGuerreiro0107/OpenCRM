@@ -24,6 +24,8 @@ import {
   taskData,
 } from "./intake-rules";
 import { EmailIntakeRuleDto, QueryEmailIntakeLogDto, QueryEmailIntakeMessagesDto, UpdateEmailIntakeRuleDto } from "./dto/email-intake.dto";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 export const INTAKE_MODULE = "entrada-email";
 
@@ -69,6 +71,7 @@ export class EmailIntakeService implements OnModuleInit {
     private readonly leads: LeadsService,
     private readonly serviceCases: ServiceCasesService,
     private readonly types: WorkItemTypesService,
+    private readonly scopes: ScopesService,
   ) {}
 
   onModuleInit() {
@@ -206,8 +209,10 @@ export class EmailIntakeService implements OnModuleInit {
 
   // ---------------------------------------------------------------- emails de uma ficha
 
-  async messagesFor(query: QueryEmailIntakeMessagesDto) {
+  async messagesFor(query: QueryEmailIntakeMessagesDto, viewer?: Viewer) {
     if (!query.workItemId === !query.leadId) throw new BadRequestException("Indica a tarefa ou a lead");
+    // Os emails de uma lead fora do âmbito de quem lê (Fase 10b1): `404`, como a ficha.
+    if (query.leadId) await this.scopes.assertVisible(viewer, "LEAD", query.leadId, "Lead não encontrado");
     const rows = await this.prisma.emailIntake.findMany({
       where: { status: { in: LINKED }, ...(query.workItemId ? { workItemId: query.workItemId } : { leadId: query.leadId }) },
       orderBy: [{ message: { sentAt: "desc" } }, { id: "desc" }],

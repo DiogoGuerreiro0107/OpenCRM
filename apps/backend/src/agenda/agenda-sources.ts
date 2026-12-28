@@ -38,6 +38,8 @@ export interface AgendaQuery {
   perDay: number;
   assigneeId?: string;
   typeId?: string;
+  /** Responsáveis das leads que quem lê vê (Fase 10b1); `null` = todas. As leads sem responsável veem-se sempre. */
+  leadOwners: string[] | null;
 }
 
 export interface AgendaSource {
@@ -107,6 +109,9 @@ export const AGENDA_SOURCES = {
     filtersByType: false,
     fetch: async (prisma, q) => {
       const assignee = q.assigneeId ? Prisma.sql`AND l."responsavelId" = ${q.assigneeId}` : Prisma.empty;
+      const scope = q.leadOwners
+        ? Prisma.sql`AND (l."responsavelId" IN (${Prisma.join(q.leadOwners)}) OR l."responsavelId" IS NULL)`
+        : Prisma.empty;
       const rows = await prisma.$queryRaw<Ranked[]>`
         SELECT id, day, n FROM (
           SELECT l.id, d.day,
@@ -115,7 +120,7 @@ export const AGENDA_SOURCES = {
           FROM "Lead" l
           CROSS JOIN LATERAL (SELECT to_char(l."nextActionAt", 'YYYY-MM-DD') AS day) d
           WHERE l."nextActionAt" >= ${q.fromDay}::date AND l."nextActionAt" < (${q.toDay}::date + 1)
-            AND l.status::text IN (${Prisma.join([...OPEN_LEAD_STATUSES])}) ${assignee}
+            AND l.status::text IN (${Prisma.join([...OPEN_LEAD_STATUSES])}) ${assignee} ${scope}
         ) x
         WHERE rn <= ${q.perDay}`;
       const dayOf = new Map(rows.map((r) => [r.id, r.day]));

@@ -24,6 +24,7 @@ import { CreateLeadDto } from "./dto/create-lead.dto";
 import { UpdateLeadDto } from "./dto/update-lead.dto";
 import { QueryLeadPageDto } from "./dto/query-lead-page.dto";
 import { LeadSettingsDto } from "./dto/lead-settings.dto";
+import { Viewer } from "../auth/read-scopes";
 
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
 @RequireModule("leads")
@@ -34,14 +35,14 @@ export class LeadsController {
 
   /** Listagem paginada por cursor, com filtros e pesquisa (Fase 1b). Substituiu a lista sem paginação no 1c. */
   @Get("page")
-  page(@Query() query: QueryLeadPageDto) {
-    return this.leadsService.page(query);
+  page(@Query() query: QueryLeadPageDto, @CurrentUser() user: Viewer) {
+    return this.leadsService.page(query, user);
   }
 
   /** Contagens por estado para os separadores (mesmos filtros da lista, exceto o estado). */
   @Get("counts")
-  counts(@Query() query: QueryLeadPageDto) {
-    return this.leadsService.counts(query);
+  counts(@Query() query: QueryLeadPageDto, @CurrentUser() user: Viewer) {
+    return this.leadsService.counts(query, user);
   }
 
   /** Modo do módulo (empresa, pessoa ou ambos): todos leem (a interface precisa dele para criar). */
@@ -59,28 +60,28 @@ export class LeadsController {
   }
 
   @Get(":id")
-  findOne(@Param("id") id: string) {
-    return this.leadsService.findOne(id);
+  findOne(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    return this.leadsService.findOne(id, user);
   }
 
   @Post()
-  create(@Body() dto: CreateLeadDto, @CurrentUser() user: { userId: string }) {
+  create(@Body() dto: CreateLeadDto, @CurrentUser() user: Viewer) {
     return this.leadsService.create(dto, user.userId);
   }
 
   @Patch(":id")
-  update(@Param("id") id: string, @Body() dto: UpdateLeadDto, @CurrentUser() user: { userId: string }) {
-    return this.leadsService.update(id, dto, user.userId);
+  update(@Param("id") id: string, @Body() dto: UpdateLeadDto, @CurrentUser() user: Viewer) {
+    return this.leadsService.update(id, dto, user.userId, user);
   }
 
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param("id") id: string) {
-    return this.leadsService.remove(id);
+  remove(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    return this.leadsService.remove(id, user);
   }
 
   @Post(":id/convert")
-  convert(@Param("id") id: string, @CurrentUser() user: { userId: string }) {
-    return this.leadsService.convert(id, user.userId);
+  convert(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    return this.leadsService.convert(id, user.userId, user);
   }
 }

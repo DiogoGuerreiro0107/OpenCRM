@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { LeadDialog } from "./LeadDialog";
 import { leadContactLabel, leadTitle, STATUS_LABELS } from "./lead-labels";
+import { ScopeNote } from "@/components/ScopeNote";
 
 const STATUS_TABS: { value: LeadStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "Todos" },
@@ -74,7 +75,10 @@ export function LeadsListPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Leads</h1>
+        <div>
+          <h1 className="text-2xl font-semibold">Leads</h1>
+          <ScopeNote area="leads" />
+        </div>
         {canCreate && (
           <div className="flex gap-2">
             <Button asChild variant="outline">

@@ -1,10 +1,21 @@
-import type { Role } from "@opencrm/shared-types";
+import type { ReadArea, ReadScope, Role } from "@opencrm/shared-types";
 import { api } from "./api";
 import type { WriteArea } from "./permissions";
 
 export interface MyPermissions {
   role: Role;
   writeAreas: WriteArea[];
+  /** O que o próprio vê em cada área com âmbito (Fase 10b1). */
+  readScopes: Record<ReadArea, ReadScope>;
+}
+
+/** O âmbito de leitura de cada papel numa área (Fase 10b1). */
+export interface ReadScopeAreaView {
+  area: ReadArea;
+  label: string;
+  description: string;
+  scopes: Record<Role, ReadScope>;
+  isDefault: boolean;
 }
 
 export interface PermissionAreaView {
@@ -35,5 +46,21 @@ export async function setPermission(area: WriteArea, roles: Role[]) {
 
 export async function resetPermission(area: WriteArea) {
   const { data } = await api.delete<PermissionAreaView[]>(`/permissions/${area}`);
+  return data;
+}
+
+/** O que cada papel vê (Administrador). */
+export async function listReadScopes() {
+  const { data } = await api.get<ReadScopeAreaView[]>("/permissions/read-scopes");
+  return data;
+}
+
+export async function setReadScope(area: ReadArea, role: Role, scope: ReadScope) {
+  const { data } = await api.patch<ReadScopeAreaView[]>(`/permissions/read-scopes/${area}`, { role, scope });
+  return data;
+}
+
+export async function resetReadScope(area: ReadArea) {
+  const { data } = await api.delete<ReadScopeAreaView[]>(`/permissions/read-scopes/${area}`);
   return data;
 }

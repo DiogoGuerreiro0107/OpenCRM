@@ -9,6 +9,7 @@ import { ModuleGuard } from "../modules/module.guard";
 import { RequireModule } from "../modules/require-module.decorator";
 import { CompareDuplicatesQueryDto, DismissDuplicatesDto, DuplicatesQueryDto, MergeDuplicatesDto } from "./dto/duplicates.dto";
 import { DuplicatesService } from "./duplicates.service";
+import { Viewer } from "../auth/read-scopes";
 
 type Actor = { userId: string };
 const idsOf = (q: CompareDuplicatesQueryDto) => q.ids.split(",").map((s) => s.trim()).filter(Boolean);
@@ -83,28 +84,28 @@ export class LeadDuplicatesController {
   constructor(private readonly duplicates: DuplicatesService) {}
 
   @Get("leads")
-  leads(@Query() query: DuplicatesQueryDto) {
-    return this.duplicates.list("leads", query);
+  leads(@Query() query: DuplicatesQueryDto, @CurrentUser() user: Viewer) {
+    return this.duplicates.list("leads", query, user);
   }
 
   @Get("leads/compare")
-  compareLeads(@Query() query: CompareDuplicatesQueryDto) {
-    return this.duplicates.compare("leads", idsOf(query));
+  compareLeads(@Query() query: CompareDuplicatesQueryDto, @CurrentUser() user: Viewer) {
+    return this.duplicates.compare("leads", idsOf(query), user);
   }
 
   @Post("leads/merge")
   @HttpCode(HttpStatus.OK)
   @WriteArea("leads")
   @Audit("lead.merged", { recordedByService: true })
-  mergeLeads(@Body() dto: MergeDuplicatesDto, @CurrentUser() user: Actor, @Req() req: Request) {
-    return this.duplicates.merge("leads", dto, { actorId: user.userId, ip: req.ip ?? null });
+  mergeLeads(@Body() dto: MergeDuplicatesDto, @CurrentUser() user: Viewer, @Req() req: Request) {
+    return this.duplicates.merge("leads", dto, { actorId: user.userId, ip: req.ip ?? null, viewer: user });
   }
 
   @Post("leads/dismiss")
   @HttpCode(HttpStatus.OK)
   @WriteArea("leads")
   @Audit("lead.not_duplicates", { target: "lead", fields: ["ids"] })
-  dismissLeads(@Body() dto: DismissDuplicatesDto, @CurrentUser() user: Actor) {
-    return this.duplicates.dismiss("leads", dto.ids, user.userId);
+  dismissLeads(@Body() dto: DismissDuplicatesDto, @CurrentUser() user: Viewer) {
+    return this.duplicates.dismiss("leads", dto.ids, user.userId, user);
   }
 }

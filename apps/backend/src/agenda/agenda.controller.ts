@@ -5,9 +5,11 @@ import { WriteRoles } from "../auth/decorators/roles.decorator";
 import { ADMIN_ONLY } from "../auth/permissions";
 import { AgendaService } from "./agenda.service";
 import { QueryAgendaDto } from "./agenda.dto";
+import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { Viewer } from "../auth/read-scopes";
 
 /**
- * Agenda (Fase 2d): só leitura, para todos os utilizadores com sessão (as tarefas e as leads já são visíveis a todos).
+ * Agenda (Fase 2d): só leitura, para todos os utilizadores com sessão; as leads só as que cada um vê (Fase 10b1).
  * Não tem escrita; o `@WriteRoles` fica para uma rota de escrita futura não nascer aberta.
  */
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -17,7 +19,7 @@ export class AgendaController {
   constructor(private readonly agenda: AgendaService) {}
 
   @Get()
-  find(@Query() query: QueryAgendaDto) {
-    return this.agenda.find(query);
+  find(@Query() query: QueryAgendaDto, @CurrentUser() user: Viewer) {
+    return this.agenda.find(query, user);
   }
 }

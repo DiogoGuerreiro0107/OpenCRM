@@ -1609,3 +1609,44 @@ Plano em [plano-fase-10-modulos-adicionais.md](plano-fase-10-modulos-adicionais.
 - **Duplicados:** juntar leads (9k2) move também as notificações sobre elas.
 - **Fora:** push no browser, resumo diário por email, menções, e outros tipos (negócio ou lead atribuídos, SLA,
   cobranças). Hoje fazem-se com a ação «Notificar» nas automações.
+
+## Fase 10b1: hierarquia e âmbitos nas leads e negócios (2026-12-28)
+- **Partido em dois:** o 10b1 constrói a peça inteira (responsável direto, avaliador, configuração) e aplica-a às leads e
+  aos negócios. O 10b2 aplica-a às tarefas e assistências. Ver o plano da Fase 10.
+- **Responsável direto:**
+  - `User.managerId`, definido pelo Administrador na gestão de utilizadores;
+  - recusa o próprio, um desativado, ou alguém que está abaixo (seria um ciclo).
+- **A equipa** de alguém são todos os que estão abaixo dele, diretos e indiretos:
+  - inclui os desativados, porque os registos deles continuam a existir;
+  - calcula-se em cada pedido a partir da tabela dos utilizadores (dezenas de linhas), sem cache.
+- **Âmbitos:**
+  - `OWN` (os seus), `TEAM` (os seus e os da equipa) e `ALL`, por área e por papel;
+  - **por omissão `ALL`:** nada mudou para quem não configurar;
+  - o Administrador vê sempre tudo (não configurável, como nas escritas);
+  - voltar a `ALL` apaga a linha da configuração.
+- **Leads sem responsável** veem-se sempre: estão por atribuir. Decisão a rever.
+- **Um só avaliador** (`ScopesService`):
+  - as listas juntam o filtro à pergunta à base de dados;
+  - as fichas, as escritas e os registos ligados (timeline, campos personalizados, emails da entrada por email,
+    duplicados) dão `404` fora do âmbito, como se o registo não existisse;
+  - o que não se vê também não se altera.
+- **Código do sistema vê tudo:** automações, tarefas agendadas, importações e entrada por email não têm utilizador. Os
+  serviços só recebem o utilizador (`viewer`) a partir dos controllers.
+  - Esquecer de o passar abriria o âmbito sem erro. Por isso um teste estrutural exige que as rotas das leads e dos
+    negócios (e as dos registos ligados) recebam o utilizador.
+- **Quadro dos negócios com âmbito:** a posição de um negócio movido conta entre os negócios que a pessoa vê. Entra
+  antes do visível que estava nessa posição, ou depois do último visível; os outros mantêm a ordem entre si.
+- **Passar uma lead ou negócio a outra pessoa** é permitido mesmo que deixe de se ver (é a regra).
+- **Ligações:**
+  - uma tarefa ou proposta só se liga a um negócio que se vê;
+  - uma proposta já ligada a um negócio que a pessoa deixou de ver continua a poder ser alterada.
+- **Fora do âmbito:**
+  - nomes de leads ou negócios mostrados dentro de outros registos (uma proposta mostra o título do negócio);
+  - a API pública (as chaves não são utilizadores);
+  - os eventos em tempo real (não levam dados).
+- **Mudar a configuração ou um responsável direto** atualiza em tempo real as listas, o dashboard, a agenda e os
+  duplicados de quem está ligado.
+- **Empresas e contactos ficam visíveis a todos:** são a base comum de propostas, encomendas, contratos e cobranças.
+  Decisão a rever.
+- **Permissões restritas** (que o Administrador não tem por omissão) entram com o primeiro módulo que as usa (ponto,
+  chat).
