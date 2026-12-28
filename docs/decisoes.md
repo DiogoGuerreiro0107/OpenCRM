@@ -1504,3 +1504,59 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
   - mapeamentos guardados;
   - segundo plano;
   - duplicados (9k2).
+
+## Fase 9k2: duplicados (2026-12-27)
+
+- **Encontrar:**
+  - **as chaves:**
+    - empresas: NIF, nome (sem acentos, pontuação nem a forma jurídica no fim: «Lda», «S.A.», «Unipessoal»), email
+      e telefone;
+    - contactos: email, telefone e telemóvel (um com o outro), e o nome dentro da mesma empresa;
+    - leads: email, telefone e NIF;
+  - os registos ligados por qualquer chave formam um grupo, que diz o motivo;
+  - **as leads convertidas ficam de fora** e não se juntam: já são empresa, contacto e negócio;
+  - uma chave partilhada por mais de 25 registos não conta (a central telefónica, o «geral@» de um grupo);
+  - **calcula-se a pedido, em memória:** 20 000 empresas em cerca de 1,2 s. Não há tabela de duplicados a manter em
+    dia;
+  - não há procura aproximada (erros de escrita, nomes parecidos).
+- **«Não são duplicados»:**
+  - guarda todos os pares do grupo, que deixam de aparecer juntos;
+  - é a única tabela nova (`DuplicateDismissal`, sem chaves estrangeiras, par ordenado por CHECK);
+  - por agora não há página para os ver ou retirar.
+- **Juntar:**
+  - **a escolha:**
+    - até 10 registos do mesmo tipo de cada vez;
+    - quem junta escolhe o que fica e, em cada campo, de qual vem o valor;
+  - **sem escolha:**
+    - fica o valor do registo que fica ou, se estiver vazio, o primeiro preenchido;
+    - as observações juntam-se;
+    - **«Fornecedor» fica ligado se algum o for**, porque as compras e as devoluções passam para o que fica;
+  - **o que passa:**
+    - as 26 chaves estrangeiras e as 4 referências polimórficas (timeline, valores personalizados, ligações
+      externas, execuções das automações) passam para o que fica, numa transação, com os registos bloqueados;
+    - **um teste compara a lista com o modelo do Prisma:** uma tabela nova que aponte para empresas, contactos ou leads
+      parte o teste até ser acrescentada; o mesmo para cada coluna nova;
+  - **os repetidos únicos:**
+    - o mesmo produto nos dois fornecedores: fica a linha do que fica, completada com o código e o custo da outra
+      e com a marca de preferido;
+    - a mesma ligação externa (mesma chave): fica a do que fica;
+    - o mesmo campo personalizado: o escolhido;
+  - **o registo que fica:**
+    - grava-se pelas regras dos campos (como na ficha);
+    - os calculados recalculam-se;
+  - **a auditoria não se reescreve:** os eventos antigos dos que desapareceram continuam com os ids deles, e a
+    entrada da junção guarda esses ids;
+  - **nada se perde de vista:** a timeline do que fica diz quem se juntou, o que passou e os valores diferentes que
+    não ficaram (o email antigo, o outro telefone). Num sim/não, só o «Sim» que não ficou. O NIF, o email e os
+    telefones comparam-se normalizados: «PT 509 999 990» não é um valor diferente de «509999990»;
+  - **não se desfaz:** a interface pede confirmação.
+- **Permissões:** juntar e «não são duplicados» pedem a área de escrita do tipo, como apagar. Ver e comparar pedem
+  só sessão. As leads pedem o módulo.
+- **Webhooks:**
+  - `company.merged`, `contact.merged`, `lead.merged`, com o id que fica e os que desapareceram;
+  - os sistemas ligados (n8n, a loja) trocam os ids que guardam. Os ids que desaparecem dão 404 na API.
+- **Fora:**
+  - avisar do duplicado ao criar na ficha;
+  - juntar tipos diferentes (lead com contacto);
+  - desfazer;
+  - a página dos pares ignorados.

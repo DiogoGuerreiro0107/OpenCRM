@@ -10,6 +10,9 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 /** Eventos que o CRM publica hoje. Cada módulo novo acrescenta os seus (dentro da v1 só se acrescenta). */
 export const EVENT_CATALOG = {
   "lead.created": "Lead criado (pela interface ou pela API)",
+  "company.merged": "Empresas duplicadas juntadas numa só (Fase 9k2): o id que fica e os que desapareceram",
+  "contact.merged": "Contactos duplicados juntados num só: o id que fica e os que desapareceram",
+  "lead.merged": "Leads duplicadas juntadas numa só: o id que fica e os que desapareceram",
   "deal.created": "Negócio criado",
   "deal.stage_changed": "Negócio mudou de fase",
   "deal.proposal_sent": "Negócio entrou na fase «Proposta enviada»",

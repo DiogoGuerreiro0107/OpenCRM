@@ -187,6 +187,9 @@ Cabeçalhos: `X-OpenCRM-Event` (o tipo), `X-OpenCRM-Delivery` (id desta entrega)
 | `return.credited` | nota de crédito da devolução emitida no programa de faturação (Fase 9j1) | `return_id`, `code`, `order_id`, `order_code`, `company_id`, `contact_id`, `total` (com IVA, positivo), `provider`, `document_number`, `external_id`, `invoice_number` (a fatura que corrige) |
 | `supplier_return.sent` | devolução ao fornecedor enviada (Fase 9j2) | `supplier_return_id`, `code` («DF-0001»), `kind` (`RETURN` ou `REPAIR`), `status`, `supplier_id`, `supplier_name`, `rma_number`, `supplier_document`, `lines` (`sku`, `description`, `quantity`, `from_stock`, `customer_return_code`, `outcome`) |
 | `supplier_return.closed` | devolução ao fornecedor fechada: o que o fornecedor fez a cada linha (Fase 9j2) | os de `supplier_return.sent`; `outcome` por linha: `CREDITED`, `REPLACED`, `REPAIRED`, `REJECTED` ou `WRITTEN_OFF` |
+| `company.merged` | empresas duplicadas juntadas numa só (Fase 9k2) | `company_id` (a que fica), `merged_ids` (as que desapareceram) |
+| `contact.merged` | contactos duplicados juntados num só | `contact_id`, `merged_ids` |
+| `lead.merged` | leads duplicadas juntadas numa só | `lead_id`, `merged_ids` |
 | `proposal.created` | proposta interna criada (o CRM não emite a proposta: é a versão da equipa) | `proposal_id`, `number` («PI-0001»), `title`, `status`, `company_id`, `contact_id`, `deal_id`, `assignee_id`, `external_reference`, `valid_until`, `term_months`, `one_off_subtotal`, `monthly_subtotal` (sem IVA); **sem** custos nem margens |
 | `proposal.status_changed` | proposta preparada, reaberta, enviada, aceite ou rejeitada | os de `proposal.created` + `from`, `to` e, na rejeição, `reason` |
 | `automation.deal_moved` | uma automação moveu um negócio | `deal_id`, `rule_id`, `rule_name`, `to_stage_id`, `to_pipeline_id` |
@@ -218,6 +221,14 @@ Usa o corpo **em bruto** (antes de o converteres de JSON): reserializar muda os 
 - A garantia é **pelo menos uma vez**: podes receber o mesmo evento mais de uma vez (repetições, reenvios). **Deduplica pelo `id` do envelope**, que é igual em todas as repetições. A ordem entre eventos não é garantida: usa `occurred_at`.
 - Um destino com **20 falhas seguidas** é desativado automaticamente (fica dito na página e na auditoria); reativa-se à mão depois de corrigido.
 - Se o backend do CRM for abaixo no instante exato entre gravar a alteração e registar o evento, esse evento perde-se. É raro, mas para dados críticos complementa os webhooks com uma sincronização periódica por `updated_since`.
+
+### Ids que desaparecem (duplicados juntados)
+Quando se juntam registos duplicados (Fase 9k2), os ids em `merged_ids` deixam de existir: um `GET` por eles dá
+`404`. Tudo o que apontava para eles passa para o id que fica. Quem guarda ids do CRM deve ouvir `*.merged` e
+trocá-los.
+
+As ligações por `external_id` também passam para o registo que fica. Se o registo que fica já tinha uma ligação da
+mesma chave, a do que desapareceu apaga-se: esse `external_id` deixa de ser reconhecido.
 
 ### Variável antiga `N8N_WEBHOOK_URL`
 Continua a funcionar como antes (um só URL, **sem assinatura nem repetição**, formato `{ event, payload, triggeredAt }`). É um modo **legado**: o recomendado é criar um webhook para o n8n na página e retirar a variável.

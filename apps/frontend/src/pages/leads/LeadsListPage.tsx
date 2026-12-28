@@ -78,6 +78,9 @@ export function LeadsListPage() {
         {canCreate && (
           <div className="flex gap-2">
             <Button asChild variant="outline">
+              <Link to="/duplicados?tipo=leads">Duplicados</Link>
+            </Button>
+            <Button asChild variant="outline">
               <Link to="/importar?tipo=leads">Importar CSV</Link>
             </Button>
             <Button onClick={() => setDialogState({ lead: null })}>Novo lead</Button>

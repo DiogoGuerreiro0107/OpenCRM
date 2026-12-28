@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i, 9j1, 9j2 e 9k1 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i, 9j1, 9j2, 9k1 e 9k2 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,
@@ -23,7 +23,7 @@ duplicados. Um pacote (e um PR) de cada vez; cada pacote detalha-se quando chega
 | **9j1 — Devoluções de clientes** | Devolução de cliente (linhas da encomenda, entrada no stock, pedido de nota de crédito à faturação) | 6, 7 | Alto |
 | **9j2 — Devoluções ao fornecedor** | Devolução ao fornecedor (RMA, «fora para reparação»), com a saída do stock e o que o fornecedor fez | 6c, 9j1 | Médio |
 | **9k1 — Importar CSV** | Importar empresas, contactos e leads de CSV (ex.: exportação do Bitrix24) com pré-visualização e tudo ou nada | — | Médio |
-| **9k2 — Duplicados** | Encontrar e juntar empresas e contactos duplicados | 9k1 (opcional) | Alto |
+| **9k2 — Duplicados** | Encontrar e juntar empresas, contactos e leads duplicados | 9k1 (opcional) | Alto |
 
 A ordem põe primeiro o que outros pacotes usam (equipamentos → contratos e SLA) e deixa para o fim os de maior risco
 nos dados (devoluções, importação e junção). Pode mudar-se a qualquer altura.
@@ -1655,3 +1655,187 @@ Nenhuma.
   - acrescentar testes para as observações de várias colunas, o ambíguo ao atualizar, o personalizado igual, um CHECK
     da base de dados (o lote desfaz-se até ao ponto), as leads convertidas, o rótulo de um personalizado e o tipo das
     leads pelo rótulo.
+
+---
+
+## Pacote 9k2 — Duplicados (plano, 2026-12-27)
+**Objetivo:** encontrar as empresas, os contactos e as leads repetidos (de importações, da entrada por email, de
+pessoas diferentes a criar o mesmo cliente) e juntá-los num só registo. Nada do que estava ligado ao registo que
+desaparece se pode perder.
+
+### O que já existe
+- As chaves da importação (9k1) e da conversão das leads:
+  - o NIF normalizado (`normalizeTaxId`);
+  - o telefone normalizado (`normalizePhone`, mínimo de dígitos);
+  - o email em minúsculas;
+  - o nome sem acentos, maiúsculas nem espaços repetidos.
+- A gravação pelo middleware das regras dos campos e o recálculo dos campos calculados.
+- Apagar uma empresa só pede a área de escrita, e é recusado se a empresa tiver encomendas, propostas, equipamentos,
+  contratos ou compras.
+
+### O que aponta para cada registo
+O modelo do Prisma tem 26 chaves estrangeiras para `Company`, `Contact` e `Lead`, e há 4 referências polimórficas:
+- **Empresa:**
+  - os contactos, os negócios, as tarefas, os emails, as chamadas e as leads (convertidas);
+  - os produtos do fornecedor (`ProductSupplier`, único por produto);
+  - as encomendas, as compras, as propostas, os equipamentos, os contratos, as cobranças e as devoluções ao
+    fornecedor.
+- **Contacto:** os negócios, as tarefas, os emails, as chamadas, as leads, as encomendas, as propostas, os
+  equipamentos, os contratos e as cobranças.
+- **Lead:** as tarefas e as entradas por email.
+- **Polimórficas:**
+  - a timeline;
+  - os valores dos campos personalizados (único por campo e registo);
+  - as ligações a sistemas externos (`ExternalLink`, única por fornecedor e registo);
+  - as execuções das automações.
+- A auditoria não se reescreve: a entrada da junção guarda os ids que desapareceram.
+- **Um teste unitário compara esta lista com o modelo do Prisma.** Uma tabela nova que aponte para empresas,
+  contactos ou leads parte o teste até ser acrescentada à junção. O mesmo para as colunas: cada uma é um campo a
+  escolher, é calculada, ou fica de fora com o motivo.
+
+### Encontrar
+- **Empresas:**
+  - o mesmo NIF;
+  - o mesmo nome, sem acentos, maiúsculas, pontuação nem a forma jurídica («Lda», «S.A.», «Unipessoal»);
+  - o mesmo email;
+  - o mesmo telefone.
+- **Contactos:**
+  - o mesmo email;
+  - o mesmo telefone ou telemóvel (um com o outro também);
+  - o mesmo nome na mesma empresa.
+- **Leads:**
+  - o mesmo email;
+  - o mesmo telefone;
+  - o mesmo NIF.
+
+  As convertidas ficam de fora: já são empresa, contacto e negócio.
+- **Grupos:** os registos ligados por qualquer chave formam um grupo (A e B pelo NIF, B e C pelo email: A, B e C).
+  Cada grupo diz porque é que os registos estão juntos.
+- **Calcula-se a pedido,** em memória: lê só as colunas das chaves (dezenas de milhares de registos chegam
+  depressa). A lista dos grupos tem pesquisa pelo nome e carrega por páginas.
+- **«Não são duplicados»:** guarda os pares do grupo, que deixam de aparecer juntos. É a única tabela nova
+  (`DuplicateDismissal`).
+
+### Juntar
+- **Escolha:** quem junta escolhe o registo que fica e os que desaparecem (até 10 de cada vez, do mesmo tipo). Para
+  cada campo, escolhe de qual dos registos vem o valor.
+- **Por omissão:**
+  - fica o valor do registo que fica;
+  - se esse valor estiver vazio, vem o primeiro preenchido dos outros;
+  - as observações juntam-se todas.
+- **Regras especiais:**
+  - **«Fornecedor»** fica ligado se algum dos registos o for: as compras passam para o registo que fica;
+  - **campos personalizados:** escolhem-se como os outros; os calculados recalculam-se.
+- **Numa transação:**
+  - bloqueia os registos;
+  - grava os campos escolhidos no registo que fica (pelas regras dos campos);
+  - muda as 26 chaves e as referências polimórficas para o registo que fica;
+  - apaga os que desaparecem.
+- **Repetidos depois da junção:**
+  - o mesmo produto do mesmo fornecedor, a mesma ligação externa ou o mesmo campo personalizado: fica o do
+    registo que fica (ou o escolhido);
+  - os pares «não são duplicados» dos registos que desaparecem apagam-se.
+- **Registo:**
+  - **timeline do registo que fica:** os nomes dos que se juntaram; o que passou para lá (3 contactos, 2 negócios,
+    ...); os valores diferentes que não ficaram (o email antigo, o outro telefone), para nada se perder de vista;
+  - **auditoria:** `company.merged`, `contact.merged`, `lead.merged`, com os ids, os nomes e as contagens;
+  - **webhooks:** `company.merged`, `contact.merged`, `lead.merged`, com o id que fica e os que desaparecem, para os
+    sistemas ligados (n8n, a loja) trocarem os ids que guardam.
+- **Leads:**
+  - não se juntam leads convertidas;
+  - o tipo e o modo do módulo continuam a valer.
+
+### Permissões e API
+- **Permissões:** a área de escrita de cada tipo, como apagar. As leads pedem o módulo.
+- **Rotas:**
+
+  | Rota | O que faz |
+  |---|---|
+  | `GET /duplicates/:tipo` | Os grupos, com `search` e `cursor`. |
+  | `GET /duplicates/:tipo/compare?ids=` | Os registos lado a lado: os campos, os personalizados e quantos registos ligados tem cada um. |
+  | `POST /duplicates/:tipo/merge` | `{ targetId, sourceIds, values: { campo: idDoRegisto } }` |
+  | `POST /duplicates/:tipo/dismiss` | `{ ids }` |
+
+  `:tipo` é `companies`, `contacts` ou `leads`.
+
+### Interface
+- **Página «Duplicados» (`/duplicados`):**
+  - o tipo;
+  - a lista dos grupos (nomes, motivos), com pesquisa;
+  - em cada grupo, «Comparar e juntar» e «Não são duplicados».
+- **Comparar e juntar:**
+  - os registos em colunas;
+  - um botão de escolha por campo, mostrado só onde os valores diferem;
+  - a escolha do registo que fica;
+  - o que passa para lá (contagens);
+  - «Juntar» pede confirmação: não se desfaz.
+- **Botões nas listas:** «Duplicados» nas listas de empresas, contactos e leads, ao lado de «Importar CSV».
+
+### Fora do 9k2
+- Avisar de um duplicado ao criar um registo na ficha.
+- Juntar registos de tipos diferentes (uma lead com um contacto).
+- Desfazer uma junção.
+- Ver e retirar os pares «não são duplicados».
+- Procurar por semelhança aproximada (nomes parecidos, erros de escrita).
+
+### Migração
+- Tabela `DuplicateDismissal`: o tipo, os dois ids (ordenados, únicos por tipo e par), quem e quando.
+- Não mexe nas tabelas existentes.
+
+### Validação prevista
+- **Unitários:**
+  - as chaves e os grupos (o encadeamento por chaves diferentes, os pares ignorados);
+  - a cobertura das referências e das colunas contra o modelo do Prisma.
+- **E2E:**
+  - juntar empresas com um registo em cada tabela que aponta para elas: tudo passa, nada fica órfão, os repetidos
+    únicos resolvem-se;
+  - a escolha dos campos e as observações juntas;
+  - os personalizados e os calculados;
+  - contactos de empresas diferentes;
+  - leads (as convertidas recusadas);
+  - «não são duplicados»;
+  - as permissões, a auditoria, a timeline e o webhook.
+- Bateria completa, sem drift, prova por mutação, typecheck, `vite build`, browser e imagens Docker.
+
+### Execução do 9k2 (2026-12-27)
+- **Backend:**
+  - pasta `duplicates/`:
+    - `duplicate-keys.ts`: as chaves de cada tipo e os grupos;
+    - `merge-map.ts`: o que aponta para cada tipo e o que fazer a cada coluna;
+    - `duplicates.service.ts`: procurar, comparar, juntar e «não são duplicados»;
+    - dois controladores: empresas e contactos no núcleo; as leads pedem o módulo;
+  - migração `20261227220000_duplicate_dismissals`: só a tabela nova;
+  - webhooks `company.merged`, `contact.merged`, `lead.merged`.
+- **Velocidade:** procurar em 20 000 empresas (1000 grupos): ~1,2 s.
+- **Frontend:**
+  - página «Duplicados» (`/duplicados`): o tipo e a pesquisa; os grupos, com os motivos; «Não são duplicados»;
+    «Comparar e juntar»;
+  - diálogo lado a lado:
+    - o registo que fica e os que entram;
+    - em cada campo que difere, de qual vem o valor (com os campos iguais escondidos);
+    - o que está ligado a cada um;
+    - a confirmação «não se desfaz»;
+  - «Duplicados» nas listas de empresas, contactos e leads (só para quem pode escrever);
+  - os rótulos da auditoria.
+- **Validação:**
+  - unitários: 612;
+  - e2e: bateria completa com 776 (9 em `duplicates.e2e-spec.ts`), mais a repetição dos duplicados depois dos
+    acertos;
+  - sem drift; typecheck, `vite build` e imagens Docker;
+  - browser como Backoffice:
+    - juntar as duas «Gráfica São João»: os contactos, a tarefa e a nota passaram; a timeline diz o que não ficou;
+    - juntar dois contactos pelo telemóvel `+351`;
+    - «Não são duplicados» nas leads;
+  - como Leitura apenas: sem botão e sem acesso à página.
+- **Acertos que o browser apanhou:**
+  - o NIF escrito de outra maneira («PT 509 999 990») aparecia na timeline como valor que não ficou. O NIF, o email
+    e os telefones comparam-se normalizados, como nas chaves;
+  - «O outro empresa desaparece» passa a «O outro registo desaparece»;
+  - «Não há leads duplicados» passa a «duplicadas».
+- **Prova por mutação:** 51 de 51 apanhadas, depois destes acertos:
+  - um nome que fosse só a forma jurídica («Lda») caía no nome completo; passa a ficar como está, porque a forma
+    jurídica só sai depois de um espaço. O código a mais saiu;
+  - testes novos: o telemóvel com `00351`; «não são duplicados» com quatro registos (6 pares) e com o mesmo id
+    repetido; o calculado que depende de um personalizado vindo do outro registo.
+- **Ensaio da migração:** a migração não se ensaiou numa cópia da base de desenvolvimento (fica por fazer). Só cria
+  uma tabela, sem tocar nas que existem.
