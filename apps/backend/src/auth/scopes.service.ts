@@ -1,7 +1,18 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { Prisma, ReadScope, Role } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { ALWAYS_SEES_ALL, DEFAULT_READ_SCOPE, isReadArea, READ_AREA_KEYS, READ_AREAS, ReadArea, teamOf, Viewer } from "./read-scopes";
+import {
+  ALWAYS_SEES_ALL,
+  AssignedTo,
+  DEFAULT_READ_SCOPE,
+  isReadArea,
+  READ_AREA_KEYS,
+  READ_AREAS,
+  ReadArea,
+  teamOf,
+  Viewer,
+  WORK_ITEM_ENTITY_TYPES,
+} from "./read-scopes";
 
 const ROLE_ORDER = Object.values(Role);
 const key = (area: ReadArea, role: Role) => `${area}:${role}`;
@@ -93,8 +104,41 @@ export class ScopesService implements OnModuleInit {
     return owners ? { ownerId: { in: owners } } : {};
   }
 
+  /** Os responsáveis das tarefas e assistências que o utilizador vê; `null` = todos (Fase 10b2). */
+  workItemOwners(viewer: Viewer | undefined): Promise<string[] | null> {
+    return this.visibleOwners(viewer, "workItems");
+  }
+
+  /** O filtro «As minhas» / «Da minha equipa» (não é uma permissão: junta-se ao âmbito). `null` = sem filtro. */
+  async assignedToIds(viewer: Viewer | undefined, assignedTo: AssignedTo | undefined): Promise<string[] | null> {
+    if (!viewer || !assignedTo) return null;
+    if (assignedTo === "ME") return [viewer.userId];
+    return [viewer.userId, ...(await this.team(viewer.userId))];
+  }
+
+  /** Filtro das tarefas e assistências: o âmbito e, se pedido, «As minhas» / «Da minha equipa». */
+  async workItemWhere(viewer: Viewer | undefined, assignedTo?: AssignedTo): Promise<Prisma.WorkItemWhereInput> {
+    const parts: Prisma.WorkItemWhereInput[] = [];
+    const owners = await this.workItemOwners(viewer);
+    if (owners) parts.push({ assigneeId: { in: owners } });
+    const mine = await this.assignedToIds(viewer, assignedTo);
+    if (mine) parts.push({ assigneeId: { in: mine } });
+    return parts.length ? { AND: parts } : {};
+  }
+
   /**
-   * O registo é visível? Só as leads e os negócios têm âmbito (os outros tipos são sempre visíveis). Quando o âmbito é
+   * O mesmo para as perguntas em SQL (agenda, indicadores): a lista de responsáveis a que se limita, ou `null` (todos).
+   * Uma lista vazia quer dizer «nenhum» (o âmbito e o filtro não se cruzam).
+   */
+  async workItemAssignees(viewer: Viewer | undefined, assignedTo?: AssignedTo): Promise<string[] | null> {
+    const owners = await this.workItemOwners(viewer);
+    const mine = await this.assignedToIds(viewer, assignedTo);
+    if (owners && mine) return mine.filter((id) => owners.includes(id));
+    return owners ?? mine;
+  }
+
+  /**
+   * O registo é visível? Só as leads, os negócios e as tarefas (com as assistências) têm âmbito (os outros tipos são sempre visíveis). Quando o âmbito é
    * `ALL` não pergunta nada à base de dados (o serviço do registo trata do que não existe).
    */
   async canSee(viewer: Viewer | undefined, entityType: string, id: string): Promise<boolean> {
@@ -105,6 +149,10 @@ export class ScopesService implements OnModuleInit {
     if (entityType === "DEAL") {
       const where = await this.dealWhere(viewer);
       return Object.keys(where).length === 0 || (await this.prisma.deal.count({ where: { AND: [where, { id }] } })) > 0;
+    }
+    if (WORK_ITEM_ENTITY_TYPES.includes(entityType)) {
+      const where = await this.workItemWhere(viewer);
+      return Object.keys(where).length === 0 || (await this.prisma.workItem.count({ where: { AND: [where, { id }] } })) > 0;
     }
     return true;
   }

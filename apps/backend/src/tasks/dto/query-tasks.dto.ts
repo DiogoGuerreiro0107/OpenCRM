@@ -1,7 +1,8 @@
 import { WorkItemPriority, WorkItemStatus } from "@prisma/client";
-import { IsBooleanString, IsDateString, IsEnum, IsOptional, IsString, MaxLength } from "class-validator";
+import { IsBooleanString, IsDateString, IsEnum, IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 import { IntersectionType, OmitType } from "@nestjs/mapped-types";
 import { PageQueryDto } from "../../common/pagination";
+import { ASSIGNED_TO, AssignedTo } from "../../auth/read-scopes";
 
 /** Filtros comuns à lista paginada e ao quadro por passos. */
 export class TaskFiltersDto {
@@ -33,6 +34,11 @@ export class TaskFiltersDto {
   @IsOptional()
   @IsString()
   assigneeId?: string;
+
+  /** «As minhas» ou «Da minha equipa» (Fase 10b2): um filtro, que se junta ao âmbito de leitura. */
+  @IsOptional()
+  @IsIn(ASSIGNED_TO)
+  assignedTo?: AssignedTo;
 
   @IsOptional()
   @IsString()
@@ -93,6 +99,11 @@ export class QueryTaskCalendarDto {
   @IsOptional()
   @IsString()
   assigneeId?: string;
+
+  /** «As minhas» ou «Da minha equipa» (Fase 10b2): um filtro, que se junta ao âmbito de leitura. */
+  @IsOptional()
+  @IsIn(ASSIGNED_TO)
+  assignedTo?: AssignedTo;
 
   @IsOptional()
   @IsString()

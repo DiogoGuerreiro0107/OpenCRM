@@ -13,6 +13,9 @@ import { useCanWrite } from "@/lib/useCanWrite";
 import { MonthCalendar, monthGridRange } from "@/components/calendar/MonthCalendar";
 import { UserPicker } from "@/components/pickers";
 import { Select } from "@/components/ui/select";
+import { AssignedToSelect } from "@/components/AssignedToSelect";
+import { ScopeNote } from "@/components/ScopeNote";
+import type { AssignedTo } from "@opencrm/shared-types";
 import { WorkItemTypeBadge } from "@/components/WorkItemTypeBadge";
 import { listWorkItemTypes } from "@/lib/work-item-types-api";
 import { TaskDialog } from "./TaskDialog";
@@ -98,6 +101,7 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
   const [search, setSearch] = useState("");
   const term = useDebounced(search.trim());
   const [assigneeId, setAssigneeId] = useState("");
+  const [assignedTo, setAssignedTo] = useState<AssignedTo | "">("");
   const [chosenTypeId, setTypeId] = useState("");
   const typeId = fixedType?.id ?? chosenTypeId;
   // Um tipo que perdeu os passos enquanto se via o quadro volta à lista.
@@ -108,7 +112,7 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
   // Lista: paginada, com pesquisa (docs/plano-paginacao-listagens.md).
   const tabFilters: TaskFilters =
     statusFilter === "ALL" ? {} : statusFilter === "OVERDUE" ? { overdue: "true" } : statusFilter === "TODAY" ? { dueToday: "true" } : { status: statusFilter };
-  const list = usePagedList(["tasks", "list", statusFilter, term, assigneeId, typeId], (cursor) => listTasks({ ...tabFilters, search: term || undefined, assigneeId: assigneeId || undefined, typeId: typeId || undefined, cursor }), {
+  const list = usePagedList(["tasks", "list", statusFilter, term, assigneeId, assignedTo, typeId], (cursor) => listTasks({ ...tabFilters, search: term || undefined, assigneeId: assigneeId || undefined, assignedTo: assignedTo || undefined, typeId: typeId || undefined, cursor }), {
     enabled: currentView === "list",
   });
   const tasks = list.items;
@@ -117,8 +121,8 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
   // Calendário: só as tarefas com prazo nas 6 semanas visíveis.
   const range = monthGridRange(month);
   const calendar = useQuery({
-    queryKey: ["tasks", "calendar", range.from, range.to, assigneeId, typeId],
-    queryFn: () => listCalendarTasks({ ...range, assigneeId: assigneeId || undefined, typeId: typeId || undefined }),
+    queryKey: ["tasks", "calendar", range.from, range.to, assigneeId, assignedTo, typeId],
+    queryFn: () => listCalendarTasks({ ...range, assigneeId: assigneeId || undefined, assignedTo: assignedTo || undefined, typeId: typeId || undefined }),
     enabled: currentView === "calendar",
   });
 
@@ -133,9 +137,13 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
             <h1 className="flex items-center gap-2 text-2xl font-semibold">
               <WorkItemTypeBadge type={fixedType} />
             </h1>
+            <ScopeNote area="workItems" />
           </div>
         ) : (
-          <h1 className="text-2xl font-semibold">Tarefas</h1>
+          <div>
+            <h1 className="text-2xl font-semibold">Tarefas</h1>
+            <ScopeNote area="workItems" />
+          </div>
         )}
         <div className="flex gap-2">
           <div className="flex overflow-hidden rounded-md border border-border" role="group" aria-label="Vista">
@@ -165,6 +173,7 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
             className="max-w-sm"
           />
         )}
+        <AssignedToSelect value={assignedTo} onChange={setAssignedTo} />
         <UserPicker aria-label="Responsável" value={assigneeId} onChange={(id) => setAssigneeId(id)} emptyLabel="Todos os responsáveis" className="w-56" />
         {!fixedType && (
           <Select aria-label="Tipo" value={typeId} onChange={(e) => setTypeId(e.target.value)} className="w-48">
@@ -206,7 +215,7 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
       {currentView === "board" && fixedType ? (
         <WorkItemBoard
           type={fixedType}
-          filters={{ search: term || undefined, assigneeId: assigneeId || undefined }}
+          filters={{ search: term || undefined, assigneeId: assigneeId || undefined, assignedTo: assignedTo || undefined }}
           onTaskClick={(task) => openTask(task)}
           onAdd={(stepId) => setDialogState({ task: null, defaultStepId: stepId })}
           readOnly={!canCreate}

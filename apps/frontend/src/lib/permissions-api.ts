@@ -7,6 +7,8 @@ export interface MyPermissions {
   writeAreas: WriteArea[];
   /** O que o próprio vê em cada área com âmbito (Fase 10b1). */
   readScopes: Record<ReadArea, ReadScope>;
+  /** Há alguém abaixo da pessoa (Fase 10b2): só então se oferece «Da minha equipa». */
+  hasTeam: boolean;
 }
 
 /** O âmbito de leitura de cada papel numa área (Fase 10b1). */

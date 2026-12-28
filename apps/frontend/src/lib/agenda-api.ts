@@ -1,4 +1,4 @@
-import type { AgendaResponse, AgendaSourceId } from "@opencrm/shared-types";
+import type { AgendaResponse, AgendaSourceId, AssignedTo } from "@opencrm/shared-types";
 import { api } from "./api";
 
 export interface AgendaQuery {
@@ -8,6 +8,8 @@ export interface AgendaQuery {
   perDay: number;
   sources?: AgendaSourceId[];
   assigneeId?: string;
+  /** «As minhas» / «Da minha equipa» (Fase 10b2). */
+  assignedTo?: AssignedTo;
   typeId?: string;
 }
 

@@ -1,4 +1,4 @@
-import type { Task, TaskPriority, TaskStatus, UserSummary, Page } from "@opencrm/shared-types";
+import type { AssignedTo, Task, TaskPriority, TaskStatus, UserSummary, Page } from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
 import { api } from "./api";
 
@@ -32,6 +32,8 @@ export interface TaskFilters {
   stepId?: string;
   priority?: TaskPriority;
   assigneeId?: string;
+  /** «As minhas» / «Da minha equipa» (Fase 10b2). */
+  assignedTo?: AssignedTo;
   companyId?: string;
   contactId?: string;
   /** Tarefas de uma encomenda (Fase 6c). */
@@ -58,7 +60,7 @@ export interface CalendarTasks {
 }
 
 /** Intervalo do calendário (no máximo 62 dias); os dias contam-se no fuso horário do browser. */
-export async function listCalendarTasks(range: { from: string; to: string; assigneeId?: string; typeId?: string }) {
+export async function listCalendarTasks(range: { from: string; to: string; assigneeId?: string; assignedTo?: AssignedTo; typeId?: string }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const { data } = await api.get<CalendarTasks>("/tasks/calendar", { params: { ...range, tz } });
   return data;

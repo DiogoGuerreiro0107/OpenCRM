@@ -38,9 +38,15 @@ export class PermissionsController {
     private readonly scopes: ScopesService,
   ) {}
 
+  /** `hasTeam` (Fase 10b2): se há alguém abaixo da pessoa, para a interface só oferecer «Da minha equipa» a quem a tem. */
   @Get("me/permissions")
-  mine(@CurrentUser() user: { role: Role }) {
-    return { role: user.role, writeAreas: this.permissions.writeAreasFor(user.role), readScopes: this.scopes.readScopesFor(user.role) };
+  async mine(@CurrentUser() user: { userId: string; role: Role }) {
+    return {
+      role: user.role,
+      writeAreas: this.permissions.writeAreasFor(user.role),
+      readScopes: this.scopes.readScopesFor(user.role),
+      hasTeam: (await this.scopes.team(user.userId)).length > 0,
+    };
   }
 
   /** O que cada papel vê (Fase 10b1). Declarada antes de `permissions/:area` para não ser apanhada por ela. */

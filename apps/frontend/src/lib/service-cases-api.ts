@@ -1,4 +1,4 @@
-import type { Page, ServiceCase, ServiceIndicators, ServicePart, ServiceWarranty, TaskPriority } from "@opencrm/shared-types";
+import type { AssignedTo, Page, ServiceCase, ServiceIndicators, ServicePart, ServiceWarranty, TaskPriority } from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
 import { api } from "./api";
 
@@ -9,6 +9,8 @@ export interface ServiceCaseFilters {
   state?: "open" | "closed";
   stepId?: string;
   assigneeId?: string;
+  /** «As minhas» / «Da minha equipa» (Fase 10b2). */
+  assignedTo?: AssignedTo;
   companyId?: string;
   contactId?: string;
   /** Assistências de um equipamento (Fase 9a). */

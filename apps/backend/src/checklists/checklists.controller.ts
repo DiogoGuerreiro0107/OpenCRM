@@ -9,6 +9,8 @@ import { ModuleGuard } from "../modules/module.guard";
 import { RequireModule } from "../modules/require-module.decorator";
 import { ChecklistsService } from "./checklists.service";
 import { ChecklistLabelDto, ChecklistTemplateDto, UpdateChecklistItemDto } from "./dto/checklist.dto";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 /** Modelos das checklists, por tipo de tarefa (Fase 9e): todos leem; só o Administrador configura, como os tipos. */
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
@@ -36,25 +38,37 @@ export class ChecklistTemplatesController {
 @WriteArea("dailyWork")
 @Controller("tasks/:id/checklist")
 export class TaskChecklistsController {
-  constructor(private readonly checklists: ChecklistsService) {}
+  constructor(
+    private readonly checklists: ChecklistsService,
+    private readonly scopes: ScopesService,
+  ) {}
+
+  /** A checklist de uma tarefa fora do âmbito de leitura (Fase 10b2) não existe para quem pede: `404`. */
+  private assertTask(user: Viewer, id: string) {
+    return this.scopes.assertVisible(user, "TASK", id, "Tarefa não encontrada");
+  }
 
   @Get()
-  get(@Param("id") id: string) {
+  async get(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    await this.assertTask(user, id);
     return this.checklists.getForTask(id);
   }
 
   @Post()
-  add(@Param("id") id: string, @Body() dto: ChecklistLabelDto) {
+  async add(@Param("id") id: string, @Body() dto: ChecklistLabelDto, @CurrentUser() user: Viewer) {
+    await this.assertTask(user, id);
     return this.checklists.addItem(id, dto.label);
   }
 
   @Patch(":itemId")
-  update(@Param("id") id: string, @Param("itemId") itemId: string, @Body() dto: UpdateChecklistItemDto, @CurrentUser() user: { userId: string }) {
+  async update(@Param("id") id: string, @Param("itemId") itemId: string, @Body() dto: UpdateChecklistItemDto, @CurrentUser() user: Viewer) {
+    await this.assertTask(user, id);
     return this.checklists.updateItem(id, itemId, dto, user.userId);
   }
 
   @Delete(":itemId")
-  remove(@Param("id") id: string, @Param("itemId") itemId: string) {
+  async remove(@Param("id") id: string, @Param("itemId") itemId: string, @CurrentUser() user: Viewer) {
+    await this.assertTask(user, id);
     return this.checklists.removeItem(id, itemId);
   }
 }

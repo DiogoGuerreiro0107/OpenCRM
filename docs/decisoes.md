@@ -1650,3 +1650,24 @@ Plano em [plano-fase-10-modulos-adicionais.md](plano-fase-10-modulos-adicionais.
   Decisão a rever.
 - **Permissões restritas** (que o Administrador não tem por omissão) entram com o primeiro módulo que as usa (ponto,
   chat).
+
+## Fase 10b2: âmbitos nas tarefas e assistências (2026-12-28)
+- **Uma área só, «Tarefas e assistências»** (`workItems`), pelo responsável. As assistências são tarefas com dados
+  próprios (a mesma tabela) e aparecem também na lista das tarefas; uma área só evita que a mesma linha se veja numa
+  lista e não na outra. Se um papel tiver de ver todas as assistências mas só as suas tarefas, parte-se em duas.
+  Decisão a rever.
+- **Onde se aplica:** lista, calendário e quadro das tarefas; fichas e escritas das tarefas e assistências; checklist e
+  repetição de uma tarefa (e a lista das séries: as que têm alguma tarefa visível); peças e «Criar ficha do
+  equipamento»; timeline, campos personalizados e emails de uma tarefa; tarefas de hoje e atrasadas no dashboard;
+  tarefas na agenda; indicadores das assistências (abertas, criadas, concluídas, tempos, horas, peças e SLA).
+- **Registo de tempo:** ler ou lançar tempo numa tarefa pede vê-la; a lista geral mostra os registos das tarefas
+  visíveis e sempre os do próprio. Alterar e apagar um registo seguem as regras de antes (do próprio, ou do
+  Administrador): o registo é de quem o fez, mesmo que a tarefa tenha passado a outra pessoa.
+- **«As minhas» / «Da minha equipa»** (`assignedTo=ME|TEAM`) nas tarefas, assistências e agenda: um filtro, não uma
+  permissão. Junta-se ao âmbito (um chefe que vê tudo usa-o para ver só a equipa); com o seletor do responsável,
+  aplicam-se os dois. Na agenda, também filtra as leads (só as que têm responsável na equipa).
+- `GET /me/permissions` diz se a pessoa tem equipa (`hasTeam`); a opção «Da minha equipa» só aparece a quem a tem.
+- **SQL:** as perguntas em SQL (calendário, agenda, indicadores) recebem a lista de responsáveis; uma lista vazia (o
+  âmbito e o filtro não se cruzam) dá nenhuma linha.
+- **Teste estrutural:** passa a exigir o utilizador em todas as rotas das tarefas, assistências, checklists das tarefas
+  e repetições, e nas do registo de tempo que leem ou lançam numa tarefa.

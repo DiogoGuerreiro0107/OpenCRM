@@ -1,6 +1,7 @@
 import { ServiceWarranty, WorkItemPriority } from "@prisma/client";
 import { IsDateString, IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateIf } from "class-validator";
 import { PageQueryDto } from "../../common/pagination";
+import { ASSIGNED_TO, AssignedTo } from "../../auth/read-scopes";
 
 /** Nova assistência (Fase 4a): a tarefa (cliente, responsável, prazo) e os dados próprios, numa só operação. */
 export class CreateServiceCaseDto {
@@ -133,6 +134,11 @@ export class QueryServiceCasesDto extends PageQueryDto {
   @IsOptional()
   @IsString()
   assigneeId?: string;
+
+  /** «As minhas» ou «Da minha equipa» (Fase 10b2): um filtro, que se junta ao âmbito de leitura. */
+  @IsOptional()
+  @IsIn(ASSIGNED_TO)
+  assignedTo?: AssignedTo;
 
   @IsOptional()
   @IsString()

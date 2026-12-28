@@ -10,9 +10,13 @@ const TEXT: Record<ReadArea, Record<Exclude<ReadScope, "ALL">, string>> = {
     OWN: "Vês os negócios de que és responsável.",
     TEAM: "Vês os teus negócios e os da tua equipa.",
   },
+  workItems: {
+    OWN: "Vês as tarefas e assistências de que és responsável.",
+    TEAM: "Vês as tuas tarefas e assistências e as da tua equipa.",
+  },
 };
 
-/** Aviso discreto quando a pessoa não vê todos os registos da área (Fase 10b1); nada quando vê tudo. */
+/** Aviso discreto quando a pessoa não vê todos os registos da área (Fases 10b1 e 10b2); nada quando vê tudo. */
 export function ScopeNote({ area }: { area: ReadArea }) {
   const scope = useReadScope(area);
   if (scope === "ALL") return null;

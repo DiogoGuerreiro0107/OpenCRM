@@ -1,6 +1,7 @@
 import { Transform } from "class-transformer";
 import { IsArray, IsDateString, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 import { AGENDA_SOURCE_IDS, AgendaSourceId } from "./agenda-sources";
+import { ASSIGNED_TO, AssignedTo } from "../auth/read-scopes";
 
 export const AGENDA_MAX_DAYS = 62;
 export const AGENDA_MAX_PER_DAY = 50;
@@ -37,6 +38,11 @@ export class QueryAgendaDto {
   @IsOptional()
   @IsString()
   assigneeId?: string;
+
+  /** «As minhas» ou «Da minha equipa» (Fase 10b2): um filtro, que se junta ao âmbito de leitura. */
+  @IsOptional()
+  @IsIn(ASSIGNED_TO)
+  assignedTo?: AssignedTo;
 
   /** Só tarefas deste tipo (as fontes que não são tarefas não entram). */
   @IsOptional()
