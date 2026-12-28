@@ -11,6 +11,7 @@ import { PublicApiModule } from "./public-api/public-api.module";
 import { AuthModule } from "./auth/auth.module";
 import { PermissionsModule } from "./auth/permissions.module";
 import { UsersModule } from "./users/users.module";
+import { PersonalDataModule } from "./personal-data/personal-data.module";
 import { CompaniesModule } from "./companies/companies.module";
 import { ContactsModule } from "./contacts/contacts.module";
 import { TimelineModule } from "./timeline/timeline.module";
@@ -73,6 +74,7 @@ import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
     PublicApiModule,
     WebhooksModule,
     UsersModule,
+    PersonalDataModule,
     PermissionsModule,
     AuthModule,
     CompaniesModule,

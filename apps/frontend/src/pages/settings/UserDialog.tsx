@@ -20,12 +20,17 @@ interface UserDialogProps {
   /** Id de quem está com a sessão iniciada: não pode desativar-se nem mudar o próprio papel (o backend também recusa). */
   currentUserId?: string;
   onSetPassword?: (user: ManagedUser) => void;
+  /** Dados pessoais (Fase 10c1): saída do colaborador, exportação e anonimização. */
+  onOffboard?: (user: ManagedUser) => void;
+  onExport?: (user: ManagedUser) => void;
+  onAnonymize?: (user: ManagedUser) => void;
 }
 
-export function UserDialog({ open, onClose, user, currentUserId, onSetPassword }: UserDialogProps) {
+export function UserDialog({ open, onClose, user, currentUserId, onSetPassword, onOffboard, onExport, onAnonymize }: UserDialogProps) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: "", email: "", role: "COMERCIAL" as Role, password: "", active: true, managerId: "" });
   const isSelf = !!user && user.id === currentUserId;
+  const anonymized = !!user?.anonymizedAt;
 
   useEffect(() => {
     if (!open) return;
@@ -64,6 +69,12 @@ export function UserDialog({ open, onClose, user, currentUserId, onSetPassword }
           saveMutation.mutate();
         }}
       >
+        {anonymized && (
+          <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground" role="note">
+            Utilizador anonimizado: o nome e o email foram substituídos e a conta já não se pode alterar. O histórico mantém-se.
+          </p>
+        )}
+        <fieldset disabled={anonymized} className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="user-name">Nome *</Label>
           <Input
@@ -150,6 +161,36 @@ export function UserDialog({ open, onClose, user, currentUserId, onSetPassword }
           </label>
         )}
 
+        </fieldset>
+
+        {user && (onOffboard || onExport || onAnonymize) && (
+          <div className="space-y-2 border-t border-border pt-3">
+            <p className="text-sm font-medium">Dados pessoais</p>
+            <div className="flex flex-wrap gap-2">
+              {onOffboard && !isSelf && !anonymized && (
+                <Button type="button" variant="outline" size="sm" onClick={() => onOffboard(user)}>
+                  Saída do colaborador
+                </Button>
+              )}
+              {onExport && (
+                <Button type="button" variant="outline" size="sm" onClick={() => onExport(user)}>
+                  Exportar dados
+                </Button>
+              )}
+              {onAnonymize && !user.active && !anonymized && (
+                <Button type="button" variant="outline" size="sm" className="text-red-700" onClick={() => onAnonymize(user)}>
+                  Anonimizar
+                </Button>
+              )}
+            </div>
+            {!anonymized && (
+              <p className="text-xs text-muted-foreground">
+                A saída passa o trabalho em curso a outra pessoa e desativa a conta. Depois, a conta pode ser anonimizada (irreversível).
+              </p>
+            )}
+          </div>
+        )}
+
         {saveMutation.isError && (
           <p className="text-sm text-red-600">{errorMessage(saveMutation.error, "Não foi possível guardar o utilizador.")}</p>
         )}
@@ -159,15 +200,17 @@ export function UserDialog({ open, onClose, user, currentUserId, onSetPassword }
             <Button type="button" variant="outline" onClick={onClose}>
               Cancelar
             </Button>
-            {user && onSetPassword && (
+            {user && onSetPassword && !anonymized && (
               <Button type="button" variant="outline" onClick={() => onSetPassword(user)}>
                 Definir nova password
               </Button>
             )}
           </div>
-          <Button type="submit" disabled={saveMutation.isPending || !form.name.trim() || !passwordOk}>
-            {saveMutation.isPending ? "A guardar..." : "Guardar"}
-          </Button>
+          {!anonymized && (
+            <Button type="submit" disabled={saveMutation.isPending || !form.name.trim() || !passwordOk}>
+              {saveMutation.isPending ? "A guardar..." : "Guardar"}
+            </Button>
+          )}
         </div>
       </form>
     </Dialog>

@@ -1671,3 +1671,31 @@ Plano em [plano-fase-10-modulos-adicionais.md](plano-fase-10-modulos-adicionais.
   âmbito e o filtro não se cruzam) dá nenhuma linha.
 - **Teste estrutural:** passa a exigir o utilizador em todas as rotas das tarefas, assistências, checklists das tarefas
   e repetições, e nas do registo de tempo que leem ou lançam numa tarefa.
+
+## Fase 10c1: dados pessoais dos colaboradores (2026-12-28)
+- **O 10c ficou em dois:** primeiro os colaboradores (10c1), depois os clientes e os prazos de conservação (10c2).
+- **Cada referência a um utilizador tem um tratamento declarado** (`personal-data/user-references.ts`): responsável
+  (passa na saída), autor (fica como rasto) ou da pessoa (entra na exportação). Um teste lê o modelo do Prisma e falha
+  se faltar uma coluna: um módulo novo (ponto, férias, chat) tem de decidir o que acontece aos seus dados.
+- **Saída do colaborador:** passa para uma pessoa só **o que está em curso** (leads e negócios por fechar, tarefas e
+  assistências abertas, encomendas por entregar, propostas por decidir, contratos em vigor, cobranças em aberto) e o
+  que é seu por natureza (empresas, contactos, regras da entrada por email, chaves de API ativas, webhooks). O que já
+  fechou fica em nome de quem o tratou. Quem estava abaixo passa para o responsável direto de quem sai.
+  - As chaves de API e os webhooks **passam** (não se revogam): as integrações (p. ex. o n8n) continuam a funcionar e
+    as tarefas criadas por uma chave vão para a pessoa nova. Decisão a rever.
+  - **Sem notificações nem timeline por registo** (seriam centenas): a auditoria guarda o resumo. As gravações em massa
+    não passam pelas regras dos campos: só muda o responsável. Decisões a rever.
+  - As regras de automação e as definições dos módulos guardam utilizadores em JSON: a saída **avisa** quais referem a
+    pessoa, mas não as altera.
+  - Também serve para uma conta já desativada (o trabalho que ficou em nome de quem saiu antes do 10c1).
+- **Exportação:** um JSON com o perfil, o que está em seu nome (também o fechado), quantos registos fez por tipo, as
+  notificações e preferências, os registos de tempo e a auditoria (o que fez e o que lhe fizeram). Fica registada.
+- **Anonimização:** só de uma conta desativada e sem trabalho em curso; nome «Antigo colaborador N», email
+  `anonimo-<id>@anonimizado.invalid`, password impossível, sem sessões nem pedidos de recuperação, sem responsável
+  direto; notificações e preferências apagadas. Irreversível (CHECK na base: anonimizado ⇒ desativado; a API recusa
+  alterar). O rasto fica a apontar para a mesma conta, que mostra o nome anónimo.
+  - **Fica de fora:** o nome guardado na auditoria no momento de cada ação (`actorName`) e os textos já escritos na
+    timeline que incluem o nome (p. ex. «Tempo acertado (Nome)»). A auditoria só se acrescenta; o prazo de
+    conservação dela entra no 10c2. Decisão a rever.
+- **Sem apagamento** de colaboradores: a anonimização cumpre o mesmo fim sem partir o rasto (as referências de autor
+  não se podem apagar sem perder o histórico).

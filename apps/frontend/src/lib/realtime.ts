@@ -42,7 +42,11 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   notifications: ["notifications"],
   zadarma: ["call-records"],
   // O responsável direto muda a equipa de alguém e, com ela, o que vê (Fases 10b1 e 10b2) e se tem equipa.
-  users: ["users", "permissions", "time-entries", "leads", "deals", "dashboard-summary", "agenda", "duplicates", "tasks", "service-cases", "task-recurrences"],
+  // A saída de um colaborador (Fase 10c1) passa o trabalho em curso de muitos tipos para outra pessoa.
+  users: [
+    "users", "permissions", "time-entries", "leads", "deals", "dashboard-summary", "agenda", "duplicates", "tasks", "service-cases", "task-recurrences",
+    "orders", "proposals", "contracts", "receivables", "email-intake", "api-keys", "webhooks",
+  ],
   // Um administrador ligou/desligou um módulo: menu, rotas e dashboard de todas as sessões atualizam-se.
   modules: ["modules", "dashboard-summary", "agenda"],
   "api-keys": ["api-keys"],

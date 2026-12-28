@@ -19,9 +19,15 @@ const MANAGED_USER_SELECT = {
   createdAt: true,
   managerId: true,
   manager: { select: { id: true, name: true } },
+  anonymizedAt: true,
 } as const;
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+/** Um colaborador anonimizado (Fase 10c1) já não se altera: nem nome, nem papel, nem reativar, nem password. */
+export function assertNotAnonymized(user: { anonymizedAt: Date | null }) {
+  if (user.anonymizedAt) throw new BadRequestException("Este utilizador foi anonimizado e já não se pode alterar");
+}
 
 @Injectable()
 export class UsersService {
@@ -94,24 +100,12 @@ export class UsersService {
   async updateUser(actingUserId: string, id: string, dto: UpdateUserDto) {
     const target = await this.prisma.user.findUnique({ where: { id } });
     if (!target) throw new NotFoundException("Utilizador não encontrado");
+    assertNotAnonymized(target);
 
     if (dto.managerId) await this.assertManager(id, dto.managerId);
     const deactivating = dto.active === false && target.active;
     const changingRole = dto.role !== undefined && dto.role !== target.role;
-
-    if (id === actingUserId && (deactivating || changingRole)) {
-      throw new BadRequestException("Não podes desativar a tua própria conta nem alterar o teu próprio papel");
-    }
-
-    const losesAdminRights = target.role === "ADMINISTRADOR" && target.active && (deactivating || changingRole);
-    if (losesAdminRights) {
-      const otherActiveAdmins = await this.prisma.user.count({
-        where: { role: "ADMINISTRADOR", active: true, id: { not: id } },
-      });
-      if (otherActiveAdmins === 0) {
-        throw new BadRequestException("Tem de existir pelo menos um Administrador ativo");
-      }
-    }
+    await this.assertCanLoseRights(actingUserId, target, deactivating, changingRole);
 
     const updated = await this.prisma.user.update({
       where: { id },
@@ -126,17 +120,40 @@ export class UsersService {
       select: MANAGED_USER_SELECT,
     });
 
-    // Um utilizador desativado deixa de receber eventos em tempo real: fecha-lhe as ligações abertas.
-    if (deactivating) this.realtime.disconnectUser(id);
-    // E o cronómetro dele para (Fase 4b): ninguém mais o pararia. Sem automações (não foi trabalho que acabou).
-    if (deactivating) await stopRunningTimers(this.prisma, { userId: id });
+    if (deactivating) await this.afterDeactivate(id);
     return updated;
+  }
+
+  /**
+   * Desativar (ou mudar o papel) tem regras: não a própria conta, e fica sempre um Administrador ativo. Usado também
+   * na saída do colaborador (Fase 10c1), antes de passar o trabalho a outra pessoa.
+   */
+  async assertCanLoseRights(actingUserId: string, target: { id: string; role: Role; active: boolean }, deactivating: boolean, changingRole = false) {
+    if (target.id === actingUserId && (deactivating || changingRole)) {
+      throw new BadRequestException("Não podes desativar a tua própria conta nem alterar o teu próprio papel");
+    }
+    const losesAdminRights = target.role === "ADMINISTRADOR" && target.active && (deactivating || changingRole);
+    if (losesAdminRights) {
+      const otherActiveAdmins = await this.prisma.user.count({
+        where: { role: "ADMINISTRADOR", active: true, id: { not: target.id } },
+      });
+      if (otherActiveAdmins === 0) {
+        throw new BadRequestException("Tem de existir pelo menos um Administrador ativo");
+      }
+    }
+  }
+
+  /** Depois de desativar: fecha as ligações em tempo real e pára o cronómetro (Fase 4b; sem automações). */
+  async afterDeactivate(id: string) {
+    this.realtime.disconnectUser(id);
+    await stopRunningTimers(this.prisma, { userId: id });
   }
 
   /** O Administrador define uma password nova a outro utilizador; as sessões desse utilizador terminam. */
   async setPasswordByAdmin(id: string, newPassword: string) {
-    const exists = await this.prisma.user.findUnique({ where: { id }, select: { id: true } });
+    const exists = await this.prisma.user.findUnique({ where: { id }, select: { id: true, anonymizedAt: true } });
     if (!exists) throw new NotFoundException("Utilizador não encontrado");
+    assertNotAnonymized(exists);
     await this.updatePassword(id, await bcrypt.hash(newPassword, 10));
   }
 
