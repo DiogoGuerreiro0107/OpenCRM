@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a feito a 2026-12-28). Põe em prática o
+**Estado:** em curso (10a e 10b1 feitos a 2026-12-28; 10b2 a seguir). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -28,7 +28,8 @@ pacote de cada uma.
 | Pacote | Entrega | Depende de | Risco |
 |---|---|---|---|
 | **10a — Notificações** | Sino com as não lidas, página das notificações, preferências por tipo (na aplicação e por email); os lembretes das tarefas passam a ser entregues; tarefas atribuídas, aprovações pedidas e decididas; ação «Notificar» nas automações | — | Médio |
-| **10b — Hierarquia e âmbitos** | Responsável direto de cada utilizador; permissões com âmbito (próprio, equipa, todos); permissões restritas que o Administrador não tem por omissão | — | Alto |
+| **10b1 — Hierarquia e âmbitos (leads e negócios)** | Responsável direto de cada utilizador; o avaliador dos âmbitos (os meus, a minha equipa, todos) e a sua configuração por papel; aplicado às leads e aos negócios | — | Alto |
+| **10b2 — Âmbitos nas tarefas e assistências** | O mesmo avaliador nas tarefas e assistências (agenda, calendário, indicadores); filtro «A minha equipa» nas listas | 10b1 | Alto |
 | **10c — Dados pessoais** | Conservação, exportação e anonimização declaradas por módulo; o que acontece quando um colaborador sai | 10b | Médio |
 | **10d — Férias** | Pedidos, aprovação pelo responsável, saldos, feriados, calendário da equipa | 10a, 10b, 10c | Alto |
 | **10e — Ponto** | Entradas e saídas (pessoal e quiosque com PIN, sem biometria nem localização), correções auditadas, mapa mensal | 10b, 10c, 10d (feriados) | Alto |
@@ -184,3 +185,129 @@ declaram-se no dicionário dos campos e as gravações passam pelas regras (Fase
     - a lista não mostra as que são só por email;
     - o `always` da entrada por email, também verificado no e2e da entrada por email;
   - **tirou-se:** o filtro dos ativos na lista de quem aprova, que repetia o do `notify`.
+
+## Pacote 10b1 — Hierarquia e âmbitos nas leads e negócios (plano, 2026-12-28)
+
+**Porquê partir o 10b.** O âmbito de leitura toca em todas as perguntas à base de dados de cada registo: listas,
+ficha, contagens, dashboard, agenda, timeline, campos personalizados, duplicados, e as ligações a partir de outros
+registos. Fazê-lo para tudo de uma vez seria um pacote enorme e difícil de provar. O 10b1 constrói a peça inteira
+(hierarquia, avaliador, configuração) e aplica-a ao funil comercial (leads e negócios), onde é mais pedida («cada
+comercial vê os seus»). O 10b2 aplica-a às tarefas e assistências.
+
+**Empresas e contactos ficam fora (decisão a rever).** São a base comum, referida por propostas, encomendas,
+contratos, cobranças, equipamentos e devoluções; esconder uma empresa a quem vende a outra pessoa da mesma empresa
+partiria esses fluxos. Continuam visíveis a todos.
+
+**Permissões restritas** (que o Administrador não tem por omissão: ponto, mensagens diretas) entram com o primeiro
+módulo que as usa (10e ponto, 10f chat): sem um consumidor, ficariam por provar.
+
+### Hierarquia
+- `User.managerId` (responsável direto, opcional). Na gestão de utilizadores, só o Administrador o define.
+- **Validação:** existe; não é o próprio; está ativo; não cria um ciclo (o responsável não pode estar abaixo do
+  utilizador).
+- **A equipa** de alguém são todos os que estão abaixo dele, diretos e indiretos (a chefia da chefia também vê),
+  incluindo desativados (os registos deles continuam a existir). Calcula-se a partir da tabela dos utilizadores em
+  cada pedido (dezenas de linhas), sem cache para não ficar desatualizada.
+- Desativar um utilizador não lhe tira o responsável nem os subordinados (o Administrador reatribui quando quiser).
+
+### Âmbitos
+- **Três âmbitos:** `OWN` (os meus), `TEAM` (os meus e os da minha equipa), `ALL` (todos).
+- **Configuração por área e papel** (Configurações › Permissões, secção nova «O que cada papel vê»). Áreas do 10b1:
+  «Leads» (o responsável da lead) e «Negócios» (o responsável do negócio).
+- **Por omissão `ALL` para todos os papéis:** nada muda até o Administrador configurar.
+- O Administrador vê sempre tudo (não configurável, como nas escritas).
+- **Leads sem responsável** ficam visíveis a todos: estão por atribuir (ex.: vieram da entrada por email ou do
+  site). Decisão a rever.
+- **Um só avaliador** (`ScopesService`): dado o utilizador e a área, devolve o filtro para juntar à pergunta à base
+  de dados (nunca filtrar depois, em memória), ou confirma que um registo é visível (`404` se não for, como se não
+  existisse).
+- **Código do sistema** (automações, tarefas agendadas, importações, entrada por email) não tem utilizador e vê tudo.
+  Os serviços recebem o utilizador (`viewer`) só a partir dos controllers.
+
+### Onde se aplica
+- **Leads:** lista paginada e contagens por estado; ficha; alterar, eliminar e converter (`404` fora do âmbito).
+- **Negócios:** quadro e resumo por fase; ficha; alterar, mover e eliminar.
+- **Registos ligados:**
+  - timeline e campos personalizados de uma lead ou negócio (`GET` com `entityType`/`entityId`);
+  - mensagens da entrada por email de uma lead.
+- **Ligar a partir de outro registo:** criar ou alterar uma tarefa com um negócio que não se vê dá `404`; uma
+  proposta dá `400` «Negócio não encontrado», como para um negócio que não existe (não se liga ao que não se vê). As
+  chamadas não ficam ligadas ao negócio (o `dealId` do pedido não se grava), por isso não precisam de verificação.
+- **Dashboard:** leads novas, negócios abertos, ganhos, perdidos, valor em aberto, parados e a divisão por funil
+  contam só o que a pessoa vê.
+- **Agenda:** a próxima ação das leads só aparece a quem as vê.
+- **Duplicados:** os grupos de leads só juntam leads que a pessoa vê; juntar exige vê-las todas.
+- **Não se aplica:**
+  - nomes de leads ou negócios mostrados dentro de outros registos (uma proposta mostra o título do negócio);
+  - a API pública (as chaves não são utilizadores; têm os seus próprios âmbitos);
+  - os eventos em tempo real, que não levam dados.
+
+### API
+- `GET /me/permissions` passa a devolver também `readScopes` (o âmbito do próprio por área), para a interface avisar
+  «Vês só as tuas leads e as da tua equipa».
+- **Configuração (só o Administrador, auditadas):**
+  - `GET /permissions/read-scopes`;
+  - `PATCH /permissions/read-scopes/:area` com `{ role, scope }`;
+  - `DELETE /permissions/read-scopes/:area` (volta à predefinição).
+- `PATCH /users/:id` aceita `managerId` (ou `null`); a lista dos utilizadores mostra o responsável direto.
+
+### Interface
+- **Utilizadores:**
+  - o diálogo do utilizador ganha «Responsável direto» (seletor com pesquisa);
+  - a tabela mostra a coluna.
+- **Permissões:** secção «O que cada papel vê», uma linha por área e um seletor por papel (Os seus / Da equipa /
+  Todos). O Administrador aparece fixo em «Todos».
+- **Leads e Negócios:** uma nota discreta no topo quando o âmbito não é `ALL` («Vês as tuas leads, as da tua
+  equipa e as que não têm responsável»).
+
+### Migração
+- `User.managerId` (FK para o próprio `User`, `SET NULL`, com índice).
+- `enum ReadScope` e a tabela `ReadScopeSetting(area, role, scope)`.
+- Sem dados a mexer.
+
+### Validação prevista
+- **Unitários:**
+  - o cálculo da equipa (diretos, indiretos, ciclos impossíveis);
+  - um teste estrutural: nos controllers das leads e dos negócios, todas as rotas recebem o utilizador.
+- **e2e:**
+  - hierarquia: validações e ciclos;
+  - âmbitos por omissão: nada muda;
+  - `OWN` e `TEAM` em cada ponto da lista acima, com `404` fora do âmbito;
+  - configuração só pelo Administrador, auditada;
+  - o Administrador vê sempre tudo.
+- **Prova por mutação:** cada ponto de aplicação.
+- **No browser:**
+  - um Comercial com `OWN` (lista, quadro, dashboard e agenda) e um chefe de equipa com `TEAM`;
+  - a configuração e o seletor do responsável direto.
+
+### Execução do 10b1 (2026-12-28)
+- **Backend:**
+  - `auth/read-scopes.ts`: as áreas com âmbito (leads e negócios) e o cálculo da equipa (`teamOf`, diretos e indiretos,
+    protegido contra ciclos);
+  - `ScopesService` (no `PermissionsModule`, global): a configuração por papel em memória, o filtro de cada área e o
+    `assertVisible` (`404` fora do âmbito);
+  - aplicado nas leads, nos negócios (incluindo a posição ao mover), na timeline, nos campos personalizados, no
+    dashboard, na agenda, nos duplicados das leads, nos emails da entrada por email e ao ligar tarefas e propostas a um
+    negócio;
+  - `GET/PATCH/DELETE /permissions/read-scopes`, auditados; `me/permissions` devolve também `readScopes`;
+  - `managerId` nos utilizadores, com as validações (o próprio, inexistente, desativado, ciclo);
+  - migração `20261228120000_read_scopes`.
+- **Frontend:**
+  - secção «O que cada papel vê» em Configurações › Permissões;
+  - «Responsável direto» no diálogo e na lista dos utilizadores (o seletor não oferece a própria pessoa);
+  - aviso por baixo do título das leads e do quadro quando a pessoa não vê tudo.
+- **Validação:**
+  - **unitários:** 627 (11 em `read-scopes.spec.ts`, incluindo o teste estrutural das rotas que recebem o utilizador);
+  - **e2e:** bateria completa com 789 (6 em `read-scopes.e2e-spec.ts`); sem drift; typecheck, `vite build` e imagens
+    Docker;
+  - **browser:**
+    - como Administrador: a configuração (Comercial = os seus, Backoffice = da equipa), o responsável direto atribuído
+      e tirado pelo diálogo, a coluna na lista;
+    - como Comercial: só as suas leads e as sem responsável, com o aviso; o quadro, o dashboard e a agenda só com o
+      que é seu;
+    - como Backoffice (chefe): os registos da Comercial e de quem está abaixo dela, não os de fora da equipa.
+- **Prova por mutação:** 62 de 62 apanhadas. Antes disso, acrescentou-se:
+  - o Administrador continua a ver tudo mesmo com uma linha para ele posta à mão na base de dados;
+  - com `TEAM`, a pessoa vê também os seus (não só os da equipa).
+- **Por fazer:** o ensaio da migração numa cópia da base de dados de desenvolvimento (o modo automático não permite
+  criá-la daqui); a migração só acrescenta (uma coluna opcional, um enum e uma tabela), sem mexer em dados.

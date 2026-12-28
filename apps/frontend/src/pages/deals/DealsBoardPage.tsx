@@ -14,6 +14,7 @@ import { KanbanBoard, type ColumnInfo } from "@/components/kanban/KanbanBoard";
 import { DealDialog } from "@/components/kanban/DealDialog";
 import { NewPipelineDialog } from "./NewPipelineDialog";
 import { ManagePipelineDialog } from "./ManagePipelineDialog";
+import { ScopeNote } from "@/components/ScopeNote";
 
 /** Cartões carregados de cada vez numa coluna (docs/plano-paginacao-listagens.md). */
 const COLUMN_PAGE = 30;
@@ -105,7 +106,10 @@ export function DealsBoardPage() {
   return (
     <div className="flex h-full flex-col space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Funis de vendas</h1>
+        <div>
+          <h1 className="text-2xl font-semibold">Funis de vendas</h1>
+          <ScopeNote area="deals" />
+        </div>
         {canManagePipelines && (
           <div className="flex gap-2">
             {pipeline && (

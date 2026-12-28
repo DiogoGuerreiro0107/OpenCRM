@@ -19,12 +19,22 @@ import { TasksService } from "./tasks.service";
 import { CreateTaskDto } from "./dto/create-task.dto";
 import { UpdateTaskDto } from "./dto/update-task.dto";
 import { QueryTaskBoardDto, QueryTaskCalendarDto, QueryTasksDto } from "./dto/query-tasks.dto";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @WriteArea("dailyWork")
 @Controller("tasks")
 export class TasksController {
-  constructor(private readonly tasksService: TasksService) {}
+  constructor(
+    private readonly tasksService: TasksService,
+    private readonly scopes: ScopesService,
+  ) {}
+
+  /** Não se liga uma tarefa a um negócio que não se vê (Fase 10b1): `404`, como se não existisse. */
+  private async assertDeal(user: Viewer, dealId: string | null | undefined) {
+    if (dealId) await this.scopes.assertVisible(user, "DEAL", dealId, "Negócio não encontrado");
+  }
 
   @Get()
   findAll(@Query() query: QueryTasksDto) {
@@ -47,12 +57,14 @@ export class TasksController {
   }
 
   @Post()
-  create(@Body() dto: CreateTaskDto, @CurrentUser() user: { userId: string }) {
+  async create(@Body() dto: CreateTaskDto, @CurrentUser() user: Viewer) {
+    await this.assertDeal(user, dto.dealId);
     return this.tasksService.create(dto, user.userId);
   }
 
   @Patch(":id")
-  update(@Param("id") id: string, @Body() dto: UpdateTaskDto, @CurrentUser() user: { userId: string }) {
+  async update(@Param("id") id: string, @Body() dto: UpdateTaskDto, @CurrentUser() user: Viewer) {
+    await this.assertDeal(user, dto.dealId);
     return this.tasksService.update(id, dto, user.userId);
   }
 

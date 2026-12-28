@@ -6,12 +6,15 @@ export interface CreateUserInput {
   email: string;
   role: Role;
   password: string;
+  managerId?: string;
 }
 
 export interface UpdateUserInput {
   name?: string;
   role?: Role;
   active?: boolean;
+  /** Responsável direto (Fase 10b1); `null` tira-o. */
+  managerId?: string | null;
 }
 
 export async function listManagedUsers() {

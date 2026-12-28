@@ -12,6 +12,8 @@ import { foldSearch } from "../common/search-text";
 import { QueryLeadPageDto } from "./dto/query-lead-page.dto";
 import { assertKindAllowed, defaultKind, LeadMode, leadModeFrom } from "./lead-mode";
 import { companyNameOf, ConversionOutcome, hasPerson, MIN_PHONE_DIGITS, normalizePhone, normalizeTaxId, PHONE_SQL, TAX_ID_SQL } from "./lead-conversion";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 const LEAD_INCLUDE = {
   responsavel: { select: { id: true, name: true } },
@@ -42,9 +44,16 @@ export class LeadsService {
     private readonly webhooks: WebhooksService,
     private readonly automations: AutomationsService,
     private readonly modules: ModulesService,
+    private readonly scopes: ScopesService,
   ) {}
 
-  async findOne(id: string) {
+  /** Fora do âmbito de quem lê (Fase 10b1), a lead não existe: `404`, como se não existisse. */
+  private assertVisible(viewer: Viewer | undefined, id: string) {
+    return this.scopes.assertVisible(viewer, "LEAD", id, "Lead não encontrado");
+  }
+
+  async findOne(id: string, viewer?: Viewer) {
+    await this.assertVisible(viewer, id);
     const lead = await this.prisma.lead.findUnique({ where: { id }, include: LEAD_INCLUDE });
     if (!lead) throw new NotFoundException("Lead não encontrado");
     return withoutInternal(lead);
@@ -78,15 +87,14 @@ export class LeadsService {
    * Página da lista, por CURSOR (próxima ação primeiro, sem data no fim; depois id). A página funda custa o mesmo que
    * a primeira (medido no teste de carga 1a). Um cursor inválido devolve a primeira página.
    */
-  async page(query: QueryLeadPageDto) {
+  async page(query: QueryLeadPageDto, viewer?: Viewer) {
     const limit = query.limit ?? PAGE_SIZE;
-    const where = this.pageWhere(query);
+    const parts: Prisma.LeadWhereInput[] = [this.pageWhere(query), await this.scopes.leadWhere(viewer)];
     const cursor = decodeCursor(query.cursor);
     if (cursor) {
-      where.AND = [
-        { OR: [{ nextActionSort: { gt: cursor.createdAt } }, { nextActionSort: cursor.createdAt, id: { gt: cursor.id } }] },
-      ];
+      parts.push({ OR: [{ nextActionSort: { gt: cursor.createdAt } }, { nextActionSort: cursor.createdAt, id: { gt: cursor.id } }] });
     }
+    const where: Prisma.LeadWhereInput = { AND: parts };
     const rows = await this.prisma.lead.findMany({
       where,
       orderBy: [{ nextActionSort: "asc" }, { id: "asc" }],
@@ -102,8 +110,9 @@ export class LeadsService {
   }
 
   /** Contagens por estado (separadores), com os mesmos filtros da lista exceto o estado. */
-  async counts(query: Omit<QueryLeadPageDto, "status" | "cursor" | "limit">) {
-    const grouped = await this.prisma.lead.groupBy({ by: ["status"], where: this.pageWhere({ ...query, status: undefined }), _count: true });
+  async counts(query: Omit<QueryLeadPageDto, "status" | "cursor" | "limit">, viewer?: Viewer) {
+    const where = { AND: [this.pageWhere({ ...query, status: undefined }), await this.scopes.leadWhere(viewer)] };
+    const grouped = await this.prisma.lead.groupBy({ by: ["status"], where, _count: true });
     const byStatus = Object.fromEntries(grouped.map((g) => [g.status, g._count]));
     return { total: grouped.reduce((sum, g) => sum + g._count, 0), byStatus };
   }
@@ -153,7 +162,8 @@ export class LeadsService {
     return lead;
   }
 
-  async update(id: string, dto: UpdateLeadDto, actorId?: string) {
+  async update(id: string, dto: UpdateLeadDto, actorId?: string, viewer?: Viewer) {
+    await this.assertVisible(viewer, id);
     const existing = await this.prisma.lead.findUnique({ where: { id }, select: { kind: true, status: true, interest: true, responsavelId: true } });
     if (!existing) throw new NotFoundException("Lead não encontrado");
     // Mudar o tipo de uma lead tem de respeitar o modo; manter o tipo que já tinha é sempre permitido.
@@ -168,7 +178,8 @@ export class LeadsService {
     return lead;
   }
 
-  async remove(id: string) {
+  async remove(id: string, viewer?: Viewer) {
+    await this.assertVisible(viewer, id);
     await this.ensureExists(id);
     // Ligações a ids externos (E0e) não têm chave estrangeira (são polimórficas): apagam-se juntamente.
     await this.prisma.$transaction([
@@ -182,7 +193,8 @@ export class LeadsService {
    * Conversão por tipo (Fase 1c, docs/plano-fase-1-leads.md): usa os registos ligados; senão procura duplicados
    * (empresa pelo NIF; contacto pelo email e depois pelo telefone) e liga-os; senão cria. Tudo numa transação.
    */
-  async convert(id: string, actingUserId: string) {
+  async convert(id: string, actingUserId: string, viewer?: Viewer) {
+    await this.assertVisible(viewer, id);
     const lead = await this.prisma.lead.findUnique({ where: { id } });
     if (!lead) throw new NotFoundException("Lead não encontrado");
     // Sem o módulo de negócios uma lead convertida não tem negócio, por isso o estado também conta.

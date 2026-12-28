@@ -33,7 +33,9 @@ describe("UsersService.createUser", () => {
     expect(await bcrypt.compare(dto.password, data.passwordHash)).toBe(true);
     expect(data).not.toHaveProperty("password");
     // a resposta nunca pode incluir hashes nem tokens
-    expect(Object.keys(select).sort()).toEqual(["active", "createdAt", "email", "id", "name", "role"]);
+    expect(Object.keys(select).sort()).toEqual(["active", "createdAt", "email", "id", "manager", "managerId", "name", "role"]);
+    // Do responsável direto (Fase 10b1) só sai o id e o nome.
+    expect(select.manager).toEqual({ select: { id: true, name: true } });
   });
 
   it("email duplicado dá 409 em vez de um erro interno", async () => {

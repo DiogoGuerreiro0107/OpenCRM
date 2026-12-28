@@ -5,6 +5,7 @@ import { errorMessage } from "@/lib/errors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ReadScopesSection } from "./ReadScopesSection";
 
 /** Papéis que podem receber permissões de escrita (Leitura apenas nunca escreve; o Administrador está sempre). */
 const ROLES: Array<{ role: Role; label: string }> = [
@@ -39,7 +40,7 @@ export function PermissionsSettingsPage() {
       <div>
         <h1 className="text-2xl font-semibold">Permissões</h1>
         <p className="text-sm text-muted-foreground">
-          Quem pode <strong>alterar</strong> cada área (ver é aberto a todos). As alterações têm efeito imediato em todas as
+          Quem pode <strong>alterar</strong> cada área (o que cada papel vê está mais abaixo). As alterações têm efeito imediato em todas as
           sessões. O Administrador tem sempre todas as permissões, e o papel <em>Leitura apenas</em> nunca altera nada.
         </p>
       </div>
@@ -110,6 +111,8 @@ export function PermissionsSettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      <ReadScopesSection />
     </div>
   );
 }

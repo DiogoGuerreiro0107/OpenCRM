@@ -13,6 +13,8 @@ import { FieldRules, RulesError, RulesFormulaContext, defaultWithRules, formulaF
 import { FieldRulesService } from "../field-rules/field-rules.service";
 import { ComputedFieldsService, execOf } from "../field-rules/computed-fields.service";
 import { baseRefs } from "../field-rules/field-dictionary";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 /**
  * Valida as regras de um campo personalizado (Fase F1) para o tipo e as opções que o campo vai ter. «Obrigatório» é o
@@ -46,6 +48,7 @@ export class CustomFieldsService {
     private readonly permissions: PermissionsService,
     private readonly fieldRules: FieldRulesService,
     private readonly computed: ComputedFieldsService,
+    private readonly readScopes: ScopesService,
   ) {}
 
   /** Os personalizados (de outros campos) cujas fórmulas leem `{fieldName}` (Fase F2a). */
@@ -185,8 +188,9 @@ export class CustomFieldsService {
    * Os valores por omissão (fixos ou por fórmula) dos campos sem valor guardado, para a ficha os pré-preencher (Fase
    * F2a). Só ficam gravados quando se guarda a ficha. Uma fórmula que dá erro não pré-preenche (fica no registo).
    */
-  async getDefaults(entityType: CustomFieldEntityType, entityId: string) {
+  async getDefaults(entityType: CustomFieldEntityType, entityId: string, viewer?: Viewer) {
     const entity = this.entity(entityType);
+    await this.readScopes.assertVisible(viewer, entityType, entityId);
     if (!(await entity.exists(this.prisma, entityId))) throw new NotFoundException("Registo não encontrado");
     const scopeIds = await this.scopesOf(entityType, entityId);
     const fields = await this.prisma.customField.findMany({ where: { entityType, scopeId: { in: scopeIds } } });
@@ -207,8 +211,10 @@ export class CustomFieldsService {
     return out;
   }
 
-  async getValues(entityType: CustomFieldEntityType, entityId: string) {
+  /** Fora do âmbito de quem lê (Fase 10b1: leads e negócios), o registo não existe: `404`. */
+  async getValues(entityType: CustomFieldEntityType, entityId: string, viewer?: Viewer) {
     this.entity(entityType);
+    await this.readScopes.assertVisible(viewer, entityType, entityId);
     const scopeIds = await this.scopesOf(entityType, entityId);
     const values = await this.prisma.customFieldValue.findMany({
       // Só os campos deste tipo de registo (um valor gravado por engano noutro tipo, antes da 0b, não aparece) e que
@@ -225,8 +231,9 @@ export class CustomFieldsService {
    * registo exista, que cada campo pertença a este tipo de registo e que cada valor sirva para o tipo do campo.
    * Tudo ou nada: um valor inválido não grava nenhum.
    */
-  async upsertValues(dto: UpsertCustomFieldValuesDto, user: { role: Role }) {
+  async upsertValues(dto: UpsertCustomFieldValuesDto, user: Viewer) {
     const entity = this.entity(dto.entityType);
+    await this.readScopes.assertVisible(user, dto.entityType, dto.entityId);
     if (!this.permissions.canWrite(user.role, entity.writeArea)) {
       throw new ForbiddenException(`Sem permissão para alterar campos personalizados de ${entity.label.toLowerCase()}`);
     }

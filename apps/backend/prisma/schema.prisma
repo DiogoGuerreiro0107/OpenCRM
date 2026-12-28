@@ -77,6 +77,12 @@ model User {
   approvalsDecided      ApprovalRequest[]     @relation("ApprovalDecidedBy")
   notifications         Notification[]
   notificationSettings  NotificationSetting[]
+  // Responsável direto (Fase 10b1): a equipa de alguém são todos os que estão abaixo dele.
+  managerId             String?
+  manager               User?                 @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports               User[]                @relation("UserManager")
+
+  @@index([managerId])
 }
 
 enum TimelineEventType {
@@ -1053,6 +1059,23 @@ model PermissionSetting {
   area      String   @id
   roles     Role[]
   updatedAt DateTime @updatedAt
+}
+
+/// O que cada papel vê numa área (Fase 10b1): os seus registos, os da equipa, ou todos.
+enum ReadScope {
+  OWN
+  TEAM
+  ALL
+}
+
+/// Âmbito de leitura configurado; sem linha, vale ALL (a predefinição).
+model ReadScopeSetting {
+  area      String
+  role      Role
+  scope     ReadScope
+  updatedAt DateTime  @updatedAt
+
+  @@id([area, role])
 }
 
 /// Garantia do equipamento de uma assistência: muitas vezes não se sabe ao receber.

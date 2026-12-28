@@ -10,6 +10,8 @@ import { CreateDealDto } from "./dto/create-deal.dto";
 import { UpdateDealDto } from "./dto/update-deal.dto";
 import { MoveDealDto } from "./dto/move-deal.dto";
 import { isOpenStep, stageTypeOf } from "../workflows/workflow-steps";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 const DEAL_INCLUDE = {
   contact: { select: { id: true, name: true } },
@@ -31,7 +33,13 @@ export class DealsService {
     private readonly prisma: PrismaService,
     private readonly webhooks: WebhooksService,
     private readonly automations: AutomationsService,
+    private readonly scopes: ScopesService,
   ) {}
+
+  /** Fora do âmbito de quem lê (Fase 10b1), o negócio não existe: `404`. */
+  private assertVisible(viewer: Viewer | undefined, id: string) {
+    return this.scopes.assertVisible(viewer, "DEAL", id, "Negócio não encontrado");
+  }
 
   private boardWhere(filters: DealFiltersDto): Prisma.DealWhereInput {
     const where: Prisma.DealWhereInput = { pipelineId: filters.pipelineId };
@@ -43,21 +51,24 @@ export class DealsService {
   }
 
   /** Cartões de um funil (normalmente de uma coluna), paginados pela ordem da coluna. */
-  findPage(query: QueryDealsDto) {
-    const where = this.boardWhere(query);
-    if (query.stageId) where.stageId = query.stageId;
+  async findPage(query: QueryDealsDto, viewer?: Viewer) {
+    const board = this.boardWhere(query);
+    if (query.stageId) board.stageId = query.stageId;
+    const where: Prisma.DealWhereInput = { AND: [board, await this.scopes.dealWhere(viewer)] };
     return readPage(COLUMN_KEY, query, (after, take) =>
       this.prisma.deal.findMany({ where: after ? { AND: [where, after] } : where, orderBy: orderByKey(COLUMN_KEY), take, include: DEAL_INCLUDE }),
     );
   }
 
   /** Número de negócios e valor total por fase, com os mesmos filtros do quadro (cabeçalho de cada coluna). */
-  async summary(filters: DealFiltersDto) {
-    const grouped = await this.prisma.deal.groupBy({ by: ["stageId"], where: this.boardWhere(filters), _count: true, _sum: { value: true } });
+  async summary(filters: DealFiltersDto, viewer?: Viewer) {
+    const where = { AND: [this.boardWhere(filters), await this.scopes.dealWhere(viewer)] };
+    const grouped = await this.prisma.deal.groupBy({ by: ["stageId"], where, _count: true, _sum: { value: true } });
     return grouped.map((g) => ({ stageId: g.stageId, count: g._count, totalValue: g._sum.value ?? 0 }));
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, viewer?: Viewer) {
+    await this.assertVisible(viewer, id);
     const deal = await this.prisma.deal.findUnique({ where: { id }, include: DEAL_INCLUDE });
     if (!deal) throw new NotFoundException("Negócio não encontrado");
     return deal;
@@ -110,7 +121,8 @@ export class DealsService {
     return deal;
   }
 
-  async update(id: string, dto: UpdateDealDto, actorId?: string) {
+  async update(id: string, dto: UpdateDealDto, actorId?: string, viewer?: Viewer) {
+    await this.assertVisible(viewer, id);
     const existing = await this.prisma.deal.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Negócio não encontrado");
 
@@ -125,7 +137,8 @@ export class DealsService {
     return deal;
   }
 
-  async remove(id: string) {
+  async remove(id: string, viewer?: Viewer) {
+    await this.assertVisible(viewer, id);
     await this.ensureExists(id);
     // Os valores dos campos personalizados não têm chave estrangeira (polimórficos): apagam-se juntamente.
     await this.prisma.$transaction([
@@ -134,7 +147,8 @@ export class DealsService {
     ]);
   }
 
-  async move(id: string, dto: MoveDealDto, actorId?: string) {
+  async move(id: string, dto: MoveDealDto, actorId?: string, viewer?: Viewer) {
+    await this.assertVisible(viewer, id);
     const deal = await this.prisma.deal.findUnique({ where: { id }, include: { stage: true } });
     if (!deal) throw new NotFoundException("Negócio não encontrado");
 
@@ -155,7 +169,19 @@ export class DealsService {
     });
 
     const orderedIds = siblings.map((s) => s.id);
-    const insertAt = Math.min(dto.index, orderedIds.length);
+    let insertAt = Math.min(dto.index, orderedIds.length);
+    // A posição vem da coluna que a pessoa vê (Fase 10b1): com um âmbito, conta só entre os negócios visíveis e os outros
+    // mantêm a ordem entre si (entra antes do visível que estava nessa posição, ou depois do último visível).
+    const scope = await this.scopes.dealWhere(viewer);
+    if (Object.keys(scope).length > 0) {
+      const visible = await this.prisma.deal.findMany({
+        where: { AND: [scope, { stageId: dto.stageId, id: { not: id } }] },
+        orderBy: { order: "asc" },
+        select: { id: true },
+      });
+      if (dto.index < visible.length) insertAt = orderedIds.indexOf(visible[dto.index].id);
+      else insertAt = visible.length > 0 ? orderedIds.indexOf(visible[visible.length - 1].id) + 1 : orderedIds.length;
+    }
     orderedIds.splice(insertAt, 0, id);
 
     await this.prisma.$transaction([

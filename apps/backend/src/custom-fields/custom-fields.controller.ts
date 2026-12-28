@@ -12,6 +12,7 @@ import { CreateCustomFieldDto } from "./dto/create-custom-field.dto";
 import { UpdateCustomFieldDto } from "./dto/update-custom-field.dto";
 import { QueryCustomFieldsDto } from "./dto/query-custom-fields.dto";
 import { UpsertCustomFieldValuesDto } from "./dto/upsert-custom-field-values.dto";
+import { Viewer } from "../auth/read-scopes";
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @WriteRoles(...ADMIN_ONLY)
@@ -44,20 +45,20 @@ export class CustomFieldsController {
 
   // Fase F2a: os valores por omissão (fixos ou por fórmula) dos campos sem valor, para a ficha os pré-preencher.
   @Get("defaults")
-  getDefaults(@Query() query: QueryCustomFieldsDto, @Query("entityId", new ParseUUIDPipe()) entityId: string) {
-    return this.customFieldsService.getDefaults(query.entityType as CustomFieldEntityType, entityId);
+  getDefaults(@Query() query: QueryCustomFieldsDto, @Query("entityId", new ParseUUIDPipe()) entityId: string, @CurrentUser() user: Viewer) {
+    return this.customFieldsService.getDefaults(query.entityType as CustomFieldEntityType, entityId, user);
   }
 
   @Get("values")
-  getValues(@Query() query: QueryCustomFieldsDto, @Query("entityId") entityId: string) {
-    return this.customFieldsService.getValues(query.entityType as CustomFieldEntityType, entityId);
+  getValues(@Query() query: QueryCustomFieldsDto, @Query("entityId") entityId: string, @CurrentUser() user: Viewer) {
+    return this.customFieldsService.getValues(query.entityType as CustomFieldEntityType, entityId, user);
   }
 
   // Preencher valores é trabalho normal (só a DEFINIÇÃO dos campos é do Administrador). Filtro largo aqui; o serviço
   // exige ainda poder editar ESTE tipo de registo (a mesma regra que a edição do próprio registo).
   @WriteArea("dailyWork")
   @Post("values")
-  upsertValues(@Body() dto: UpsertCustomFieldValuesDto, @CurrentUser() user: { role: Role }) {
+  upsertValues(@Body() dto: UpsertCustomFieldValuesDto, @CurrentUser() user: Viewer) {
     return this.customFieldsService.upsertValues(dto, user);
   }
 }

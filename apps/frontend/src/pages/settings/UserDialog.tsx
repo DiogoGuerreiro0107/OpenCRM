@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { MIN_PASSWORD_LENGTH } from "@/components/PasswordDialog";
+import { UserPicker } from "@/components/pickers";
 
 interface UserDialogProps {
   open: boolean;
@@ -23,7 +24,7 @@ interface UserDialogProps {
 
 export function UserDialog({ open, onClose, user, currentUserId, onSetPassword }: UserDialogProps) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: "", email: "", role: "COMERCIAL" as Role, password: "", active: true });
+  const [form, setForm] = useState({ name: "", email: "", role: "COMERCIAL" as Role, password: "", active: true, managerId: "" });
   const isSelf = !!user && user.id === currentUserId;
 
   useEffect(() => {
@@ -34,14 +35,15 @@ export function UserDialog({ open, onClose, user, currentUserId, onSetPassword }
       role: user?.role ?? "COMERCIAL",
       password: "",
       active: user?.active ?? true,
+      managerId: user?.managerId ?? "",
     });
   }, [open, user]);
 
   const saveMutation = useMutation({
     mutationFn: () =>
       user
-        ? updateUser(user.id, { name: form.name, role: form.role, active: form.active })
-        : createUser({ name: form.name, email: form.email, role: form.role, password: form.password }),
+        ? updateUser(user.id, { name: form.name, role: form.role, active: form.active, managerId: form.managerId || null })
+        : createUser({ name: form.name, email: form.email, role: form.role, password: form.password, managerId: form.managerId || undefined }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
       onClose();
@@ -98,6 +100,22 @@ export function UserDialog({ open, onClose, user, currentUserId, onSetPassword }
             ))}
           </Select>
           {isSelf && <p className="text-xs text-muted-foreground">Não podes alterar o teu próprio papel.</p>}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="user-manager">Responsável direto</Label>
+          <UserPicker
+            id="user-manager"
+            value={form.managerId}
+            selectedLabel={form.managerId && form.managerId === user?.managerId ? user?.manager?.name : undefined}
+            emptyLabel="Sem responsável direto"
+            excludeId={user?.id}
+            onChange={(id) => setForm((p) => ({ ...p, managerId: id }))}
+          />
+          <p className="text-xs text-muted-foreground">
+            Define a equipa: quem tem o âmbito «Da equipa» (Configurações › Permissões) vê também os registos de quem está abaixo
+            dele.
+          </p>
         </div>
 
         {!user && (

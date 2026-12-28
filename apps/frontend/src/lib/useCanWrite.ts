@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/AuthContext";
 import { getMyPermissions } from "@/lib/permissions-api";
 import type { WriteArea } from "@/lib/permissions";
+import type { ReadArea, ReadScope } from "@opencrm/shared-types";
 
 /**
  * As permissões de escrita do utilizador com sessão, vindas do backend (configuráveis, Fase 0d). Atualizam-se em
@@ -24,4 +25,10 @@ export function useMyPermissions() {
 export function useCanWrite(area: WriteArea) {
   const { data } = useMyPermissions();
   return !!data?.writeAreas.includes(area);
+}
+
+/** O que o utilizador vê nesta área (Fase 10b1); `ALL` enquanto carrega (a nota só aparece quando se sabe). */
+export function useReadScope(area: ReadArea): ReadScope {
+  const { data } = useMyPermissions();
+  return data?.readScopes?.[area] ?? "ALL";
 }

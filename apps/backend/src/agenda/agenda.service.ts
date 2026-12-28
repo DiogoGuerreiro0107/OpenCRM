@@ -4,6 +4,8 @@ import { ModulesService } from "../modules/modules.service";
 import { dayIn, isTimeZone, isUnknownTimeZoneError } from "../common/time-zone";
 import { AGENDA_SOURCE_IDS, AGENDA_SOURCES, AgendaEntry, AgendaSource, AgendaSourceId } from "./agenda-sources";
 import { AGENDA_MAX_DAYS, QueryAgendaDto } from "./agenda.dto";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 /** Ordem dentro de um dia: dia inteiro primeiro, depois pela hora; empate pelo título. */
 function byTime(a: AgendaEntry, b: AgendaEntry) {
@@ -17,6 +19,7 @@ export class AgendaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly modules: ModulesService,
+    private readonly scopes: ScopesService,
   ) {}
 
   /** Fontes que entram: as pedidas (ou todas), sem as de módulos desligados nem, com filtro por tipo, as que não são tarefas. */
@@ -28,7 +31,7 @@ export class AgendaService {
     });
   }
 
-  async find(query: QueryAgendaDto) {
+  async find(query: QueryAgendaDto, viewer?: Viewer) {
     const from = new Date(query.from);
     const to = new Date(query.to);
     const days = (to.getTime() - from.getTime()) / 86_400_000;
@@ -39,7 +42,8 @@ export class AgendaService {
     if (!isTimeZone(tz)) throw new BadRequestException("Fuso horário desconhecido");
     const perDay = query.perDay ?? 3;
     const sources = this.sourcesFor(query);
-    const q = { from, to, fromDay: dayIn(from, tz), toDay: dayIn(to, tz), tz, perDay, assigneeId: query.assigneeId, typeId: query.typeId };
+    const leadOwners = await this.scopes.visibleOwners(viewer, "leads");
+    const q = { from, to, fromDay: dayIn(from, tz), toDay: dayIn(to, tz), tz, perDay, assigneeId: query.assigneeId, typeId: query.typeId, leadOwners };
 
     const results = await Promise.all(sources.map((id) => (AGENDA_SOURCES[id] as AgendaSource).fetch(this.prisma, q))).catch((err: unknown) => {
       if (isUnknownTimeZoneError(err)) throw new BadRequestException("Fuso horário desconhecido");

@@ -138,12 +138,14 @@ const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, 
 /**
  * Utilizadores: lista curta, já carregada; a pesquisa é local (nome ou email, sem acentos).
  * `includeInactive` (só Administrador): também os desativados — ex.: filtro da auditoria, onde o autor pode já ter saído.
+ * `excludeId`: tira uma pessoa da lista — ex.: o responsável direto de um utilizador não pode ser ele próprio.
  */
 export function UserPicker({
   emptyLabel = "Sem responsável",
   includeInactive = false,
+  excludeId,
   ...props
-}: PickerBase<UserSummary & { active?: boolean }> & { includeInactive?: boolean }) {
+}: PickerBase<UserSummary & { active?: boolean }> & { includeInactive?: boolean; excludeId?: string }) {
   const { data: users } = useQuery<Array<UserSummary & { active?: boolean }>>({
     queryKey: includeInactive ? ["users", "manage"] : ["users"],
     queryFn: includeInactive ? listManagedUsers : listUsers,
@@ -156,9 +158,9 @@ export function UserPicker({
       selectedLabel={props.selectedLabel ?? known}
       emptyLabel={emptyLabel}
       placeholder="Pesquisar utilizador"
-      queryKey={["users", includeInactive, users?.length ?? 0]}
+      queryKey={["users", includeInactive, excludeId ?? null, users?.length ?? 0]}
       search={async (term) => {
-        const list = users ?? [];
+        const list = (users ?? []).filter((u) => u.id !== excludeId);
         const t = fold(term);
         return t ? list.filter((u) => fold(`${u.name} ${u.email}`).includes(t)) : list;
       }}

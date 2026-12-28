@@ -7,6 +7,7 @@ import { TimelineService } from "./timeline.service";
 import { CreateTimelineEventDto } from "./dto/create-timeline-event.dto";
 import { UpdateTimelineEventDto } from "./dto/update-timeline-event.dto";
 import { QueryTimelineDto } from "./dto/query-timeline.dto";
+import { Viewer } from "../auth/read-scopes";
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @WriteArea("dailyWork")
@@ -15,23 +16,23 @@ export class TimelineController {
   constructor(private readonly timelineService: TimelineService) {}
 
   @Get()
-  findAll(@Query() query: QueryTimelineDto) {
-    return this.timelineService.findAll(query);
+  findAll(@Query() query: QueryTimelineDto, @CurrentUser() user: Viewer) {
+    return this.timelineService.findAll(query, user);
   }
 
   @Post()
-  create(@Body() dto: CreateTimelineEventDto, @CurrentUser() user: { userId: string }) {
-    return this.timelineService.create(dto, user.userId);
+  create(@Body() dto: CreateTimelineEventDto, @CurrentUser() user: Viewer) {
+    return this.timelineService.create(dto, user.userId, user);
   }
 
   @Patch(":id")
-  update(@Param("id") id: string, @Body() dto: UpdateTimelineEventDto) {
-    return this.timelineService.update(id, dto);
+  update(@Param("id") id: string, @Body() dto: UpdateTimelineEventDto, @CurrentUser() user: Viewer) {
+    return this.timelineService.update(id, dto, user);
   }
 
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param("id") id: string) {
-    return this.timelineService.remove(id);
+  remove(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    return this.timelineService.remove(id, user);
   }
 }

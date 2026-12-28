@@ -41,7 +41,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // As notificações de quem está ligado (Fase 10a): o aviso só chega à sala dele.
   notifications: ["notifications"],
   zadarma: ["call-records"],
-  users: ["users", "time-entries"],
+  // O responsável direto muda a equipa de alguém e, com ela, o que vê (Fase 10b1).
+  users: ["users", "time-entries", "leads", "deals", "dashboard-summary", "agenda", "duplicates"],
   // Um administrador ligou/desligou um módulo: menu, rotas e dashboard de todas as sessões atualizam-se.
   modules: ["modules", "dashboard-summary", "agenda"],
   "api-keys": ["api-keys"],
@@ -52,7 +53,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   extensions: ["modules", "formula-functions"],
   webhooks: ["webhooks"],
   // Um administrador mudou permissões: os botões de todas as sessões ajustam-se sem recarregar.
-  permissions: ["permissions", "products"],
+  // Os âmbitos de leitura (Fase 10b1) mudam o que as listas mostram.
+  permissions: ["permissions", "products", "leads", "deals", "dashboard-summary", "agenda", "duplicates"],
   // Catálogo de produtos (Fase 5a).
   // Os fornecedores dos produtos mudam as sugestões de compra (Fase 6c).
   products: ["products", "stock", "purchase-suggestions"],

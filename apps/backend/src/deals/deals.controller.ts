@@ -22,6 +22,7 @@ import { CreateDealDto } from "./dto/create-deal.dto";
 import { UpdateDealDto } from "./dto/update-deal.dto";
 import { MoveDealDto } from "./dto/move-deal.dto";
 import { DealFiltersDto, QueryDealsDto } from "./dto/query-deals.dto";
+import { Viewer } from "../auth/read-scopes";
 
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
 @RequireModule("deals")
@@ -31,38 +32,38 @@ export class DealsController {
   constructor(private readonly dealsService: DealsService) {}
 
   @Get()
-  findAll(@Query() query: QueryDealsDto) {
-    return this.dealsService.findPage(query);
+  findAll(@Query() query: QueryDealsDto, @CurrentUser() user: Viewer) {
+    return this.dealsService.findPage(query, user);
   }
 
   @Get("summary")
-  summary(@Query() filters: DealFiltersDto) {
-    return this.dealsService.summary(filters);
+  summary(@Query() filters: DealFiltersDto, @CurrentUser() user: Viewer) {
+    return this.dealsService.summary(filters, user);
   }
 
   @Get(":id")
-  findOne(@Param("id") id: string) {
-    return this.dealsService.findOne(id);
+  findOne(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    return this.dealsService.findOne(id, user);
   }
 
   @Post()
-  create(@Body() dto: CreateDealDto, @CurrentUser() user: { userId: string }) {
+  create(@Body() dto: CreateDealDto, @CurrentUser() user: Viewer) {
     return this.dealsService.create(dto, user.userId);
   }
 
   @Patch(":id")
-  update(@Param("id") id: string, @Body() dto: UpdateDealDto, @CurrentUser() user: { userId: string }) {
-    return this.dealsService.update(id, dto, user.userId);
+  update(@Param("id") id: string, @Body() dto: UpdateDealDto, @CurrentUser() user: Viewer) {
+    return this.dealsService.update(id, dto, user.userId, user);
   }
 
   @Patch(":id/move")
-  move(@Param("id") id: string, @Body() dto: MoveDealDto, @CurrentUser() user: { userId: string }) {
-    return this.dealsService.move(id, dto, user.userId);
+  move(@Param("id") id: string, @Body() dto: MoveDealDto, @CurrentUser() user: Viewer) {
+    return this.dealsService.move(id, dto, user.userId, user);
   }
 
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param("id") id: string) {
-    return this.dealsService.remove(id);
+  remove(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    return this.dealsService.remove(id, user);
   }
 }

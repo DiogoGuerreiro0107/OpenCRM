@@ -112,6 +112,8 @@ const ACTION_LABELS: Record<string, string> = {
   "webhook.auto_disabled": "Webhook desativado automaticamente (falhas seguidas)",
   "permission.updated": "Permissões alteradas",
   "permission.reset": "Permissões repostas na predefinição",
+  "read_scope.updated": "Visibilidade de um papel alterada",
+  "read_scope.reset": "Visibilidade reposta na predefinição",
   "secrets.encrypted": "Segredos cifrados (comando do sistema)",
   "extension.settings_updated": "Definições de uma extensão alteradas",
   "billing.requested": "Fatura pedida ao programa de faturação",
