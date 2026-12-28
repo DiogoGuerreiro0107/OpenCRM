@@ -37,6 +37,7 @@ import { ReturnsModule } from "./returns/returns.module";
 import { SupplierReturnsModule } from "./supplier-returns/supplier-returns.module";
 import { ImportsModule } from "./imports/imports.module";
 import { DuplicatesModule } from "./duplicates/duplicates.module";
+import { NotificationsModule } from "./notifications/notifications.module";
 import { SlaModule } from "./sla/sla.module";
 import { RecurrencesModule } from "./recurrences/recurrences.module";
 import { ChecklistsModule } from "./checklists/checklists.module";
@@ -100,6 +101,7 @@ import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
     SupplierReturnsModule,
     ImportsModule,
     DuplicatesModule,
+    NotificationsModule,
     SlaModule,
     RecurrencesModule,
     ChecklistsModule,

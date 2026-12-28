@@ -70,4 +70,14 @@ export class JobsScheduler {
   fieldsRecomputeToday() {
     return this.jobs.trigger("fields.recompute-today");
   }
+
+  @Cron(JOBS["notifications.deliver"].cron)
+  notificationsDeliver() {
+    return this.jobs.trigger("notifications.deliver");
+  }
+
+  @Cron(JOBS["notifications.purge"].cron)
+  notificationsPurge() {
+    return this.jobs.trigger("notifications.purge");
+  }
 }

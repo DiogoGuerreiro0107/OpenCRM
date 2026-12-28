@@ -2,6 +2,8 @@ import { WorkItemPriority } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { WebhooksService } from "../../webhooks/webhooks.service";
 import { RealtimeService } from "../../realtime/realtime.service";
+import { NotificationsService } from "../../notifications/notifications.service";
+import { entityLink } from "../../notifications/notification-types";
 import { isOpenStep } from "../../workflows/workflow-steps";
 import { AutomationEntityType, LoadedRecord, automationEntity } from "./automation-entities";
 import { AutomationEvent } from "./automation-triggers";
@@ -36,6 +38,7 @@ export interface ActionContext {
   prisma: PrismaService;
   webhooks: WebhooksService;
   realtime: RealtimeService;
+  notifications: NotificationsService;
   rule: { id: string; name: string };
   entityType: AutomationEntityType;
   entityId: string;
@@ -66,6 +69,16 @@ const DEFAULT_WEBHOOK_EVENT = "automation.triggered";
 const MAX_DUE = { hours: 24 * 365, days: 365, business_days: 260 } satisfies Record<DueUnit, number>;
 const PRIORITIES: WorkItemPriority[] = ["BAIXA", "NORMAL", "ALTA", "URGENTE"];
 const RESOURCE_OF: Record<AutomationEntityType, string> = { DEAL: "deals", WORK_ITEM: "tasks", LEAD: "leads", PROPOSAL: "proposals", CONTRACT: "contracts", RECEIVABLE: "receivables" };
+const MAX_MESSAGE = 500;
+type Recipient = { mode: "OWNER" | "ACTOR" | "USER"; userId?: string };
+
+/** Valida «quem»: o responsável do registo, quem causou o evento ou um utilizador escolhido (ativo). */
+async function recipientConfig(prisma: PrismaService, raw: unknown, what: string): Promise<Recipient> {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  if (!["OWNER", "ACTOR", "USER"].includes(r.mode as string)) throw new Error(`Escolhe ${what}`);
+  if (r.mode === "USER" && !(await activeUser(prisma, r.userId))) throw new Error("O utilizador escolhido não existe ou está desativado");
+  return r.mode === "USER" ? { mode: "USER", userId: r.userId as string } : { mode: r.mode as Recipient["mode"] };
+}
 
 async function activeUser(prisma: PrismaService, id: unknown) {
   if (typeof id !== "string") return null;
@@ -151,9 +164,7 @@ export const AUTOMATION_ACTIONS = {
       const unknown = templateVariables(title).filter((v) => !(v in entity.variables));
       if (unknown.length > 0) throw new Error(`Variáveis desconhecidas: ${unknown.map((v) => `{${v}}`).join(", ")} (disponíveis: ${Object.keys(entity.variables).map((v) => `{${v}}`).join(", ")})`);
 
-      const assignee = (raw.assignee ?? {}) as Record<string, unknown>;
-      if (!["OWNER", "ACTOR", "USER"].includes(assignee.mode as string)) throw new Error("Escolhe o responsável da tarefa");
-      if (assignee.mode === "USER" && !(await activeUser(prisma, assignee.userId))) throw new Error("O responsável escolhido não existe ou está desativado");
+      const assignee = await recipientConfig(prisma, raw.assignee, "o responsável da tarefa");
 
       let due: { amount: number; unit: DueUnit } | undefined;
       if (raw.due !== undefined && raw.due !== null) {
@@ -169,7 +180,7 @@ export const AUTOMATION_ACTIONS = {
       return {
         typeId: type.id,
         title,
-        assignee: assignee.mode === "USER" ? { mode: "USER", userId: assignee.userId } : { mode: assignee.mode },
+        assignee,
         ...(due ? { due } : {}),
         ...(raw.priority ? { priority: raw.priority } : {}),
       };
@@ -215,8 +226,44 @@ export const AUTOMATION_ACTIONS = {
       const entity = automationEntity(ctx.entityType);
       await entity.setOwner(ctx.prisma, ctx.entityId, user.id);
       ctx.realtime.emit(RESOURCE_OF[ctx.entityType], "AUTOMATION");
+      // Fase 10a: quem recebe uma tarefa por automação é avisado, como quando é outra pessoa a atribuir.
+      if (ctx.entityType === "WORK_ITEM") await ctx.notifications.taskAssigned(ctx.entityId, ctx.actorId);
       await ctx.dispatch({ entityType: ctx.entityType, entityId: ctx.entityId, trigger: "FIELD_CHANGED", changedFields: [entity.ownerField], actorId: ctx.actorId });
       return `Atribuído a ${user.name}`;
+    },
+  },
+  /**
+   * Notificar alguém (Fase 10a): o responsável do registo, quem causou o evento ou um utilizador escolhido, com uma
+   * mensagem com as variáveis do registo. O título é o nome da regra; a ligação leva ao registo.
+   */
+  NOTIFY: {
+    label: "Notificar",
+    entities: null,
+    config: async (prisma, raw, rule) => {
+      const entity = automationEntity(rule.entityType);
+      const to = await recipientConfig(prisma, raw.to, "quem é notificado");
+      const message = typeof raw.message === "string" ? raw.message.trim() : "";
+      if (!message || message.length > MAX_MESSAGE) throw new Error(`A mensagem é obrigatória (até ${MAX_MESSAGE} caracteres)`);
+      const unknown = templateVariables(message).filter((v) => !(v in entity.variables));
+      if (unknown.length > 0) throw new Error(`Variáveis desconhecidas: ${unknown.map((v) => `{${v}}`).join(", ")} (disponíveis: ${Object.keys(entity.variables).map((v) => `{${v}}`).join(", ")})`);
+      return { to, message };
+    },
+    execute: async (ctx, config) => {
+      const to = config.to as Recipient;
+      const userId = to.mode === "USER" ? to.userId : to.mode === "ACTOR" ? ctx.actorId : ctx.record.ownerId;
+      const user = await activeUser(ctx.prisma, userId);
+      if (!user) return "Sem destinatário (sem responsável ativo)";
+      const link = ctx.entityType === "WORK_ITEM" ? (await ctx.notifications.taskLink(ctx.entityId)).link : entityLink(ctx.entityType, ctx.entityId);
+      const count = await ctx.notifications.notify({
+        userIds: [user.id],
+        type: "AUTOMATION",
+        title: ctx.rule.name,
+        body: renderTemplate(config.message as string, ctx.record.variables) || null,
+        link,
+        entityType: ctx.entityType,
+        entityId: ctx.entityId,
+      });
+      return count ? `Notificado: ${user.name}` : `${user.name} desligou estes avisos`;
     },
   },
 } satisfies Record<string, AutomationAction>;

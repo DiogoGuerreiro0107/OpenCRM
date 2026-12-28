@@ -30,6 +30,6 @@ describe("Mapa da junção de duplicados contra o modelo do Prisma", () => {
 
   it("as tabelas polimórficas que a junção trata são as que existem com entityId", () => {
     const polymorphic = models.filter((m) => m.fields.some((f) => f.name === "entityId")).map((m) => m.name).sort();
-    expect(polymorphic).toEqual(["AutomationRun", "CustomFieldValue", "ExternalLink", "TimelineEvent"]);
+    expect(polymorphic).toEqual(["AutomationRun", "CustomFieldValue", "ExternalLink", "Notification", "TimelineEvent"]);
   });
 });

@@ -9,7 +9,7 @@ import { ApiKeyGuard } from "../public-api/api-key.guard";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard";
 import { RolesGuard } from "./guards/roles.guard";
 import { ADMIN_ONLY, WRITE_AREAS } from "./permissions";
-import { WRITE_AREA_KEY } from "./decorators/roles.decorator";
+import { OWN_DATA_WRITE_KEY, WRITE_AREA_KEY } from "./decorators/roles.decorator";
 
 /**
  * Teste estrutural: percorre TODOS os controllers (descobertos no disco) e falha se existir uma rota que
@@ -35,6 +35,8 @@ interface RouteInfo {
   handlerName: string;
   /** Área configurável que decide a escrita (método antes da classe, como o RolesGuard), se houver. */
   writeArea: string | undefined;
+  /** Marcada com @OwnDataWrite (Leitura apenas também escreve). */
+  ownData: boolean;
 }
 
 function collectRoutes(): RouteInfo[] {
@@ -69,6 +71,7 @@ function collectRoutes(): RouteInfo[] {
           hasPolicy,
           controller: exported.name,
           handlerName: name,
+          ownData: Reflect.getMetadata(OWN_DATA_WRITE_KEY, handler) === true || Reflect.getMetadata(OWN_DATA_WRITE_KEY, exported) === true,
           writeArea: Reflect.getMetadata(WRITE_AREA_KEY, handler) ??
             (Reflect.getMetadata(WRITE_ROLES_KEY, handler) ? undefined : Reflect.getMetadata(WRITE_AREA_KEY, exported)),
         });
@@ -99,6 +102,12 @@ describe("cobertura de permissões nos controllers", () => {
       if (!route.hasPolicy) problems.push(`${route.label}: falta @WriteRoles/@Roles`);
     }
     expect(problems).toEqual([]);
+  });
+
+  // Fase 10a: «Leitura apenas nunca escreve» só tem esta exceção, e só nos dados pessoais de quem pede.
+  it("@OwnDataWrite só nos controllers dos dados pessoais (lista fechada)", () => {
+    const OWN_DATA_CONTROLLERS = ["NotificationsController"];
+    expect([...new Set(routes.filter((r) => r.ownData).map((r) => r.controller))].sort()).toEqual(OWN_DATA_CONTROLLERS);
   });
 
   // Fase 0d: a administração NUNCA pode depender de uma área configurável (senão alguém poderia dar-se a si próprio

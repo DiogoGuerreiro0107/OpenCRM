@@ -23,6 +23,11 @@ export class RealtimeService {
     this.server?.emit(REALTIME_EVENT, { resource, action });
   }
 
+  /** O mesmo aviso (sem dados), só para as ligações de um utilizador (Fase 10a: as notificações dele). */
+  emitTo(userId: string, resource: string, action: string) {
+    this.server?.to(userRoom(userId)).emit(REALTIME_EVENT, { resource, action });
+  }
+
   /** Fecha as ligações de um utilizador (ex.: quando é desativado). */
   disconnectUser(userId: string) {
     this.server?.in(userRoom(userId)).disconnectSockets(true);

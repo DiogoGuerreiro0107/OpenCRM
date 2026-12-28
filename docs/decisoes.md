@@ -1560,3 +1560,52 @@ Sexto pacote da [Fase 9](plano-fase-9-extras.md).
   - juntar tipos diferentes (lead com contacto);
   - desfazer;
   - a página dos pares ignorados.
+
+## Fase 10a: notificações (2026-12-28)
+
+Plano em [plano-fase-10-modulos-adicionais.md](plano-fase-10-modulos-adicionais.md). A Fase 10 põe em prática o
+[plano dos módulos adicionais](plano-modulos-adicionais.md): primeiro as peças de plataforma, depois os módulos.
+
+- **Núcleo, não módulo:** as notificações servem todos os módulos (tarefas, aprovações, automações e, mais tarde,
+  férias, ponto e chat).
+- **Tipos num catálogo no código**, guardados como texto: um tipo novo não pede migração.
+- **Quem recebe e quando:**
+  - **tarefas atribuídas:** só quando é outra pessoa a atribuir. A exceção é a entrada por email: o responsável da
+    regra é quem «cria», mas a assistência ou tarefa é novidade para ele;
+  - **tarefas de uma série recorrente:** não avisam, porque a série já é da pessoa;
+  - **aprovações pedidas:** vão a quem pode decidir (a área «Aprovações»), menos quem pediu;
+  - **aprovações decididas:** vão a quem pediu, quando foi outra pessoa a decidir;
+  - **automações:** a ação «Notificar». A ação «Atribuir» numa tarefa também avisa quem a recebe.
+- **Lembretes:**
+  - eram gravados mas nunca entregues. Uma tarefa agendada de minuto a minuto entrega-os;
+  - cada lembrete marca-se antes de notificar, por isso nunca chega duas vezes;
+  - os de tarefas fechadas marcam-se sem avisar;
+  - **a migração marca como tratados os que já passaram:** sem isso, chegavam todos de uma vez.
+- **Preferências:**
+  - por pessoa e tipo, «na aplicação» e «por email»;
+  - sem escolha vale a omissão: só na aplicação;
+  - **a preferência aplica-se ao criar:** mudá-la não esconde nem envia as que já existem;
+  - com as duas desligadas não se grava nada.
+- **Email:**
+  - pela conta de email do CRM (a mesma da recuperação da password), na tarefa agendada, em lotes;
+  - sem conta ou com erro, o erro fica na notificação e não se repete (não há fila de repetição).
+- **Tempo real:** o aviso vai só à sala do utilizador (`user:<id>`) e, como o resto, não leva dados: o browser volta a
+  pedir a contagem.
+- **Depois de gravar:** as notificações criam-se depois de a tarefa ou o pedido de aprovação ficarem gravados. Um
+  aviso que falhe não muda a resposta (fica no registo do servidor). Na ação «Notificar», o erro fica no histórico da
+  regra, como nas outras ações.
+- **Privacidade:**
+  - cada pessoa só vê e marca as suas, mesmo o Administrador. Uma de outra pessoa dá 404;
+  - sem auditoria nem webhooks: são avisos pessoais, não dados do negócio.
+- **Leitura apenas e `@OwnDataWrite`:**
+  - Leitura apenas pode marcar as suas como lidas e mudar as preferências;
+  - é a única exceção a «Leitura apenas nunca escreve» fora de `/auth`. Faz-se com o decorador `@OwnDataWrite`, que o
+    `JwtAuthGuard` respeita;
+  - um teste estrutural fecha a lista dos controllers que o podem usar (só `NotificationsController`).
+- **Conservação:** as lidas apagam-se ao fim de 90 dias e todas ao fim de um ano, numa tarefa agendada diária.
+- **Ligações:**
+  - as tarefas abrem na lista com `?abrir=<id>`; as assistências na ficha;
+  - negócios e leads levam à lista, porque não têm ficha própria.
+- **Duplicados:** juntar leads (9k2) move também as notificações sobre elas.
+- **Fora:** push no browser, resumo diário por email, menções, e outros tipos (negócio ou lead atribuídos, SLA,
+  cobranças). Hoje fazem-se com a ação «Notificar» nas automações.

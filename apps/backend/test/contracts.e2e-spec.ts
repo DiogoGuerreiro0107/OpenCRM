@@ -457,7 +457,7 @@ describe("Contratos e contadores (e2e)", () => {
     const catalog = (await api().get("/automation-rules/catalog").set("Authorization", admin).expect(200)).body;
     const entity = catalog.entities.find((x: { id: string }) => x.id === "CONTRACT");
     expect(entity.triggers.map((t: { id: string }) => t.id)).toEqual(["READING_MISSING", "CREATED"]);
-    expect(entity.actions.map((a: { id: string }) => a.id)).toEqual(["WEBHOOK", "CREATE_WORK_ITEM", "ASSIGN"]);
+    expect(entity.actions.map((a: { id: string }) => a.id)).toEqual(["WEBHOOK", "CREATE_WORK_ITEM", "ASSIGN", "NOTIFY"]);
     const admUser = await prisma().user.findFirstOrThrow({ where: { role: "ADMINISTRADOR" } });
     await rule({ trigger: "CREATED", actionConfig: { userId: admUser.id } }).expect(201);
     const created = await newContract({ companyId: c.id, title: "Novo" });

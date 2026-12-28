@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { Task, TaskPriority, TaskStatus, WorkItemType } from "@opencrm/shared-types";
-import { listCalendarTasks, listTasks, type TaskFilters } from "@/lib/tasks-api";
+import { getTask, listCalendarTasks, listTasks, type TaskFilters } from "@/lib/tasks-api";
 import { LoadMore, useDebounced, usePagedList } from "@/lib/pagination";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -80,6 +80,20 @@ export function TasksListPage({ fixedType }: { fixedType?: WorkItemType } = {}) 
     if (route) navigate(route);
     else setDialogState({ task });
   };
+
+  // `?abrir=<id>` (Fase 10a, a ligação das notificações): abre a tarefa e tira o parâmetro do endereço.
+  const [params, setParams] = useSearchParams();
+  const openId = params.get("abrir");
+  const toOpen = useQuery({ queryKey: ["tasks", "open", openId], queryFn: () => getTask(openId!), enabled: !!openId, retry: false });
+  useEffect(() => {
+    if (!openId || toOpen.isLoading) return;
+    if (toOpen.data) openTask(toOpen.data);
+    setParams((p) => {
+      p.delete("abrir");
+      return p;
+    }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando a tarefa pedida chega
+  }, [openId, toOpen.isLoading, toOpen.data]);
 
   const [search, setSearch] = useState("");
   const term = useDebounced(search.trim());

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ApprovalEntity, ApprovalStatus, Prisma, Role } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
@@ -12,6 +12,8 @@ import { proposalCode } from "../proposals/proposal-math";
 import { orderCode } from "../orders/order-code";
 import { ApprovalReason, approvalReasons, fingerprint, hideMargins, PolicyLike, proposalFigures } from "./approval-rules";
 import { QueryApprovalsDto, UpdateApprovalPolicyDto } from "./dto/approval.dto";
+import { NotificationsService } from "../notifications/notifications.service";
+import { entityLink } from "../notifications/notification-types";
 
 type Tx = Prisma.TransactionClient;
 
@@ -56,7 +58,8 @@ interface Subject {
 }
 
 /** Os avisos de uma transação (webhooks), publicados só depois de gravar (`publish`). */
-export type ApprovalEvents = Array<[string, Record<string, unknown>]>;
+/** Eventos (webhook, dados) dos pedidos criados ou fechados na transação, com quem os causou (para as notificações). */
+export type ApprovalEvents = Array<[string, Record<string, unknown>, string?]>;
 
 export interface Evaluation {
   subject: Subject;
@@ -80,7 +83,10 @@ export class ApprovalsService {
     private readonly permissions: PermissionsService,
     private readonly webhooks: WebhooksService,
     private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  private readonly logger = new Logger(ApprovalsService.name);
 
   enabled() {
     return this.modules.isEnabled(APPROVALS_MODULE);
@@ -230,10 +236,46 @@ export class ApprovalsService {
     await this.close(tx, pending.id, "CANCELLED", userId, why, subject, out);
   }
 
-  /** Depois de gravar: os webhooks e o tempo real dos pedidos criados ou fechados na transação. */
-  publish(out: ApprovalEvents) {
+  /** Depois de gravar: os webhooks, o tempo real e as notificações dos pedidos criados ou fechados na transação. */
+  async publish(out: ApprovalEvents) {
     for (const [event, payload] of out) this.webhooks.trigger(event, payload);
     if (out.length) this.realtime.emit("approvals", "CHANGED");
+    // Já está gravado: um aviso que falhe não muda a resposta (fica no registo do servidor).
+    for (const [event, payload, actorId] of out) {
+      await this.notify(event, payload, actorId ?? null).catch((err: Error) => this.logger.warn(`Notificação de ${event} falhou: ${err.message}`));
+    }
+  }
+
+  /** Fase 10a: o pedido a quem pode aprovar (menos quem pediu); a decisão a quem pediu (se foi outra pessoa). */
+  private async notify(event: string, p: Record<string, unknown>, actorId: string | null) {
+    const type = p.entityType as ApprovalEntity;
+    const what = `${type === "PROPOSAL" ? "proposta" : "encomenda"} ${p.number}`;
+    if (event === "approval.requested") {
+      await this.notifications.notify({
+        userIds: await this.notifications.approvers(),
+        type: "APPROVAL_REQUESTED",
+        title: `Aprovação pedida: ${what}${p.title ? ` «${p.title}»` : ""}`,
+        body: [(p.reasons as string[]).join("; "), p.note].filter(Boolean).join(" — ") || null,
+        link: "/aprovacoes",
+        entityType: type,
+        entityId: p.entityId as string,
+        actorId,
+      });
+    } else if (event === "approval.decided") {
+      const r = await this.prisma.approvalRequest.findUnique({ where: { id: p.approvalId as string }, select: { requestedById: true } });
+      if (!r?.requestedById) return;
+      const how = p.status === "APPROVED" ? "Aprovada" : p.status === "REJECTED" ? "Recusada" : "Pedido de aprovação cancelado";
+      await this.notifications.notify({
+        userIds: [r.requestedById],
+        type: "APPROVAL_DECIDED",
+        title: `${how}: ${what}`,
+        body: (p.note as string | null) ?? null,
+        link: entityLink(type, p.entityId as string),
+        entityType: type,
+        entityId: p.entityId as string,
+        actorId,
+      });
+    }
   }
 
   // ------------------------------------------------------------------------------------------------------ escrever
@@ -254,7 +296,7 @@ export class ApprovalsService {
       },
     });
     await this.note(tx, s, `Aprovação pedida${auto ? " (automaticamente)" : ""}: ${hideMargins(e.reasons).map((x) => x.text).join("; ")}${note ? ` — ${note}` : ""}`, userId);
-    out.push(["approval.requested", { approvalId: r.id, entityType: s.type, entityId: s.id, number: s.code, title: s.title, amount: s.amount, reasons: hideMargins(e.reasons).map((x) => x.text), note, automatic: auto }]);
+    out.push(["approval.requested", { approvalId: r.id, entityType: s.type, entityId: s.id, number: s.code, title: s.title, amount: s.amount, reasons: hideMargins(e.reasons).map((x) => x.text), note, automatic: auto }, userId]);
     return r;
   }
 
@@ -263,7 +305,7 @@ export class ApprovalsService {
     if (s) {
       const what = status === "APPROVED" ? "Aprovação concedida" : status === "REJECTED" ? "Aprovação recusada" : "Pedido de aprovação cancelado";
       await this.note(tx, s, `${what}${note ? `: ${note}` : ""}`, userId);
-      out.push(["approval.decided", { approvalId: requestId, entityType: s.type, entityId: s.id, number: s.code, status, note }]);
+      out.push(["approval.decided", { approvalId: requestId, entityType: s.type, entityId: s.id, number: s.code, status, note }, userId]);
     }
   }
 
@@ -301,7 +343,7 @@ export class ApprovalsService {
         if (pending) await this.close(tx, pending.id, "CANCELLED", userId, `${NOUN[type].a} mudou depois do pedido`, e.subject, out);
         return this.create(tx, e, userId, note, false, out);
     });
-    this.publish(out);
+    await this.publish(out);
     return this.findOne(r.id, userId, role);
   }
 
@@ -333,7 +375,7 @@ export class ApprovalsService {
         }
         await this.close(tx, id, decision, userId, note, subject, out);
     });
-    this.publish(out);
+    await this.publish(out);
     if (stale) throw new ConflictException(`${stale}: o pedido foi cancelado. Quem o fez tem de pedir outra vez.`);
     return this.findOne(id, userId, role);
   }
@@ -359,7 +401,7 @@ export class ApprovalsService {
         if (current.status !== "PENDING") throw new ConflictException("O pedido já foi decidido ou cancelado");
         await this.close(tx, id, "CANCELLED", userId, r.requestedById === userId ? "Cancelado por quem o fez" : "Cancelado por quem aprova", await this.subject(tx, r.entityType, entityId), out);
     });
-    this.publish(out);
+    await this.publish(out);
     return this.findOne(id, userId, role);
   }
 

@@ -329,6 +329,8 @@ export class DuplicatesService {
           sourceIds,
         );
         await tx.$executeRawUnsafe(`UPDATE "AutomationRun" SET "entityId" = $1 WHERE "entityType" = '${entity.entityType}' AND "entityId" = ANY($2::text[])`, target.id, sourceIds);
+        // As notificações sobre o registo (Fase 10a; ex.: «Notificar» numa automação das leads) passam a apontar para o que fica.
+        await tx.$executeRawUnsafe(`UPDATE "Notification" SET "entityId" = $1 WHERE "entityType" = '${entity.entityType}' AND "entityId" = ANY($2::text[])`, target.id, sourceIds);
         for (const sourceId of sourceIds) {
           // Uma ligação por sistema externo: se o que fica já tem, a do que desaparece vai-se.
           await tx.$executeRawUnsafe(

@@ -38,6 +38,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   "custom-fields": ["custom-fields", "custom-field-values", "automation-rules"],
   // Funções do utilizador nas fórmulas (Fase F3a): o catálogo do editor e a página das funções.
   "formula-functions": ["formula-functions"],
+  // As notificações de quem está ligado (Fase 10a): o aviso só chega à sala dele.
+  notifications: ["notifications"],
   zadarma: ["call-records"],
   users: ["users", "time-entries"],
   // Um administrador ligou/desligou um módulo: menu, rotas e dashboard de todas as sessões atualizam-se.

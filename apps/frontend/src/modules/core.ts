@@ -31,6 +31,7 @@ export const coreModule: FrontendModule = {
     { path: "/empresas/:id", page: lazy(() => import("@/pages/companies/CompanyDetailPage").then((m) => ({ default: m.CompanyDetailPage }))) },
     { path: "/contactos", page: lazy(() => import("@/pages/contacts/ContactsListPage").then((m) => ({ default: m.ContactsListPage }))) },
     { path: "/contactos/novo", page: lazy(() => import("@/pages/contacts/NewContactPage").then((m) => ({ default: m.NewContactPage }))) },
+    { path: "/notificacoes", page: lazy(() => import("@/pages/notifications/NotificationsPage").then((m) => ({ default: m.NotificationsPage }))) },
     { path: "/duplicados", page: lazy(() => import("@/pages/duplicates/DuplicatesPage").then((m) => ({ default: m.DuplicatesPage }))) },
     { path: "/importar", page: lazy(() => import("@/pages/imports/ImportPage").then((m) => ({ default: m.ImportPage }))) },
     { path: "/contactos/:id", page: lazy(() => import("@/pages/contacts/ContactDetailPage").then((m) => ({ default: m.ContactDetailPage }))) },

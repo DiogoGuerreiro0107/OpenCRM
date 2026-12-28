@@ -173,7 +173,7 @@ export class ServiceCasesService implements OnApplicationBootstrap {
    * 9a), a marca, o modelo e a série vêm dele, a garantia da data (se o pedido não a disser) e, sem cliente no pedido,
    * o cliente também.
    */
-  async create(dto: CreateServiceCaseDto, actorId: string) {
+  async create(dto: CreateServiceCaseDto, actorId: string, opts: { notify?: "always" } = {}) {
     await this.ensureSteps();
     const problem = dto.reportedProblem.trim();
     const title = dto.title?.trim() || (problem.length > 80 ? `${problem.slice(0, 77)}...` : problem);
@@ -181,7 +181,7 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     const companyId = link ? link.companyId ?? undefined : dto.companyId;
     const contactId = link ? link.contactId ?? undefined : dto.contactId;
     const task = await this.tasks.create(
-      { title, typeId: SERVICE_TYPE, companyId, contactId, assigneeId: dto.assigneeId, dueDate: dto.dueDate, priority: dto.priority },
+      { title, typeId: SERVICE_TYPE, companyId, contactId, assigneeId: dto.assigneeId, dueDate: dto.dueDate, priority: dto.priority, notify: opts.notify },
       actorId,
       undefined,
       async (workItemId) => {

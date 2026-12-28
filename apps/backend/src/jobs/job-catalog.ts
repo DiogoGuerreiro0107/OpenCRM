@@ -166,6 +166,28 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: false,
   },
+  "notifications.deliver": {
+    id: "notifications.deliver",
+    label: "Entrega das notificações",
+    description: "Entrega os lembretes das tarefas que chegaram à hora e envia os emails das notificações.",
+    extension: null,
+    cron: CronExpression.EVERY_MINUTE,
+    scheduleText: "De minuto a minuto",
+    timeoutMs: 5 * MIN,
+    pauseAfterFailures: 20,
+    recordIdleRuns: false,
+  },
+  "notifications.purge": {
+    id: "notifications.purge",
+    label: "Limpeza das notificações",
+    description: "Apaga as notificações lidas com mais de 90 dias e todas as que têm mais de um ano.",
+    extension: null,
+    cron: "0 40 3 * * *",
+    scheduleText: "Todos os dias às 3:40",
+    timeoutMs: 5 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: true,
+  },
 } as const satisfies Record<string, JobDefinition>;
 
 export type JobId = keyof typeof JOBS;
