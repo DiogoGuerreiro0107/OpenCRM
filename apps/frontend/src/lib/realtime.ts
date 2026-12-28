@@ -41,8 +41,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // As notificações de quem está ligado (Fase 10a): o aviso só chega à sala dele.
   notifications: ["notifications"],
   zadarma: ["call-records"],
-  // O responsável direto muda a equipa de alguém e, com ela, o que vê (Fase 10b1).
-  users: ["users", "time-entries", "leads", "deals", "dashboard-summary", "agenda", "duplicates"],
+  // O responsável direto muda a equipa de alguém e, com ela, o que vê (Fases 10b1 e 10b2) e se tem equipa.
+  users: ["users", "permissions", "time-entries", "leads", "deals", "dashboard-summary", "agenda", "duplicates", "tasks", "service-cases", "task-recurrences"],
   // Um administrador ligou/desligou um módulo: menu, rotas e dashboard de todas as sessões atualizam-se.
   modules: ["modules", "dashboard-summary", "agenda"],
   "api-keys": ["api-keys"],
@@ -54,7 +54,7 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   webhooks: ["webhooks"],
   // Um administrador mudou permissões: os botões de todas as sessões ajustam-se sem recarregar.
   // Os âmbitos de leitura (Fase 10b1) mudam o que as listas mostram.
-  permissions: ["permissions", "products", "leads", "deals", "dashboard-summary", "agenda", "duplicates"],
+  permissions: ["permissions", "products", "leads", "deals", "dashboard-summary", "agenda", "duplicates", "tasks", "service-cases", "task-recurrences", "time-entries"],
   // Catálogo de produtos (Fase 5a).
   // Os fornecedores dos produtos mudam as sugestões de compra (Fase 6c).
   products: ["products", "stock", "purchase-suggestions"],

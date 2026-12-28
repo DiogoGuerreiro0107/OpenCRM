@@ -28,7 +28,7 @@ function formatDue(iso: string | null) {
 interface WorkItemBoardProps {
   type: WorkItemType;
   /** Filtros da página (pesquisa, responsável), os mesmos da lista. */
-  filters: Pick<TaskFilters, "search" | "assigneeId">;
+  filters: Pick<TaskFilters, "search" | "assigneeId" | "assignedTo">;
   onTaskClick: (task: Task) => void;
   onAdd?: (stepId: string) => void;
   /** Sem permissão para alterar tarefas: não se arrasta (consultar continua). */
@@ -45,7 +45,7 @@ export function WorkItemBoard({ type, filters, onTaskClick, onAdd, readOnly = fa
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   const counts = useQuery({
-    queryKey: ["tasks", "board", type.id, filters.search, filters.assigneeId],
+    queryKey: ["tasks", "board", type.id, filters.search, filters.assigneeId, filters.assignedTo],
     queryFn: () => getTaskBoard({ typeId: type.id, ...filters }),
   });
   const countOf = new Map((counts.data ?? []).map((c) => [c.stepId, c.count]));
@@ -95,7 +95,7 @@ export function WorkItemBoard({ type, filters, onTaskClick, onAdd, readOnly = fa
 interface StepColumnProps {
   type: WorkItemType;
   step: WorkItemStep;
-  filters: Pick<TaskFilters, "search" | "assigneeId">;
+  filters: Pick<TaskFilters, "search" | "assigneeId" | "assignedTo">;
   total: number;
   onTaskClick: (task: Task) => void;
   onAdd?: () => void;
@@ -105,7 +105,7 @@ interface StepColumnProps {
 
 function StepColumn({ type, step, filters, total, onTaskClick, onAdd, dragDisabled, pendingTaskId }: StepColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: step.id });
-  const column = usePagedList(["tasks", "board-column", type.id, step.id, filters.search, filters.assigneeId], (cursor) =>
+  const column = usePagedList(["tasks", "board-column", type.id, step.id, filters.search, filters.assigneeId, filters.assignedTo], (cursor) =>
     listTasks({ typeId: type.id, stepId: step.id, ...filters, cursor, limit: COLUMN_PAGE }),
   );
 

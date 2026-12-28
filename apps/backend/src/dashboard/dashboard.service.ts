@@ -17,10 +17,11 @@ export class DashboardService {
     private readonly scopes: ScopesService,
   ) {}
 
-  /** Os indicadores das leads e dos negócios contam só o que quem lê vê (Fase 10b1). */
+  /** Os indicadores das leads, dos negócios (Fase 10b1) e das tarefas (Fase 10b2) contam só o que quem lê vê. */
   async getSummary(viewer?: Viewer) {
     const leadScope = await this.scopes.leadWhere(viewer);
     const dealScope = await this.scopes.dealWhere(viewer);
+    const taskScope = await this.scopes.workItemWhere(viewer);
     // Indicadores de um módulo desligado não se calculam nem se devolvem (ficam a null).
     const leadsOn = this.modules.isEnabled("leads");
     const dealsOn = this.modules.isEnabled("deals");
@@ -43,10 +44,10 @@ export class DashboardService {
       this.prisma.contact.count(),
       leadsOn ? this.prisma.lead.count({ where: { AND: [leadScope, { status: "NOVO" }] } }) : Promise.resolve(null),
       this.prisma.workItem.count({
-        where: { status: { in: OPEN_WORK_ITEM_STATUSES }, dueDate: { gte: startOfToday, lt: startOfTomorrow } },
+        where: { AND: [taskScope, { status: { in: OPEN_WORK_ITEM_STATUSES }, dueDate: { gte: startOfToday, lt: startOfTomorrow } }] },
       }),
       this.prisma.workItem.count({
-        where: { status: { in: OPEN_WORK_ITEM_STATUSES }, dueDate: { lt: startOfToday } },
+        where: { AND: [taskScope, { status: { in: OPEN_WORK_ITEM_STATUSES }, dueDate: { lt: startOfToday } }] },
       }),
       dealsOn
         ? this.prisma.deal.count({ where: { AND: [dealScope, { stage: OPEN_STEP_WHERE, updatedAt: { lt: staleThreshold } }] } })

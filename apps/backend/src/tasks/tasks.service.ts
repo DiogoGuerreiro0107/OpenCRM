@@ -17,6 +17,9 @@ import { foldSearch } from "../common/search-text";
 import { isTimeZone, isUnknownTimeZoneError } from "../common/time-zone";
 import { lockedTransaction } from "../common/locked-transaction";
 import { NotificationsService } from "../notifications/notifications.service";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
+import { inAssignees } from "../auth/scope-sql";
 
 const TASK_INCLUDE = {
   type: { select: { id: true, name: true, icon: true, color: true } },
@@ -102,7 +105,13 @@ export class TasksService implements OnModuleInit {
     private readonly types: WorkItemTypesService,
     private readonly modules: ModulesService,
     private readonly notifications: NotificationsService,
+    private readonly scopes: ScopesService,
   ) {}
+
+  /** Os filtros da pergunta mais o âmbito de leitura e «As minhas» / «Da minha equipa» (Fase 10b2). */
+  private async scopedWhere(query: TaskFiltersDto, viewer?: Viewer): Promise<Prisma.WorkItemWhereInput> {
+    return { AND: [this.filtersWhere(query), await this.scopes.workItemWhere(viewer, query.assignedTo)] };
+  }
 
   /** A proposta de uma tarefa (Fase 8c): tem de existir, com o módulo das propostas ligado. */
   private async assertProposal(proposalId: string | null | undefined) {
@@ -146,8 +155,8 @@ export class TasksService implements OnModuleInit {
   }
 
   /** Página da lista de tarefas (ou de uma coluna do quadro, com `stepId`). */
-  findAll(query: QueryTasksDto) {
-    const where = this.filtersWhere(query);
+  async findAll(query: QueryTasksDto, viewer?: Viewer) {
+    const where = await this.scopedWhere(query, viewer);
     return readPage(
       TASK_KEY,
       query,
@@ -164,7 +173,7 @@ export class TasksService implements OnModuleInit {
    * A resposta tem no máximo dias × CALENDAR_PER_DAY tarefas, seja qual for o volume (medido: 4 451 tarefas em 6
    * semanas demoravam 434 ms a devolver, para a grelha mostrar 3 por dia).
    */
-  async findCalendar(query: QueryTaskCalendarDto) {
+  async findCalendar(query: QueryTaskCalendarDto, viewer?: Viewer) {
     const from = new Date(query.from);
     const to = new Date(query.to);
     const days = (to.getTime() - from.getTime()) / 86_400_000;
@@ -175,6 +184,7 @@ export class TasksService implements OnModuleInit {
     if (!isTimeZone(tz)) throw new BadRequestException("Fuso horário desconhecido");
     const assignee = query.assigneeId ? Prisma.sql`AND t."assigneeId" = ${query.assigneeId}` : Prisma.empty;
     const type = query.typeId ? Prisma.sql`AND t."typeId" = ${query.typeId}` : Prisma.empty;
+    const scope = inAssignees(`t."assigneeId"`, await this.scopes.workItemAssignees(viewer, query.assignedTo));
     // O prazo está guardado em UTC; o dia conta-se no fuso do browser, como a grelha.
     const rows = await this.prisma
       .$queryRaw<Array<{ id: string; day: string; n: bigint }>>`
@@ -184,7 +194,7 @@ export class TasksService implements OnModuleInit {
           count(*) OVER (PARTITION BY d.day) AS n
         FROM "WorkItem" t
         CROSS JOIN LATERAL (SELECT to_char((t."agendaAt" AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day) d
-        WHERE t."agendaAt" >= ${from} AND t."agendaAt" <= ${to} ${assignee} ${type}
+        WHERE t."agendaAt" >= ${from} AND t."agendaAt" <= ${to} ${assignee} ${type} ${scope}
       ) x
       WHERE rn <= ${CALENDAR_PER_DAY}`
       .catch((err: unknown) => {
@@ -202,8 +212,8 @@ export class TasksService implements OnModuleInit {
   }
 
   /** Quadro de um tipo com passos: quantas tarefas há em cada passo, com os mesmos filtros da lista. */
-  async board(query: QueryTaskBoardDto) {
-    const grouped = await this.prisma.workItem.groupBy({ by: ["stepId"], where: this.filtersWhere(query), _count: { _all: true } });
+  async board(query: QueryTaskBoardDto, viewer?: Viewer) {
+    const grouped = await this.prisma.workItem.groupBy({ by: ["stepId"], where: await this.scopedWhere(query, viewer), _count: { _all: true } });
     return grouped.filter((g) => g.stepId).map((g) => ({ stepId: g.stepId as string, count: g._count._all }));
   }
 

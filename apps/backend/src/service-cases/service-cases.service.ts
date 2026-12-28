@@ -15,6 +15,8 @@ import { EquipmentService } from "../equipment/equipment.service";
 import { SlaService, slaOpenFilter } from "../sla/sla.service";
 import { equipmentCode, warrantyState } from "../equipment/equipment-rules";
 import { CreateServiceCaseDto, QueryServiceCasesDto, UpdateServiceCaseDto } from "./dto/service-case.dto";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 /** Tipo de tarefa das assistências (tipo do sistema desde a Fase 2a). */
 export const SERVICE_TYPE = SERVICE_CASE_TYPE;
@@ -77,6 +79,7 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     private readonly automations: AutomationsService,
     private readonly equipment: EquipmentService,
     private readonly sla: SlaService,
+    private readonly scopes: ScopesService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -130,7 +133,7 @@ export class ServiceCasesService implements OnApplicationBootstrap {
     return this.view(serviceCase);
   }
 
-  async findPage(query: QueryServiceCasesDto) {
+  async findPage(query: QueryServiceCasesDto, viewer?: Viewer) {
     const workItem: Prisma.WorkItemWhereInput = {};
     if (query.state === "open") workItem.status = { in: OPEN_WORK_ITEM_STATUSES };
     if (query.state === "closed") workItem.status = { notIn: OPEN_WORK_ITEM_STATUSES };
@@ -162,8 +165,10 @@ export class ServiceCasesService implements OnApplicationBootstrap {
         { workItem: { contact: { name: contains } } },
       ];
     }
+    // Âmbito de leitura e «As minhas» / «Da minha equipa» (Fase 10b2), pela tarefa da assistência.
+    const scoped: Prisma.ServiceCaseWhereInput = { AND: [where, { workItem: await this.scopes.workItemWhere(viewer, query.assignedTo) }] };
     const page = await readPage(LIST_KEY, query, (after, take) =>
-      this.prisma.serviceCase.findMany({ where: after ? { AND: [where, after] } : where, orderBy: orderByKey(LIST_KEY), take, include: INCLUDE }),
+      this.prisma.serviceCase.findMany({ where: after ? { AND: [scoped, after] } : scoped, orderBy: orderByKey(LIST_KEY), take, include: INCLUDE }),
     );
     return { ...page, items: page.items.map((c) => this.view(c, now)) };
   }

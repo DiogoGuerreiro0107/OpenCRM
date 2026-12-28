@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { ModuleId } from "../modules/module-manifest";
 import { PrismaService } from "../prisma/prisma.service";
 import { isOpenStatus } from "../tasks/work-item-status";
+import { inAssignees } from "../auth/scope-sql";
 
 /**
  * Fontes da agenda (Fase 2d, docs/plano-fase-2-itens-de-trabalho.md). Cada fonte devolve, num intervalo, as primeiras
@@ -40,6 +41,10 @@ export interface AgendaQuery {
   typeId?: string;
   /** Responsáveis das leads que quem lê vê (Fase 10b1); `null` = todas. As leads sem responsável veem-se sempre. */
   leadOwners: string[] | null;
+  /** Responsáveis das tarefas a mostrar: o âmbito (Fase 10b2) e «As minhas» / «Da minha equipa»; `null` = todas. */
+  taskAssignees: string[] | null;
+  /** «As minhas» / «Da minha equipa» nas leads (só as com responsável); `null` = sem filtro. */
+  mine: string[] | null;
 }
 
 export interface AgendaSource {
@@ -67,6 +72,7 @@ export const AGENDA_SOURCES = {
     fetch: async (prisma, q) => {
       const assignee = q.assigneeId ? Prisma.sql`AND t."assigneeId" = ${q.assigneeId}` : Prisma.empty;
       const type = q.typeId ? Prisma.sql`AND t."typeId" = ${q.typeId}` : Prisma.empty;
+      const scope = inAssignees(`t."assigneeId"`, q.taskAssignees);
       const rows = await prisma.$queryRaw<Ranked[]>`
         SELECT id, day, n FROM (
           SELECT t.id, d.day,
@@ -74,7 +80,7 @@ export const AGENDA_SOURCES = {
             count(*) OVER (PARTITION BY d.day) AS n
           FROM "WorkItem" t
           CROSS JOIN LATERAL (SELECT to_char((t."agendaAt" AT TIME ZONE 'UTC') AT TIME ZONE ${q.tz}, 'YYYY-MM-DD') AS day) d
-          WHERE t."agendaAt" >= ${q.from} AND t."agendaAt" <= ${q.to} ${assignee} ${type}
+          WHERE t."agendaAt" >= ${q.from} AND t."agendaAt" <= ${q.to} ${assignee} ${type} ${scope}
         ) x
         WHERE rn <= ${q.perDay}`;
       const dayOf = new Map(rows.map((r) => [r.id, r.day]));
@@ -112,6 +118,7 @@ export const AGENDA_SOURCES = {
       const scope = q.leadOwners
         ? Prisma.sql`AND (l."responsavelId" IN (${Prisma.join(q.leadOwners)}) OR l."responsavelId" IS NULL)`
         : Prisma.empty;
+      const mine = inAssignees(`l."responsavelId"`, q.mine);
       const rows = await prisma.$queryRaw<Ranked[]>`
         SELECT id, day, n FROM (
           SELECT l.id, d.day,
@@ -120,7 +127,7 @@ export const AGENDA_SOURCES = {
           FROM "Lead" l
           CROSS JOIN LATERAL (SELECT to_char(l."nextActionAt", 'YYYY-MM-DD') AS day) d
           WHERE l."nextActionAt" >= ${q.fromDay}::date AND l."nextActionAt" < (${q.toDay}::date + 1)
-            AND l.status::text IN (${Prisma.join([...OPEN_LEAD_STATUSES])}) ${assignee} ${scope}
+            AND l.status::text IN (${Prisma.join([...OPEN_LEAD_STATUSES])}) ${assignee} ${scope} ${mine}
         ) x
         WHERE rn <= ${q.perDay}`;
       const dayOf = new Map(rows.map((r) => [r.id, r.day]));

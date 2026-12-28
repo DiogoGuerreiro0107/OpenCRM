@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a e 10b1 feitos a 2026-12-28; 10b2 a seguir). Põe em prática o
+**Estado:** em curso (10a, 10b1 e 10b2 feitos a 2026-12-28; 10c a seguir). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -311,3 +311,92 @@ módulo que as usa (10e ponto, 10f chat): sem um consumidor, ficariam por provar
   - com `TEAM`, a pessoa vê também os seus (não só os da equipa).
 - **Por fazer:** o ensaio da migração numa cópia da base de dados de desenvolvimento (o modo automático não permite
   criá-la daqui); a migração só acrescenta (uma coluna opcional, um enum e uma tabela), sem mexer em dados.
+
+## Pacote 10b2 — Âmbitos nas tarefas e assistências (plano, 2026-12-28)
+
+Aplica o avaliador do 10b1 (`ScopesService`) ao trabalho do dia a dia. Sem migração: a configuração usa a tabela
+`ReadScopeSetting` com uma área nova.
+
+### Área
+- **Uma área nova, «Tarefas e assistências»** (`workItems`), pelo responsável (`assigneeId`). As assistências são
+  tarefas com dados próprios (a mesma tabela `WorkItem`), aparecem também na lista das tarefas e mudam de mãos da
+  mesma forma; uma área só evita que a mesma linha seja visível numa lista e não na outra.
+- **Decisão a rever:** se um papel tiver de ver todas as assistências mas só as suas tarefas, parte-se em duas áreas
+  (o filtro passa a depender de a tarefa ter assistência).
+- A tarefa tem sempre responsável (`assigneeId` obrigatório), por isso não há o caso «sem responsável» das leads.
+- Por omissão `ALL`; o Administrador vê sempre tudo; o código do sistema (tarefas agendadas, automações, SLA,
+  recorrências, notificações) vê tudo.
+
+### Onde se aplica
+- **Tarefas:**
+  - lista paginada, calendário e quadro (as contagens por passo);
+  - ficha, alterar e eliminar (`404` fora do âmbito);
+  - checklist da tarefa (ler, acrescentar, marcar, tirar);
+  - repetição (configurar e parar) e a lista das séries (só as séries com alguma tarefa visível).
+- **Assistências:** lista, ficha, alterar, criar a ficha do equipamento e as peças (ler, acrescentar, alterar, tirar).
+- **Registo de tempo:**
+  - o resumo e a lista de uma tarefa, e iniciar ou lançar tempo numa tarefa, pedem que ela seja visível;
+  - a lista geral mostra os registos das tarefas visíveis e sempre os do próprio;
+  - alterar e apagar um registo seguem as regras que já existem (do próprio, ou do Administrador): os registos são de
+    quem os fez.
+- **Registos ligados:** timeline (`TASK`) e campos personalizados (`WORK_ITEM`) de uma tarefa; mensagens da entrada
+  por email de uma tarefa.
+- **Dashboard:** tarefas de hoje e atrasadas.
+- **Agenda:** as tarefas.
+- **Indicadores das assistências:** abertas por passo, criadas, concluídas e canceladas, tempos, horas, peças e SLA
+  contam só as assistências visíveis (o filtro do responsável continua a funcionar dentro do âmbito).
+- **Não se aplica:** a API pública; os nomes das tarefas mostrados noutros registos; o temporizador ativo do próprio
+  (é dele).
+
+### Filtro «A minha equipa»
+- Nas tarefas (lista, calendário e quadro), nas assistências e na agenda, o filtro do responsável ganha duas opções
+  rápidas: «As minhas» e «Da minha equipa» (eu e quem está abaixo de mim).
+- É um filtro, não uma permissão: junta-se ao âmbito (um chefe com `ALL` usa-o para ver só a equipa).
+- API: `assignedTo=ME|TEAM` nas listas (combinável com `assigneeId`, que continua a escolher uma pessoa).
+- `GET /me/permissions` passa a dizer se a pessoa tem equipa (`hasTeam`), para só mostrar a opção a quem a tem.
+
+### Interface
+- Configurações › Permissões: a linha nova «Tarefas e assistências» na secção «O que cada papel vê».
+- Aviso por baixo do título nas tarefas, nas assistências e na agenda quando o âmbito não é `ALL`.
+- As opções «As minhas» e «Da minha equipa» no filtro do responsável.
+
+### Validação prevista
+- **Unitários:** o teste estrutural das rotas passa a incluir as tarefas, as assistências, as checklists das
+  tarefas, as repetições e o registo de tempo.
+- **e2e:** cada ponto acima com `OWN` e `TEAM` (`404` fora do âmbito); o filtro `assignedTo`; as contagens do
+  dashboard e dos indicadores.
+- **Prova por mutação:** cada ponto de aplicação (com tempo limite por mutação).
+- **No browser:** um Técnico com `OWN` (tarefas, assistências, agenda, dashboard) e um chefe com «Da minha equipa».
+
+### Execução do 10b2 (2026-12-28)
+- **Backend:**
+  - área `workItems` em `auth/read-scopes.ts`; no `ScopesService`, o filtro das tarefas (`workItemWhere`), a lista de
+    responsáveis para as perguntas em SQL (`workItemAssignees`, com `auth/scope-sql.ts`) e o `canSee` das tarefas
+    (`TASK` e `WORK_ITEM`);
+  - aplicado nas tarefas (lista, calendário, quadro, ficha, alterar, eliminar), assistências (lista, ficha, alterar,
+    equipamento, peças), checklists e repetições das tarefas, registo de tempo, emails de uma tarefa, dashboard,
+    agenda e indicadores das assistências (incluindo tempos, horas, peças e SLA);
+  - `assignedTo=ME|TEAM` nas tarefas, assistências e agenda; `hasTeam` em `GET /me/permissions`;
+  - sem migração.
+- **Frontend:**
+  - o seletor «Todas / As minhas / Da minha equipa» nas tarefas (lista, calendário e quadro), assistências e agenda
+    («Da minha equipa» só a quem tem equipa);
+  - o aviso do âmbito nas tarefas, assistências, indicadores e agenda;
+  - a linha «Tarefas e assistências» aparece sozinha em «O que cada papel vê».
+- **Testes antigos:** os dois testes dos âmbitos limpam a configuração no fim. A app da suíte seguinte carrega-a ao
+  arrancar, antes de limpar a base, e o SLA falhava (o Comercial ficava a ver só as suas assistências).
+- **Validação:**
+  - **unitários:** 632 (16 em `read-scopes.spec.ts`: o teste estrutural com as rotas novas e o auxiliar de SQL);
+  - **e2e:** bateria completa com 794 (5 em `read-scopes-work.e2e-spec.ts`); sem drift; typecheck, `vite build` e
+    imagens Docker;
+  - **browser:**
+    - como Administrador: a linha nova na configuração;
+    - como Comercial com «Os seus»: só a sua tarefa e assistência (lista e assistências), com o aviso; o dashboard
+      com 1 tarefa de hoje e 0 atrasadas; a agenda; «Da minha equipa» oferecido (tem alguém abaixo);
+    - como Backoffice (chefe) com «Da equipa»: as tarefas e assistências da equipa (diretos e indiretos), «As minhas»
+      vazio, os indicadores e a agenda com «Da minha equipa».
+- **Prova por mutação:** 56 de 56 apanhadas. Antes disso, acrescentou-se:
+  - o cruzamento do âmbito com «As minhas» (um chefe com «Da equipa» que filtra pelas suas);
+  - o auxiliar de SQL com uma lista vazia (teste unitário: o âmbito e o filtro incluem sempre o próprio, por isso a
+    lista vazia não acontece pela API);
+  - o tempo de resolução e o SLA dos indicadores (uma política geral, prazos passados e uma assistência resolvida).

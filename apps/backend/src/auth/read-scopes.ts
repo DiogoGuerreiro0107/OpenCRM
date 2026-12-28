@@ -16,6 +16,11 @@ export const READ_AREAS = {
     description: "Pelo responsável do negócio.",
     entityType: "DEAL",
   },
+  workItems: {
+    label: "Tarefas e assistências",
+    description: "Pelo responsável da tarefa ou da assistência (Fase 10b2).",
+    entityType: "WORK_ITEM",
+  },
 } as const;
 
 export type ReadArea = keyof typeof READ_AREAS;
@@ -29,6 +34,13 @@ export interface Viewer {
 }
 
 export const DEFAULT_READ_SCOPE: ReadScope = "ALL";
+
+/** Filtro «As minhas» / «Da minha equipa» nas listas das tarefas, assistências e agenda (Fase 10b2). */
+export const ASSIGNED_TO = ["ME", "TEAM"] as const;
+export type AssignedTo = (typeof ASSIGNED_TO)[number];
+
+/** Tipos de registo que são tarefas: a timeline usa `TASK`, os campos personalizados `WORK_ITEM`. */
+export const WORK_ITEM_ENTITY_TYPES = ["TASK", "WORK_ITEM"];
 /** O Administrador vê sempre tudo (não configurável, como as escritas). */
 export const ALWAYS_SEES_ALL: Role = "ADMINISTRADOR";
 

@@ -45,6 +45,8 @@ describe("Hierarquia e âmbitos de leitura (e2e)", () => {
   });
 
   afterAll(async () => {
+    // A configuração dos âmbitos fica na base: a app da suíte seguinte carrega-a ao arrancar, antes de limpar a base.
+    await prisma().readScopeSetting.deleteMany();
     await app.close();
   });
 
@@ -96,7 +98,7 @@ describe("Hierarquia e âmbitos de leitura (e2e)", () => {
     await api().get("/permissions/read-scopes").set("Authorization", carla).expect(403);
     await setScope("leads", "COMERCIAL", "OWN", carla).expect(403);
     const initial = (await api().get("/permissions/read-scopes").set("Authorization", admin).expect(200)).body;
-    expect(initial.map((a: { area: string }) => a.area)).toEqual(["leads", "deals"]);
+    expect(initial.map((a: { area: string }) => a.area)).toEqual(["leads", "deals", "workItems"]);
     expect(initial[0]).toMatchObject({ label: "Leads", isDefault: true, scopes: { ADMINISTRADOR: "ALL", COMERCIAL: "ALL", LEITURA_APENAS: "ALL" } });
 
     expect((await setScope("leads", "ADMINISTRADOR", "OWN").expect(400)).body.message).toBe("O Administrador vê sempre tudo (não pode ser restringido)");
@@ -107,8 +109,8 @@ describe("Hierarquia e âmbitos de leitura (e2e)", () => {
     const after = (await setScope("leads", "COMERCIAL", "OWN").expect(200)).body;
     expect(after[0]).toMatchObject({ isDefault: false, scopes: { COMERCIAL: "OWN", BACKOFFICE: "ALL" } });
     expect(await prisma().auditEvent.count({ where: { action: "read_scope.updated" } })).toBe(1);
-    expect((await api().get("/me/permissions").set("Authorization", carla).expect(200)).body.readScopes).toEqual({ leads: "OWN", deals: "ALL" });
-    expect((await api().get("/me/permissions").set("Authorization", admin).expect(200)).body.readScopes).toEqual({ leads: "ALL", deals: "ALL" });
+    expect((await api().get("/me/permissions").set("Authorization", carla).expect(200)).body.readScopes).toEqual({ leads: "OWN", deals: "ALL", workItems: "ALL" });
+    expect((await api().get("/me/permissions").set("Authorization", admin).expect(200)).body.readScopes).toEqual({ leads: "ALL", deals: "ALL", workItems: "ALL" });
 
     // Voltar a ALL apaga a linha (é a predefinição).
     await setScope("leads", "COMERCIAL", "ALL").expect(200);
@@ -122,7 +124,7 @@ describe("Hierarquia e âmbitos de leitura (e2e)", () => {
     // Mesmo com uma linha para o Administrador posta à mão na base de dados, ele continua a ver tudo.
     await prisma().readScopeSetting.create({ data: { area: "leads", role: "ADMINISTRADOR", scope: "OWN" } });
     await app.get(ScopesService).reload();
-    expect((await api().get("/me/permissions").set("Authorization", admin).expect(200)).body.readScopes).toEqual({ leads: "ALL", deals: "ALL" });
+    expect((await api().get("/me/permissions").set("Authorization", admin).expect(200)).body.readScopes).toEqual({ leads: "ALL", deals: "ALL", workItems: "ALL" });
     expect((await api().get("/permissions/read-scopes").set("Authorization", admin).expect(200)).body[0].scopes.ADMINISTRADOR).toBe("ALL");
     await prisma().readScopeSetting.deleteMany();
     await app.get(ScopesService).reload();

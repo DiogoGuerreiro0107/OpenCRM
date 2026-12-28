@@ -213,6 +213,8 @@ export class EmailIntakeService implements OnModuleInit {
     if (!query.workItemId === !query.leadId) throw new BadRequestException("Indica a tarefa ou a lead");
     // Os emails de uma lead fora do âmbito de quem lê (Fase 10b1): `404`, como a ficha.
     if (query.leadId) await this.scopes.assertVisible(viewer, "LEAD", query.leadId, "Lead não encontrado");
+    // E os de uma tarefa fora do âmbito (Fase 10b2).
+    if (query.workItemId) await this.scopes.assertVisible(viewer, "TASK", query.workItemId, "Tarefa não encontrada");
     const rows = await this.prisma.emailIntake.findMany({
       where: { status: { in: LINKED }, ...(query.workItemId ? { workItemId: query.workItemId } : { leadId: query.leadId }) },
       orderBy: [{ message: { sentAt: "desc" } }, { id: "desc" }],

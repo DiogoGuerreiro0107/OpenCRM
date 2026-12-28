@@ -15,6 +15,8 @@ import {
   MAX_ENTRY_HOURS,
 } from "./time-entry-rules";
 import { CreateTimeEntryDto, DeleteTimeEntryDto, QueryTimeEntriesDto, StartTimerDto, StopTimerDto, UpdateTimeEntryDto } from "./dto/time-entry.dto";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 /** Quem faz o pedido. */
 export interface Actor {
@@ -50,6 +52,7 @@ export class TimeEntriesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly automations: AutomationsService,
+    private readonly scopes: ScopesService,
   ) {}
 
   private view<T extends { startedAt: Date; endedAt: Date | null; runningUserId?: string | null }>(entry: T, now = new Date()) {
@@ -192,8 +195,11 @@ export class TimeEntriesService {
     await this.prisma.timelineEvent.create({ data: { entityType: "TASK", entityId: entry.workItemId, type: "SYSTEM", description, userId: actor.userId } });
   }
 
-  async findPage(query: QueryTimeEntriesDto) {
-    const where: Prisma.TimeEntryWhereInput = {};
+  /** Os registos das tarefas que a pessoa vê e sempre os seus (Fase 10b2): os registos são de quem os fez. */
+  async findPage(query: QueryTimeEntriesDto, viewer?: Viewer) {
+    const visible = await this.scopes.workItemWhere(viewer);
+    const where: Prisma.TimeEntryWhereInput =
+      viewer && Object.keys(visible).length ? { OR: [{ userId: viewer.userId }, { workItem: visible }] } : {};
     if (query.workItemId) where.workItemId = query.workItemId;
     if (query.userId) where.userId = query.userId;
     if (query.from || query.to) where.startedAt = { gte: query.from ? new Date(query.from) : undefined, lt: query.to ? new Date(query.to) : undefined };

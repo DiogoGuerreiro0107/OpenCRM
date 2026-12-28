@@ -1,6 +1,8 @@
 import { Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AgendaEntry, AgendaSourceId } from "@opencrm/shared-types";
+import type { AgendaEntry, AgendaSourceId, AssignedTo } from "@opencrm/shared-types";
+import { AssignedToSelect } from "@/components/AssignedToSelect";
+import { ScopeNote } from "@/components/ScopeNote";
 import { getAgenda } from "@/lib/agenda-api";
 import { listWorkItemTypes } from "@/lib/work-item-types-api";
 import { useCanWrite } from "@/lib/useCanWrite";
@@ -79,6 +81,7 @@ export function AgendaPage() {
   const [view, setView] = useState<View>("month");
   const [anchor, setAnchor] = useState(() => new Date());
   const [assigneeId, setAssigneeId] = useState("");
+  const [assignedTo, setAssignedTo] = useState<AssignedTo | "">("");
   const [typeId, setTypeId] = useState("");
   const [hidden, setHidden] = useState<AgendaSourceId[]>([]);
   const [opening, setOpening] = useState<{ source: AgendaSourceId; id: string } | null>(null);
@@ -88,8 +91,9 @@ export function AgendaPage() {
   const range = rangeOf(view, anchor);
   const wanted = sources.map((s) => s.id).filter((id) => !hidden.includes(id));
   const agenda = useQuery({
-    queryKey: ["agenda", view, range.from, range.to, assigneeId, typeId, wanted.join(",")],
-    queryFn: () => getAgenda({ from: range.from, to: range.to, perDay: PER_DAY[view], sources: wanted, assigneeId: assigneeId || undefined, typeId: typeId || undefined }),
+    queryKey: ["agenda", view, range.from, range.to, assigneeId, assignedTo, typeId, wanted.join(",")],
+    queryFn: () =>
+      getAgenda({ from: range.from, to: range.to, perDay: PER_DAY[view], sources: wanted, assigneeId: assigneeId || undefined, assignedTo: assignedTo || undefined, typeId: typeId || undefined }),
     enabled: wanted.length > 0,
   });
   const entriesByDay = new Map<string, AgendaEntry[]>();
@@ -135,7 +139,10 @@ export function AgendaPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Agenda</h1>
+        <div>
+          <h1 className="text-2xl font-semibold">Agenda</h1>
+          <ScopeNote area="workItems" />
+        </div>
         <div className="flex overflow-hidden rounded-md border border-border" role="group" aria-label="Vista">
           {(Object.keys(VIEW_LABELS) as View[]).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cn("px-3 py-1.5 text-sm", view === v ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>
@@ -146,6 +153,7 @@ export function AgendaPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <AssignedToSelect value={assignedTo} onChange={setAssignedTo} allLabel="De todos" mineLabel="Minhas" />
         <UserPicker aria-label="Responsável" value={assigneeId} onChange={(id) => setAssigneeId(id)} emptyLabel="Todos os responsáveis" className="w-56" />
         <Select aria-label="Tipo de tarefa" value={typeId} onChange={(e) => setTypeId(e.target.value)} className="w-48">
           <option value="">Todos os tipos</option>

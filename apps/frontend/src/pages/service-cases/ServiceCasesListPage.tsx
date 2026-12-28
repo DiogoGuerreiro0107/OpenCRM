@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { ServiceCase } from "@opencrm/shared-types";
+import type { AssignedTo, ServiceCase } from "@opencrm/shared-types";
+import { AssignedToSelect } from "@/components/AssignedToSelect";
+import { ScopeNote } from "@/components/ScopeNote";
 import { listServiceCases, SERVICE_TYPE } from "@/lib/service-cases-api";
 import { LoadMore, useDebounced, usePagedList } from "@/lib/pagination";
 import { useCanWrite } from "@/lib/useCanWrite";
@@ -36,20 +38,24 @@ export function ServiceCasesListPage() {
   const term = useDebounced(search.trim());
   const [state, setState] = useState<"open" | "closed" | "">("open");
   const [assigneeId, setAssigneeId] = useState("");
+  const [assignedTo, setAssignedTo] = useState<AssignedTo | "">("");
   const slaOn = useModuleEnabled("sla");
   const [slaFilter, setSlaFilter] = useState<"" | "AT_RISK" | "BREACHED">("");
   const sla = slaOn ? slaFilter : "";
   // O filtro do SLA só vê as em aberto (o servidor também o impõe).
   const shownState = sla ? "open" : state;
-  const list = usePagedList(["service-cases", "list", term, shownState, assigneeId, sla], (cursor) =>
-    listServiceCases({ search: term || undefined, state: shownState || undefined, assigneeId: assigneeId || undefined, sla: sla || undefined, cursor }),
+  const list = usePagedList(["service-cases", "list", term, shownState, assigneeId, assignedTo, sla], (cursor) =>
+    listServiceCases({ search: term || undefined, state: shownState || undefined, assigneeId: assigneeId || undefined, assignedTo: assignedTo || undefined, sla: sla || undefined, cursor }),
   );
   const columns = slaOn ? 8 : 7;
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Assistências</h1>
+        <div>
+          <h1 className="text-2xl font-semibold">Assistências</h1>
+          <ScopeNote area="workItems" />
+        </div>
         <div className="flex gap-2">
           <Button asChild variant="outline">
             <Link to="/assistencias/indicadores">Indicadores</Link>
@@ -63,6 +69,7 @@ export function ServiceCasesListPage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <Input aria-label="Pesquisar assistências" placeholder="Número, cliente, marca, modelo, série..." value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" />
+        <AssignedToSelect value={assignedTo} onChange={setAssignedTo} />
         <UserPicker aria-label="Responsável" value={assigneeId} onChange={(id) => setAssigneeId(id)} emptyLabel="Todos os responsáveis" className="w-56" />
         <div className="flex overflow-hidden rounded-md border border-border" role="group" aria-label="Estado">
           {STATES.map((s) => (

@@ -2144,4 +2144,6 @@ export interface NotificationPreference {
 
 /** O que cada papel vê numa área (Fase 10b1): os seus registos, os da equipa, ou todos. */
 export type ReadScope = "OWN" | "TEAM" | "ALL";
-export type ReadArea = "leads" | "deals";
+export type ReadArea = "leads" | "deals" | "workItems";
+/** Filtro «As minhas» / «Da minha equipa» nas tarefas, assistências e agenda (Fase 10b2). */
+export type AssignedTo = "ME" | "TEAM";

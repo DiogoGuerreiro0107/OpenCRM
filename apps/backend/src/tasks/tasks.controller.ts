@@ -36,23 +36,29 @@ export class TasksController {
     if (dealId) await this.scopes.assertVisible(user, "DEAL", dealId, "Negócio não encontrado");
   }
 
+  /** Uma tarefa fora do âmbito de leitura (Fase 10b2) não existe para quem pede: `404`. */
+  private assertTask(user: Viewer, id: string) {
+    return this.scopes.assertVisible(user, "TASK", id, "Tarefa não encontrada");
+  }
+
   @Get()
-  findAll(@Query() query: QueryTasksDto) {
-    return this.tasksService.findAll(query);
+  findAll(@Query() query: QueryTasksDto, @CurrentUser() user: Viewer) {
+    return this.tasksService.findAll(query, user);
   }
 
   @Get("calendar")
-  findCalendar(@Query() query: QueryTaskCalendarDto) {
-    return this.tasksService.findCalendar(query);
+  findCalendar(@Query() query: QueryTaskCalendarDto, @CurrentUser() user: Viewer) {
+    return this.tasksService.findCalendar(query, user);
   }
 
   @Get("board")
-  board(@Query() query: QueryTaskBoardDto) {
-    return this.tasksService.board(query);
+  board(@Query() query: QueryTaskBoardDto, @CurrentUser() user: Viewer) {
+    return this.tasksService.board(query, user);
   }
 
   @Get(":id")
-  findOne(@Param("id") id: string) {
+  async findOne(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    await this.assertTask(user, id);
     return this.tasksService.findOne(id);
   }
 
@@ -64,13 +70,15 @@ export class TasksController {
 
   @Patch(":id")
   async update(@Param("id") id: string, @Body() dto: UpdateTaskDto, @CurrentUser() user: Viewer) {
+    await this.assertTask(user, id);
     await this.assertDeal(user, dto.dealId);
     return this.tasksService.update(id, dto, user.userId);
   }
 
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param("id") id: string) {
+  async remove(@Param("id") id: string, @CurrentUser() user: Viewer) {
+    await this.assertTask(user, id);
     return this.tasksService.remove(id);
   }
 }

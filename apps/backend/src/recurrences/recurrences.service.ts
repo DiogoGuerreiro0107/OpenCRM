@@ -14,6 +14,8 @@ import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { DEFAULT_TIME_ZONE } from "../time-entries/time-entry-rules";
 import { QueryRecurrencesDto, RecurrenceInputDto } from "./dto/recurrence.dto";
 import { RecurrenceEnd, dueAfterClose, planSchedule, recurrenceSummary, scheduledDue, withinEnd } from "./recurrence-rules";
+import { ScopesService } from "../auth/scopes.service";
+import { Viewer } from "../auth/read-scopes";
 
 type Tx = Prisma.TransactionClient;
 
@@ -74,6 +76,7 @@ export class RecurrencesService implements OnModuleInit {
     private readonly modules: ModulesService,
     private readonly tasks: TasksService,
     private readonly jobs: JobsService,
+    private readonly scopes: ScopesService,
   ) {}
 
   onModuleInit() {
@@ -103,8 +106,10 @@ export class RecurrencesService implements OnModuleInit {
     };
   }
 
-  async findPage(query: QueryRecurrencesDto) {
-    const where: Prisma.TaskRecurrenceWhereInput = {};
+  /** As séries com alguma tarefa que a pessoa vê (Fase 10b2). */
+  async findPage(query: QueryRecurrencesDto, viewer?: Viewer) {
+    const visible = await this.scopes.workItemWhere(viewer);
+    const where: Prisma.TaskRecurrenceWhereInput = Object.keys(visible).length ? { AND: [{ tasks: { some: visible } }] } : {};
     const term = query.search?.trim();
     if (term) where.tasks = { some: { searchText: { contains: foldSearch(term) } } };
     if (query.status) where.status = query.status;

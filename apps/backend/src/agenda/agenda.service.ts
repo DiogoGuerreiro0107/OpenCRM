@@ -43,7 +43,12 @@ export class AgendaService {
     const perDay = query.perDay ?? 3;
     const sources = this.sourcesFor(query);
     const leadOwners = await this.scopes.visibleOwners(viewer, "leads");
-    const q = { from, to, fromDay: dayIn(from, tz), toDay: dayIn(to, tz), tz, perDay, assigneeId: query.assigneeId, typeId: query.typeId, leadOwners };
+    const taskAssignees = await this.scopes.workItemAssignees(viewer, query.assignedTo);
+    const mine = await this.scopes.assignedToIds(viewer, query.assignedTo);
+    const q = {
+      ...{ from, to, fromDay: dayIn(from, tz), toDay: dayIn(to, tz), tz, perDay },
+      ...{ assigneeId: query.assigneeId, typeId: query.typeId, leadOwners, taskAssignees, mine },
+    };
 
     const results = await Promise.all(sources.map((id) => (AGENDA_SOURCES[id] as AgendaSource).fetch(this.prisma, q))).catch((err: unknown) => {
       if (isUnknownTimeZoneError(err)) throw new BadRequestException("Fuso horário desconhecido");

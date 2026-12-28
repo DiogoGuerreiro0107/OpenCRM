@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { ServiceSlaMeasure } from "@opencrm/shared-types";
+import { ScopeNote } from "@/components/ScopeNote";
 
 type Preset = "thisMonth" | "lastMonth" | "last30" | "thisYear" | "custom";
 
@@ -106,6 +107,7 @@ export function ServiceIndicatorsPage() {
       <div className="space-y-1">
         <Link to="/assistencias" className="text-xs text-muted-foreground hover:underline">← Assistências</Link>
         <h1 className="text-2xl font-semibold">Indicadores das assistências</h1>
+        <ScopeNote area="workItems" />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
