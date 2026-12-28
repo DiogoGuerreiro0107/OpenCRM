@@ -51,7 +51,8 @@ const PRIORITIES = [
 const UNARY = ["empty", "not_empty"];
 
 /** Configuração inicial de cada ação: o que o editor mostra escolhido tem de ir no pedido. */
-const defaultActionConfig = (action: string): Record<string, unknown> => (action === "CREATE_WORK_ITEM" ? { assignee: { mode: "OWNER" } } : {});
+const defaultActionConfig = (action: string): Record<string, unknown> =>
+  action === "CREATE_WORK_ITEM" ? { assignee: { mode: "OWNER" } } : action === "NOTIFY" ? { to: { mode: "OWNER" } } : {};
 
 interface AutomationRuleDialogProps {
   open: boolean;
@@ -383,6 +384,8 @@ export function AutomationRuleDialog({ open, onClose, rule }: AutomationRuleDial
           {draft.action === "CREATE_WORK_ITEM" && entity && (
             <CreateTaskConfig entity={entity} config={draft.actionConfig} onChange={setActionConfig} types={types.filter((t) => t.active).map((t) => ({ id: t.id, name: t.name }))} />
           )}
+
+          {draft.action === "NOTIFY" && entity && <NotifyConfig entity={entity} config={draft.actionConfig} onChange={setActionConfig} />}
         </fieldset>
 
         <p className="rounded-md bg-primary/5 p-3 text-sm" aria-label="Resumo da regra">
@@ -439,6 +442,44 @@ function ConditionValue({ field, value, onChange, index }: { field: AutomationCa
     return <Input aria-label={label} type="number" value={value === null || value === undefined ? "" : String(value)} className="w-36" onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />;
   }
   return <Input aria-label={label} value={String(value ?? "")} className="w-52" onChange={(e) => onChange(e.target.value)} />;
+}
+
+/** «Notificar» (Fase 10a): quem recebe e a mensagem, com as variáveis do registo. O título é o nome da regra. */
+function NotifyConfig({ entity, config, onChange }: { entity: AutomationCatalogEntity; config: Record<string, unknown>; onChange: (patch: Record<string, unknown>) => void }) {
+  const to = (config.to ?? { mode: "OWNER" }) as { mode: string; userId?: string };
+  const message = String(config.message ?? "");
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1">
+          <Label htmlFor="notify-to" className="text-xs">Quem é notificado</Label>
+          <Select id="notify-to" value={to.mode} onChange={(e) => onChange({ to: { mode: e.target.value } })}>
+            <option value="OWNER">O responsável do registo</option>
+            <option value="ACTOR">Quem fez a ação</option>
+            <option value="USER">Uma pessoa escolhida</option>
+          </Select>
+        </div>
+        {to.mode === "USER" && (
+          <div className="space-y-1">
+            <Label htmlFor="notify-user" className="text-xs">Pessoa</Label>
+            <UserPicker id="notify-user" value={to.userId ?? ""} onChange={(id) => onChange({ to: { mode: "USER", userId: id || undefined } })} emptyLabel="Escolher..." />
+          </div>
+        )}
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="notify-message" className="text-xs">Mensagem *</Label>
+        <Input id="notify-message" value={message} maxLength={500} onChange={(e) => onChange({ message: e.target.value })} />
+        <div className="flex flex-wrap gap-1">
+          {Object.entries(entity.variables).map(([name, description]) => (
+            <button key={name} type="button" title={description} className="rounded border border-border px-1.5 py-0.5 text-xs hover:bg-muted" onClick={() => onChange({ message: `${message}{${name}}` })}>
+              {`{${name}}`}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">O título da notificação é o nome da regra; leva ao registo. Sem ninguém a receber (ex.: registo sem responsável), fica no histórico.</p>
+      </div>
+    </div>
+  );
 }
 
 /** Modelo da tarefa a criar: tipo, título com variáveis, responsável, prazo e prioridade. */

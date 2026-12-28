@@ -1,14 +1,31 @@
-import { ExecutionContext, ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { Controller, ExecutionContext, ForbiddenException, Post, UnauthorizedException } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
 import { JwtAuthGuard } from "./jwt-auth.guard";
+import { OwnDataWrite } from "../decorators/roles.decorator";
 
-function contextFor(method: string, originalUrl: string): ExecutionContext {
+@Controller("x")
+class Plain {
+  @Post()
+  write() {}
+}
+
+@Controller("y")
+@OwnDataWrite()
+class Own {
+  @Post()
+  write() {}
+}
+
+function contextFor(method: string, originalUrl: string, target: { prototype: { write: () => void } } = Plain): ExecutionContext {
   return {
     switchToHttp: () => ({ getRequest: () => ({ method, originalUrl }) }),
+    getHandler: () => target.prototype.write,
+    getClass: () => target,
   } as unknown as ExecutionContext;
 }
 
 describe("JwtAuthGuard.handleRequest", () => {
-  const guard = new JwtAuthGuard();
+  const guard = new JwtAuthGuard(new Reflector());
   const user = (role: string) => ({ userId: "u1", email: "u@x.pt", role });
 
   it("sem utilizador lança Unauthorized", () => {
@@ -34,6 +51,11 @@ describe("JwtAuthGuard.handleRequest", () => {
 
   it("LEITURA_APENAS pode usar as rotas /auth (ex.: terminar sessão)", () => {
     expect(guard.handleRequest(null, user("LEITURA_APENAS"), null, contextFor("POST", "/auth/logout"))).toBeTruthy();
+  });
+
+  it("LEITURA_APENAS escreve só nas rotas dos dados pessoais (@OwnDataWrite, Fase 10a)", () => {
+    expect(guard.handleRequest(null, user("LEITURA_APENAS"), null, contextFor("POST", "/notifications/read-all", Own))).toBeTruthy();
+    expect(() => guard.handleRequest(null, user("LEITURA_APENAS"), null, contextFor("POST", "/notifications/read-all", Plain))).toThrow(ForbiddenException);
   });
 
   it("outros papéis escrevem (a decisão fina é do RolesGuard)", () => {

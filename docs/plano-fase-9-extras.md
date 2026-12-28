@@ -1,6 +1,6 @@
 # Fase 9 — Extras
 
-**Estado:** em curso (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i, 9j1, 9j2, 9k1 e 9k2 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
+**Estado:** concluída a 2026-12-27 (9a, 9b e 9c feitos a 2026-12-07; 9d, 9e e 9f a 2026-12-09; 9g e 9h a 2026-12-26; 9i, 9j1, 9j2, 9k1 e 9k2 a 2026-12-27). Os extras vêm do §4 do [plano da reorganização modular](plano-reorganizacao-modular.md).
 
 ## Decisão do utilizador (2026-12-07)
 Fazem-se **todos** os extras propostos: equipamentos e garantias, contratos e contadores, SLA das assistências,

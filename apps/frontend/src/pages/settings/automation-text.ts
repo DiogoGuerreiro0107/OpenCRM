@@ -109,6 +109,11 @@ function actionText(rule: RuleLike, lookups: AutomationLookups) {
       const priority = c.priority ? `, prioridade ${PRIORITIES[String(c.priority)] ?? c.priority}` : "";
       return `criar a tarefa ${quote(String(c.title ?? ""))} (${lookups.types.get(String(c.typeId)) ?? "?"}) para ${who}${dueText}${priority}`;
     }
+    case "NOTIFY": {
+      const to = (c.to ?? {}) as { mode?: string; userId?: string };
+      const who = to.mode === "USER" ? (lookups.users.get(String(to.userId)) ?? "?") : to.mode === "ACTOR" ? "quem fez a ação" : "o responsável do registo";
+      return `notificar ${who}: ${quote(String(c.message ?? ""))}`;
+    }
     default:
       return rule.action;
   }

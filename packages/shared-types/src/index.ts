@@ -661,7 +661,7 @@ export interface EmailTemplate {
 /** Gatilhos e ações das automações (Fase 3a): códigos dos registos do servidor (src/automations/registry/). */
 export type AutomationTriggerType = "IDLE_IN_STEP" | "ALL_TASKS_CLOSED" | "FIELD_CHANGED" | "CREATED" | "ENTERED_STEP" | "CLOSED" | "TIMER_STOPPED" | "VALIDITY_ENDING" | "READING_MISSING" | "SLA_AT_RISK" | "SLA_BREACHED" | "RECEIVABLE_OVERDUE" | "PROMISE_BROKEN";
 
-export type AutomationActionType = "MOVE_TO_STEP" | "WEBHOOK" | "CREATE_WORK_ITEM" | "ASSIGN";
+export type AutomationActionType = "MOVE_TO_STEP" | "WEBHOOK" | "CREATE_WORK_ITEM" | "ASSIGN" | "NOTIFY";
 
 export interface AutomationCondition {
   field: string;
@@ -2112,4 +2112,29 @@ export interface SupplierReturn {
   createdBy: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------------------------- notificações (10a)
+
+export type NotificationType = "TASK_ASSIGNED" | "TASK_REMINDER" | "APPROVAL_REQUESTED" | "APPROVAL_DECIDED" | "AUTOMATION";
+
+export interface NotificationItem {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string | null;
+  /** Caminho na aplicação. */
+  link: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationPreference {
+  type: NotificationType;
+  label: string;
+  description: string;
+  inApp: boolean;
+  email: boolean;
 }

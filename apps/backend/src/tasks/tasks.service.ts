@@ -16,6 +16,7 @@ import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { foldSearch } from "../common/search-text";
 import { isTimeZone, isUnknownTimeZoneError } from "../common/time-zone";
 import { lockedTransaction } from "../common/locked-transaction";
+import { NotificationsService } from "../notifications/notifications.service";
 
 const TASK_INCLUDE = {
   type: { select: { id: true, name: true, icon: true, color: true } },
@@ -100,6 +101,7 @@ export class TasksService implements OnModuleInit {
     private readonly automations: AutomationsService,
     private readonly types: WorkItemTypesService,
     private readonly modules: ModulesService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** A proposta de uma tarefa (Fase 8c): tem de existir, com o módulo das propostas ligado. */
@@ -260,8 +262,11 @@ export class TasksService implements OnModuleInit {
    * pessoa (ou a API) e começa uma cadeia nova.
    */
   async create(
-    /** `leadId` e `salesOrderId` (Fase 6c) e a série (9d) só por código: a API não os aceita. */
-    dto: CreateTaskDto & { leadId?: string; salesOrderId?: string; recurrenceId?: string; occurrence?: number },
+    /**
+     * `leadId` e `salesOrderId` (Fase 6c), a série (9d) e `notify` (10a) só por código: a API não os aceita. `notify`:
+     * "always" avisa o responsável mesmo quando é quem cria (a entrada por email); sem ele, só se for outra pessoa.
+     */
+    dto: CreateTaskDto & { leadId?: string; salesOrderId?: string; recurrenceId?: string; occurrence?: number; notify?: "always" },
     creatorId: string,
     chain?: Chain,
     /** Grava dados ligados (ex.: os da assistência) antes das automações, para o «criado» já os ver. */
@@ -269,7 +274,7 @@ export class TasksService implements OnModuleInit {
   ) {
     if (dto.typeId) await this.types.assertUsable(dto.typeId);
     await this.assertProposal(dto.proposalId);
-    const { reminders, scheduledStart, scheduledEnd, ...rest } = dto;
+    const { reminders, scheduledStart, scheduledEnd, notify, ...rest } = dto;
     const schedule = { scheduledStart: toDate(scheduledStart), scheduledEnd: toDate(scheduledEnd) };
     assertSchedule(schedule.scheduledStart, schedule.scheduledEnd);
     // Num tipo com passos, o passo decide o estado (docs/plano-fase-2-itens-de-trabalho.md, pacote 2b).
@@ -292,6 +297,9 @@ export class TasksService implements OnModuleInit {
     if (beforeEvents) await beforeEvents(task.id);
     await this.ensureServiceCase(task);
     await this.runWriteHooks(task.id, { created: true, changedFields: [], requestedFields: [] });
+    // Antes das automações: se uma regra a passar a outra pessoa, essa é avisada pela ação «Atribuir». As tarefas de
+    // uma série não se avisam (a série já é da pessoa; os lembretes continuam a chegar).
+    if (!dto.recurrenceId) await this.notifications.taskAssigned(task.id, creatorId, { always: notify === "always" });
     await this.automations.dispatch({ entityType: "WORK_ITEM", entityId: task.id, trigger: "CREATED", actorId: creatorId }, chain ?? newChain());
     return this.presentFresh(task);
   }
@@ -376,6 +384,8 @@ export class TasksService implements OnModuleInit {
         await this.automations.dispatch({ entityType: "DEAL", entityId: task.dealId, trigger: "ALL_TASKS_CLOSED", actorId: actingUserId }, chain);
       }
     }
+
+    if (task.assigneeId !== existing.assigneeId) await this.notifications.taskAssigned(task.id, actingUserId);
 
     // Automações das tarefas (Fase 3b): campo alterado, entrou no passo, fechada — na mesma cadeia.
     const actor = { entityType: "WORK_ITEM" as const, entityId: task.id, actorId: actingUserId };

@@ -515,7 +515,7 @@ export class OrdersService {
   async confirm(id: string, userId: string) {
     const approvalEvents: ApprovalEvents = [];
     const served = await lockedTransaction(this.prisma, (tx) => this.confirmLocked(tx, id, userId, approvalEvents));
-    this.approvals.publish(approvalEvents);
+    await this.approvals.publish(approvalEvents);
     // Completa logo ao confirmar não pede tarefa (quem confirma já sabe); outras que fiquem completas, sim.
     served.delete(id);
     await this.preparation.afterAllocation(served, userId);
@@ -600,7 +600,7 @@ export class OrdersService {
       }
       return this.confirmLocked(tx, id, userId, approvalEvents);
     });
-    this.approvals.publish(approvalEvents);
+    await this.approvals.publish(approvalEvents);
     const view = await this.findOne(id);
     this.webhooks.trigger("order.created", this.eventBase({ ...view, status: "DRAFT" }));
     if (served) {
@@ -820,7 +820,7 @@ export class OrdersService {
       const served = this.reservationsApply() ? await this.allocate(tx, [...new Set(reserved.map((l) => l.productId!))].sort(), userId) : new Set<string>();
       return { served, from: order.status };
     });
-    this.approvals.publish(approvalEvents);
+    await this.approvals.publish(approvalEvents);
     await this.preparation.afterAllocation(served, userId);
     const view = await this.findOne(id);
     this.statusChanged(view, from, reason);

@@ -26,3 +26,12 @@ export const WRITE_AREA_KEY = "writeArea";
  * método sobrepõe-se ao da classe (seja @WriteArea ou @WriteRoles).
  */
 export const WriteArea = (area: WriteAreaName) => SetMetadata(WRITE_AREA_KEY, area);
+
+export const OWN_DATA_WRITE_KEY = "ownDataWrite";
+
+/**
+ * Escrita que só mexe nos dados pessoais de quem pede (Fase 10a: marcar as próprias notificações como lidas, as
+ * próprias preferências). É a ÚNICA exceção a «Leitura apenas nunca escreve» fora de /auth (JwtAuthGuard). Um teste
+ * estrutural (rbac-coverage.spec.ts) lista os controllers que a podem usar.
+ */
+export const OwnDataWrite = () => SetMetadata(OWN_DATA_WRITE_KEY, true);

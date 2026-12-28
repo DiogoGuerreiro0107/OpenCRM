@@ -156,6 +156,12 @@ describe("Entrada por email (e2e)", () => {
       contactId,
       assigneeId: tecnicoId,
     });
+    // Fase 10a: o responsável da regra é avisado da assistência e da tarefa (são novidade para ele).
+    const notes = await prisma().notification.findMany({ where: { userId: tecnicoId }, orderBy: { createdAt: "asc" } });
+    expect(notes.map((n) => [n.title, n.body, n.link])).toEqual([
+      ["Assistência atribuída: «Avaria na impressora»", "Chegou pela entrada por email.", `/assistencias/${serviceCase.workItem!.id}`],
+      ["Tarefa atribuída: «Email de Ana Silva <ana@cliente.pt>»", "Chegou pela entrada por email.", `/tarefas?abrir=${task.workItem!.id}`],
+    ]);
 
     // Nota na timeline e os emails na ficha (todos os veem), com os anexos.
     const note = await prisma().timelineEvent.findFirstOrThrow({ where: { entityType: "TASK", entityId: serviceCase.workItem!.id, type: "EMAIL" } });

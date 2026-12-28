@@ -16,6 +16,7 @@ import { AutomationField, Condition, OPERATORS, OPERATORS_BY_KIND, normalizeCond
 import { customAutomationFields, customAutomationValues } from "./registry/helpers";
 import { ensureSystemAutomationRules } from "./registry/system-rules";
 import { Chain, EngineDeps, EngineEvent, EngineRule, newChain, runEvent, runRule } from "./registry/engine";
+import { NotificationsService } from "../notifications/notifications.service";
 
 const RULE_INCLUDE = {
   workflow: { select: { id: true, name: true } },
@@ -52,6 +53,7 @@ export class AutomationsService implements OnApplicationBootstrap {
     private readonly realtime: RealtimeService,
     private readonly modules: ModulesService,
     jobs: JobsService,
+    private readonly notifications: NotificationsService,
   ) {
     jobs.handle("automations.scheduled", () => this.runScheduled("hourly"));
     jobs.handle("automations.sla", () => this.runScheduled("frequent"));
@@ -299,6 +301,7 @@ export class AutomationsService implements OnApplicationBootstrap {
           {
             prisma: this.prisma,
             webhooks: this.webhooks,
+            notifications: this.notifications,
             realtime: this.realtime,
             rule,
             entityType: event.entityType as AutomationEntityType,

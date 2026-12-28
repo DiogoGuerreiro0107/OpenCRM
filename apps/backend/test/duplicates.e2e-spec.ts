@@ -277,12 +277,14 @@ describe("Duplicados (e2e)", () => {
       await prisma().workItem.create({ data: { title: "Primeiro contacto", assigneeId: adminId, leadId: b.id } });
       const rule = await prisma().automationRule.create({ data: { name: "Regra", trigger: "lead.created", action: "create_task" } });
       await prisma().automationRun.create({ data: { ruleId: rule.id, entityType: "LEAD", entityId: b.id, trigger: "lead.created", outcome: "SUCCEEDED" } });
+      await prisma().notification.create({ data: { userId: adminId, type: "AUTOMATION", title: "Lead nova", entityType: "LEAD", entityId: b.id } });
       await api().patch("/extensions/leads/settings").set("Authorization", admin).send({ mode: "COMPANY" }).expect(200);
       expect((await merge("leads", { targetId: a.id, sourceIds: [b.id] }).expect(400)).body.message).toContain("só para leads de empresa");
       await merge("leads", { targetId: a.id, sourceIds: [b.id], values: { kind: b.id } }).expect(200);
       expect(await prisma().lead.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({ kind: "COMPANY", companyName: "Ana Lda" });
       expect(await prisma().workItem.count({ where: { leadId: a.id } })).toBe(1);
       expect(await prisma().automationRun.count({ where: { entityId: a.id } })).toBe(1);
+      expect(await prisma().notification.count({ where: { entityId: a.id } })).toBe(1);
     });
 
     it("com o módulo das leads desligado, não há duplicados de leads", async () => {

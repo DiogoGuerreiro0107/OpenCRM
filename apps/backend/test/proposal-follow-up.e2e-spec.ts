@@ -104,7 +104,7 @@ describe("Acompanhamento das propostas (e2e)", () => {
       const ids = async () => (await api().get("/automation-rules/catalog").set("Authorization", admin).expect(200)).body.entities.map((e: { id: string }) => e.id);
       const proposal = (await api().get("/automation-rules/catalog").set("Authorization", admin).expect(200)).body.entities.find((e: { id: string }) => e.id === "PROPOSAL");
       expect(proposal.triggers.map((t: { id: string }) => t.id)).toEqual(["VALIDITY_ENDING", "FIELD_CHANGED", "CREATED", "CLOSED"]);
-      expect(proposal.actions.map((a: { id: string }) => a.id)).toEqual(["WEBHOOK", "CREATE_WORK_ITEM", "ASSIGN"]);
+      expect(proposal.actions.map((a: { id: string }) => a.id)).toEqual(["WEBHOOK", "CREATE_WORK_ITEM", "ASSIGN", "NOTIFY"]);
       expect(proposal.workflowEntity).toBeNull();
       await api().patch("/modules/propostas").set("Authorization", admin).send({ enabled: false }).expect(200);
       expect(await ids()).not.toContain("PROPOSAL");

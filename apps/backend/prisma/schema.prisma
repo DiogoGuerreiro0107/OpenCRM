@@ -75,6 +75,8 @@ model User {
   receivableSyncs       ReceivableSync[]      @relation("ReceivableSyncRequestedBy")
   approvalsRequested    ApprovalRequest[]     @relation("ApprovalRequestedBy")
   approvalsDecided      ApprovalRequest[]     @relation("ApprovalDecidedBy")
+  notifications         Notification[]
+  notificationSettings  NotificationSetting[]
 }
 
 enum TimelineEventType {
@@ -492,14 +494,17 @@ model WorkItem {
 }
 
 model Reminder {
-  id         String   @id @default(uuid())
+  id         String    @id @default(uuid())
   remindAt   DateTime
   message    String?
   workItemId String
-  workItem   WorkItem @relation(fields: [workItemId], references: [id], onDelete: Cascade)
-  createdAt  DateTime @default(now())
+  workItem   WorkItem  @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  /// Quando o lembrete foi tratado (notificado, ou ignorado por a tarefa estar fechada). Fase 10a.
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
 
   @@index([workItemId])
+  @@index([sentAt, remindAt])
 }
 
 enum EmailDirection {
@@ -2435,4 +2440,48 @@ model DuplicateDismissal {
 
   @@unique([type, aId, bId])
   @@index([type, bId])
+}
+
+/// O email de uma notificação (Fase 10a): por enviar, enviado ou falhado.
+enum NotificationEmailState {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// Uma notificação de um utilizador (Fase 10a, docs/plano-fase-10-modulos-adicionais.md). Só a própria pessoa a vê.
+/// O tipo vem do catálogo no código (notifications/notification-types.ts).
+model Notification {
+  id         String                  @id @default(uuid())
+  userId     String
+  user       User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       String
+  title      String
+  body       String?
+  /// Caminho na aplicação (ex.: /tarefas?abrir=<id>).
+  link       String?
+  entityType String?
+  entityId   String?
+  /// Aparece no sino (a preferência «na aplicação» do momento em que foi criada).
+  inApp      Boolean                 @default(true)
+  readAt     DateTime?
+  emailState NotificationEmailState?
+  emailedAt  DateTime?
+  emailError String?
+  createdAt  DateTime                @default(now())
+
+  @@index([userId, inApp, readAt])
+  @@index([userId, createdAt])
+  @@index([emailState])
+}
+
+/// Preferência de um utilizador para um tipo de notificação (Fase 10a). Sem linha vale a omissão do catálogo.
+model NotificationSetting {
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type   String
+  inApp  Boolean
+  email  Boolean
+
+  @@id([userId, type])
 }

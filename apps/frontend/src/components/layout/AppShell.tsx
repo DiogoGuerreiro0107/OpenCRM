@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Bell } from "lucide-react";
+import { unreadNotifications } from "@/lib/notifications-api";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { PasswordDialog } from "@/components/PasswordDialog";
@@ -14,6 +17,23 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
     "flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors",
     isActive ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
   );
+
+/** O sino (Fase 10a): leva às notificações, com o número das não lidas (atualizado pelo tempo real). */
+function NotificationsLink() {
+  const { data: count = 0 } = useQuery({ queryKey: ["notifications", "unread-count"], queryFn: unreadNotifications });
+  const label = count === 0 ? "Notificações" : `Notificações, ${count} por ler`;
+  return (
+    <NavLink to="/notificacoes" className={linkClass} aria-label={label}>
+      <Bell className="h-4 w-4" />
+      Notificações
+      {count > 0 && (
+        <span className="ml-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white" aria-hidden>
+          {count > 99 ? "99+" : count}
+        </span>
+      )}
+    </NavLink>
+  );
+}
 
 /**
  * Moldura da aplicação. O menu vem do registo de contribuições (src/modules/, Fase 2c): a secção principal com as
@@ -35,6 +55,9 @@ export function AppShell() {
       <aside className="flex w-60 flex-col border-r border-border bg-background">
         <div className="px-4 py-5">
           <span className="text-lg font-semibold">OpenCRM</span>
+        </div>
+        <div className="px-2 pb-2">
+          <NotificationsLink />
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto px-2" aria-label="Menu principal">
           {mainMenu.map((section) => (

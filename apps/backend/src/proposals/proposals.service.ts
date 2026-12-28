@@ -541,7 +541,7 @@ export class ProposalsService {
       if (step === "prepare") await this.approvals.autoRequest(tx, "PROPOSAL", id, userId, approvalEvents);
       if (step === "reopen") await this.approvals.cancelPending(tx, "PROPOSAL", id, userId, "A proposta foi reaberta", approvalEvents);
     });
-    this.approvals.publish(approvalEvents);
+    await this.approvals.publish(approvalEvents);
     // Depois de gravar (Fase 8c): «campo alterado» do estado (a regra do acompanhamento olha para «enviada»), «fechado»
     // ao aceitar ou rejeitar, e o webhook.
     await this.automations.dispatch({ entityType: "PROPOSAL", entityId: id, trigger: "FIELD_CHANGED", changedFields: ["status"], actorId: userId });

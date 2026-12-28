@@ -308,14 +308,15 @@ export class EmailIntakeService implements OnModuleInit {
       const links = { contactId: sender.contactId ?? undefined, companyId: sender.companyId ?? undefined };
       let link: { workItemId: string } | { leadId: string };
       if (rule.target === "SERVICE_CASE") {
-        const created = await this.serviceCases.create({ ...serviceCaseData(message), ...links, assigneeId: actorId }, actorId);
+        // O responsável da regra é quem «cria», mas a assistência é novidade para ele: avisa-se sempre (Fase 10a).
+        const created = await this.serviceCases.create({ ...serviceCaseData(message), ...links, assigneeId: actorId }, actorId, { notify: "always" });
         link = { workItemId: created.workItemId };
       } else if (rule.target === "LEAD") {
         const data = leadData(message, this.leads.mode(), sender.companyName);
         const created = await this.leads.create({ ...data, ...links, responsavelId: actorId }, actorId);
         link = { leadId: created.id };
       } else {
-        const created = await this.tasks.create({ ...taskData(message), ...links, typeId: rule.taskTypeId ?? DEFAULT_WORK_ITEM_TYPE, assigneeId: actorId }, actorId);
+        const created = await this.tasks.create({ ...taskData(message), ...links, typeId: rule.taskTypeId ?? DEFAULT_WORK_ITEM_TYPE, assigneeId: actorId, notify: "always" }, actorId);
         link = { workItemId: created.id };
       }
 
