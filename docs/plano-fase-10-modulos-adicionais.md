@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1 e 10b2 feitos a 2026-12-28; 10c a seguir). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2 a seguir). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -30,7 +30,8 @@ pacote de cada uma.
 | **10a — Notificações** | Sino com as não lidas, página das notificações, preferências por tipo (na aplicação e por email); os lembretes das tarefas passam a ser entregues; tarefas atribuídas, aprovações pedidas e decididas; ação «Notificar» nas automações | — | Médio |
 | **10b1 — Hierarquia e âmbitos (leads e negócios)** | Responsável direto de cada utilizador; o avaliador dos âmbitos (os meus, a minha equipa, todos) e a sua configuração por papel; aplicado às leads e aos negócios | — | Alto |
 | **10b2 — Âmbitos nas tarefas e assistências** | O mesmo avaliador nas tarefas e assistências (agenda, calendário, indicadores); filtro «A minha equipa» nas listas | 10b1 | Alto |
-| **10c — Dados pessoais** | Conservação, exportação e anonimização declaradas por módulo; o que acontece quando um colaborador sai | 10b | Médio |
+| **10c1 — Dados pessoais dos colaboradores** | Registo de todas as referências a utilizadores e o que lhes acontece; saída de um colaborador (reatribuir o trabalho em curso e desativar); exportar e anonimizar os dados de um colaborador | 10b | Médio |
+| **10c2 — Dados pessoais dos clientes e conservação** | Exportar e anonimizar um contacto ou uma lead (com emails, chamadas e timeline); prazos de conservação configuráveis com limpeza agendada (auditoria, emails, gravações, leads perdidas) | 10c1 | Médio |
 | **10d — Férias** | Pedidos, aprovação pelo responsável, saldos, feriados, calendário da equipa | 10a, 10b, 10c | Alto |
 | **10e — Ponto** | Entradas e saídas (pessoal e quiosque com PIN, sem biometria nem localização), correções auditadas, mapa mensal | 10b, 10c, 10d (feriados) | Alto |
 | **10f — Chat** | Canais e mensagens diretas, tempo real por sala, anexos | 10a, 10c | Alto |
@@ -400,3 +401,97 @@ Aplica o avaliador do 10b1 (`ScopesService`) ao trabalho do dia a dia. Sem migra
   - o auxiliar de SQL com uma lista vazia (teste unitário: o âmbito e o filtro incluem sempre o próprio, por isso a
     lista vazia não acontece pela API);
   - o tempo de resolução e o SLA dos indicadores (uma política geral, prazos passados e uma assistência resolvida).
+
+---
+
+## Pacote 10c1 — Dados pessoais dos colaboradores (plano, 2026-12-28)
+
+O 10c ficou dividido em dois, como o 10b: primeiro os colaboradores (o que o ponto, as férias e o chat vão precisar),
+depois os clientes e a conservação (10c2).
+
+### Registo das referências a utilizadores
+- Uma tabela no código (`personal-data/user-references.ts`) diz, para **cada coluna** que aponta para um utilizador,
+  o que lhe acontece:
+  - **Responsável** (trabalho em curso): passa para outra pessoa na saída. Empresas e contactos (todos), leads por
+    fechar (`NOVO`, `CONTACTADO`, `SEM_RESPOSTA`), negócios por fechar, tarefas e assistências por fechar, encomendas
+    por entregar, propostas por decidir, contratos sem fim ou com fim no futuro, cobranças em aberto, regras da
+    entrada por email, chaves de API e webhooks (as tarefas criadas por uma chave vão para quem a criou) e o
+    responsável direto de quem estava abaixo.
+  - **Autor** (quem fez): fica, porque é o rasto do que aconteceu. Com a anonimização passa a mostrar o nome anónimo.
+  - **Da pessoa**: os registos de tempo, as notificações e as suas preferências, o registo de auditoria. Entram na
+    exportação.
+- **Teste estrutural:** lê o modelo do Prisma e falha se uma coluna que aponta para `User` não estiver na tabela (ou se
+  a tabela tiver uma que já não existe). Um módulo novo (ponto, férias, chat) tem de decidir o que acontece aos seus
+  dados quando alguém sai.
+
+### Saída de um colaborador
+- `GET /users/:id/offboarding`: o que está em nome da pessoa, por tipo (só o que passaria para outra pessoa), e os
+  avisos: regras de automação e definições de módulos que a referem (guardadas em JSON, não se alteram sozinhas).
+- `POST /users/:id/offboard { reassignToId }`: numa transação, passa o trabalho em curso para `reassignToId`; quem
+  estava abaixo passa para o responsável direto de quem sai (ou fica sem responsável); desativa a conta (as mesmas
+  regras de hoje: não a própria, fica sempre um Administrador ativo), termina a sessão e pára o cronómetro.
+  - `reassignToId` tem de ser outra pessoa, ativa.
+  - Regista-se na auditoria (`user.offboarded`) com as contagens.
+  - **Sem notificações nem eventos na timeline por registo:** seriam centenas; a auditoria guarda o resumo.
+  - As gravações em massa não passam pelas regras dos campos (Fase F): só muda o responsável.
+
+### Exportar os dados de um colaborador
+- `GET /users/:id/personal-data` (só Administrador): um JSON com o perfil, o responsável direto, as preferências das
+  notificações, as notificações, os registos de tempo, o que fez na auditoria e o que está em seu nome (tipo, id e
+  título). Regista `user.personal_data_exported` na auditoria.
+
+### Anonimizar um colaborador
+- `POST /users/:id/anonymize` (só Administrador; a conta tem de estar desativada e sem trabalho em curso em seu nome):
+  - nome «Antigo colaborador N» (N sequencial), email `anonimo-<id>@anonimizado.invalid`, password impossível,
+    sessão e pedido de recuperação apagados, sem responsável direto;
+  - apaga as notificações e as preferências;
+  - `User.anonymizedAt` (migração: uma coluna nova, opcional);
+  - irreversível: a conta já não se pode reativar nem editar.
+- **Fica de fora:** o nome guardado na auditoria (`actorName`) e os textos já escritos na timeline (p. ex. «Tempo
+  acertado (Nome)»). A auditoria só se acrescenta; os prazos de conservação (10c2) tratam dela.
+
+### Interface (Configurações › Utilizadores)
+- Por utilizador, um menu com «Saída do colaborador» (o resumo, os avisos e a escolha de quem fica com o trabalho),
+  «Exportar dados» (descarrega o JSON) e «Anonimizar» (só desativados; confirmação a dizer que é irreversível).
+- Os anonimizados aparecem com a etiqueta «Anonimizado» e sem ações.
+
+### Validação prevista
+- Unitários: o teste estrutural; as regras da anonimização.
+- e2e: a pré-visualização e a saída (cada tipo passa; o que está fechado fica; quem estava abaixo; a conta
+  desativada; recusas: a própria, o último Administrador, reatribuir a um desativado ou a si mesmo), a exportação, a
+  anonimização (recusada com a conta ativa ou com trabalho em curso; depois não se reativa) e a auditoria.
+- Prova por mutação, browser, Docker.
+
+### Execução do 10c1 (2026-12-28)
+- **Backend:**
+  - `personal-data/user-references.ts`: 47 colunas declaradas (13 de responsável, 30 de autor, 4 da pessoa). Cada
+    responsável tem dois nomes: o do que passa na saída («Leads por fechar») e o do tipo na exportação («Leads»),
+    porque a exportação lista também o que já fechou;
+  - `PersonalDataService` e as rotas `GET /users/:id/offboarding`, `POST /users/:id/offboard`,
+    `GET /users/:id/personal-data` e `POST /users/:id/anonymize`, só do Administrador;
+  - no `UsersService`, as regras de desativar passaram para `assertCanLoseRights` e `afterDeactivate`, usadas também
+    na saída; um anonimizado é recusado ao alterar e ao definir a password;
+  - migração `20261228150000_user_anonymized`: a coluna `anonymizedAt` e um CHECK (anonimizado ⇒ desativado). O ensaio
+    da migração numa cópia da base de desenvolvimento ficou por fazer;
+  - na auditoria, as contagens da saída vão numa lista (`moved: [{ ref, count }]`): o filtro de segredos apagava a
+    chave `ApiKey.createdById`.
+- **Frontend:** na ficha do utilizador, a secção «Dados pessoais» (saída, exportação, anonimização); o diálogo da
+  saída com o resumo, os avisos e quem fica com o trabalho; a ficha de um anonimizado só de leitura; a etiqueta
+  «Anonimizado»; o tempo real de `users` atualiza também encomendas, propostas, contratos, cobranças, regras da
+  entrada por email, chaves de API e webhooks.
+- **Validação:**
+  - **unitários:** 636 (4 em `user-references.spec.ts`, com o teste estrutural);
+  - **e2e:** 797 na bateria completa, 3 deles novos em `personal-data.e2e-spec.ts`;
+    - houve uma falha em `products.e2e-spec.ts` (500: «Unable to start a transaction in the given time», com a
+      máquina carregada); a suíte sozinha passou duas vezes;
+    - sem drift; typecheck, `vite build` e imagens Docker;
+  - **browser:** como Administrador:
+    - a saída do Carlos para a Eva: o resumo só com o que está em curso, o aviso da automação e o destino de quem
+      estava abaixo; depois, desativado e com o David a passar para o Bruno;
+    - a exportação (pela API);
+    - a anonimização com a confirmação; a ficha fica só de leitura.
+  - **correção feita no browser:** a exportação usava o nome do «em curso» para o que já fechou; passou a usar o nome
+    do tipo.
+- **Prova por mutação:** 49 de 49 apanhadas. Antes disso, acrescentou-se ao teste:
+  - a sessão guardada e o cronómetro a correr na saída;
+  - um evento da auditoria de outro tipo com o mesmo id (a exportação «sobre a pessoa» filtra o tipo).

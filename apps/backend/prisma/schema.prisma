@@ -81,6 +81,8 @@ model User {
   managerId             String?
   manager               User?                 @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
   reports               User[]                @relation("UserManager")
+  // Anonimizado (Fase 10c1): nome e email substituídos; irreversível. CHECK na migração: anonimizado ⇒ desativado.
+  anonymizedAt          DateTime?
 
   @@index([managerId])
 }

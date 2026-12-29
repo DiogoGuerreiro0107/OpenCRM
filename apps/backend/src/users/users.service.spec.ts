@@ -33,7 +33,7 @@ describe("UsersService.createUser", () => {
     expect(await bcrypt.compare(dto.password, data.passwordHash)).toBe(true);
     expect(data).not.toHaveProperty("password");
     // a resposta nunca pode incluir hashes nem tokens
-    expect(Object.keys(select).sort()).toEqual(["active", "createdAt", "email", "id", "manager", "managerId", "name", "role"]);
+    expect(Object.keys(select).sort()).toEqual(["active", "anonymizedAt", "createdAt", "email", "id", "manager", "managerId", "name", "role"]);
     // Do responsável direto (Fase 10b1) só sai o id e o nome.
     expect(select.manager).toEqual({ select: { id: true, name: true } });
   });

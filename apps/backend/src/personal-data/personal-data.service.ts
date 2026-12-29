@@ -1,0 +1,205 @@
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import * as bcrypt from "bcrypt";
+import { randomBytes } from "crypto";
+import { PrismaService } from "../prisma/prisma.service";
+import { UsersService, assertNotAnonymized } from "../users/users.service";
+import { AuditService } from "../audit/audit.service";
+import { MODULE_MANIFESTS } from "../modules/module-manifest";
+import { USER_REFERENCES, UserReference, delegateOf, refKey, referenceWhere } from "./user-references";
+
+type Db = Prisma.TransactionClient | PrismaService;
+type Delegate = {
+  count(args: { where: unknown }): Promise<number>;
+  updateMany(args: { where: unknown; data: unknown }): Promise<{ count: number }>;
+  findMany(args: { where: unknown; select: unknown }): Promise<Array<Record<string, unknown>>>;
+};
+
+const OWNERS = USER_REFERENCES.filter((r) => r.kind === "OWNER");
+const AUTHORS = USER_REFERENCES.filter((r) => r.kind === "AUTHOR");
+const delegate = (db: Db, ref: UserReference) => (db as unknown as Record<string, Delegate>)[delegateOf(ref.model)];
+
+export interface OwnedCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/**
+ * Dados pessoais dos colaboradores (Fase 10c1): a saída (passar o trabalho em curso a outra pessoa e desativar), a
+ * exportação e a anonimização. O que acontece a cada coluna que aponta para um utilizador está em user-references.ts.
+ */
+@Injectable()
+export class PersonalDataService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly users: UsersService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async target(id: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true, name: true, role: true, active: true, managerId: true, anonymizedAt: true, manager: { select: { id: true, name: true } } },
+    });
+    if (!user) throw new NotFoundException("Utilizador não encontrado");
+    return user;
+  }
+
+  /** O trabalho em curso em nome de `userId`, por tipo (o que a saída passaria a outra pessoa). */
+  async openWork(userId: string, db: Db = this.prisma): Promise<OwnedCount[]> {
+    const counts: OwnedCount[] = [];
+    for (const ref of OWNERS) {
+      counts.push({ key: refKey(ref), label: ref.label!, count: await delegate(db, ref).count({ where: referenceWhere(ref, userId, true) }) });
+    }
+    return counts;
+  }
+
+  /** Regras de automação e definições de módulos que referem a pessoa (em JSON: não mudam sozinhas na saída). */
+  private async warnings(userId: string) {
+    const pattern = `%${userId}%`;
+    const automationRules = await this.prisma.$queryRaw<Array<{ id: string; name: string }>>`
+      SELECT "id", "name" FROM "AutomationRule"
+      WHERE "triggerConfig"::text LIKE ${pattern} OR "conditions"::text LIKE ${pattern} OR "actionConfig"::text LIKE ${pattern}
+      ORDER BY "name"`;
+    const settings = await this.prisma.$queryRaw<Array<{ moduleId: string }>>`
+      SELECT "moduleId" FROM "ModuleSetting" WHERE "options"::text LIKE ${pattern} ORDER BY "moduleId"`;
+    const modules = settings.map((s) => ({ id: s.moduleId, label: MODULE_MANIFESTS.find((m) => m.id === s.moduleId)?.label ?? s.moduleId }));
+    return { automationRules, modules };
+  }
+
+  async offboardingPreview(id: string) {
+    const user = await this.target(id);
+    const items = await this.openWork(id);
+    return {
+      user: { id: user.id, name: user.name, active: user.active, anonymized: !!user.anonymizedAt },
+      items,
+      total: items.reduce((sum, i) => sum + i.count, 0),
+      // Quem estava abaixo passa para o responsável direto de quem sai.
+      reportsMoveTo: user.manager,
+      warnings: await this.warnings(id),
+    };
+  }
+
+  /**
+   * Saída do colaborador: numa transação, o trabalho em curso passa para `reassignToId`, quem estava abaixo passa para
+   * o responsável direto de quem sai, e a conta fica desativada (se ainda estava ativa). Sem notificações nem timeline
+   * por registo: a auditoria guarda as contagens.
+   */
+  async offboard(actingUserId: string, id: string, reassignToId: string) {
+    const user = await this.target(id);
+    assertNotAnonymized(user);
+    if (reassignToId === id) throw new BadRequestException("Escolhe outra pessoa para ficar com o trabalho");
+    const to = await this.prisma.user.findUnique({ where: { id: reassignToId }, select: { active: true } });
+    if (!to?.active) throw new BadRequestException("A pessoa que fica com o trabalho não existe ou está desativada");
+    await this.users.assertCanLoseRights(actingUserId, user, user.active);
+
+    const moved = await this.prisma.$transaction(async (tx) => {
+      const result: OwnedCount[] = [];
+      for (const ref of OWNERS) {
+        const data = { [ref.field]: ref.model === "User" ? user.managerId : reassignToId };
+        const { count } = await delegate(tx, ref).updateMany({ where: referenceWhere(ref, id, true), data });
+        result.push({ key: refKey(ref), label: ref.label!, count });
+      }
+      if (user.active) await tx.user.update({ where: { id }, data: { active: false, refreshToken: null } });
+      return result;
+    });
+    if (user.active) await this.users.afterDeactivate(id);
+
+    // Em lista (não como chaves): a auditoria apaga chaves com nome de segredo, e «ApiKey.createdById» parece um.
+    const metadata = { reassignToId, deactivated: user.active, moved: moved.filter((m) => m.count).map((m) => ({ ref: m.key, count: m.count })) };
+    await this.audit.record({ action: "user.offboarded", actorId: actingUserId, targetType: "user", targetId: id, metadata });
+    return { moved, deactivated: user.active };
+  }
+
+  /** Tudo o que o CRM guarda sobre um colaborador, para lhe entregar (direito de acesso). */
+  async exportUser(actingUserId: string, id: string) {
+    await this.target(id);
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id },
+      select: { id: true, name: true, email: true, role: true, active: true, createdAt: true, updatedAt: true, anonymizedAt: true, manager: { select: { id: true, name: true } } },
+    });
+
+    const responsibleFor: Record<string, Array<{ id: string; title: string }>> = {};
+    for (const ref of OWNERS) {
+      const rows = await delegate(this.prisma, ref).findMany({ where: referenceWhere(ref, id, false), select: { id: true, [ref.titleField!]: true } });
+      if (rows.length) responsibleFor[ref.subject!] = rows.map((r) => ({ id: String(r.id), title: String(r[ref.titleField!] ?? "") }));
+    }
+    const authored: Record<string, number> = {};
+    for (const ref of AUTHORS) {
+      const count = await delegate(this.prisma, ref).count({ where: referenceWhere(ref, id, false) });
+      if (count) authored[refKey(ref)] = count;
+    }
+
+    const data = {
+      exportedAt: new Date().toISOString(),
+      user,
+      responsibleFor,
+      authored,
+      notificationSettings: await this.prisma.notificationSetting.findMany({ where: { userId: id }, select: { type: true, inApp: true, email: true }, orderBy: { type: "asc" } }),
+      notifications: await this.prisma.notification.findMany({
+        where: { userId: id },
+        select: { type: true, title: true, body: true, link: true, createdAt: true, readAt: true },
+        orderBy: { createdAt: "desc" },
+      }),
+      timeEntries: await this.prisma.timeEntry.findMany({
+        where: { userId: id },
+        select: { startedAt: true, endedAt: true, note: true, workItem: { select: { id: true, title: true } } },
+        orderBy: { startedAt: "desc" },
+      }),
+      audit: {
+        byUser: await this.prisma.auditEvent.findMany({
+          where: { actorId: id },
+          select: { createdAt: true, action: true, targetType: true, targetId: true, ip: true },
+          orderBy: { createdAt: "desc" },
+        }),
+        aboutUser: await this.prisma.auditEvent.findMany({
+          where: { targetType: "user", targetId: id },
+          select: { createdAt: true, action: true, actorName: true, metadata: true },
+          orderBy: { createdAt: "desc" },
+        }),
+      },
+    };
+    await this.audit.record({ action: "user.personal_data_exported", actorId: actingUserId, targetType: "user", targetId: id });
+    return data;
+  }
+
+  /**
+   * Anonimização (irreversível): só de uma conta desativada e sem trabalho em curso em seu nome. Nome e email
+   * substituídos, password impossível, sessões e pedidos de recuperação apagados, notificações e preferências apagadas.
+   * O rasto (autor, auditoria) fica a apontar para a mesma conta, agora com o nome anónimo.
+   */
+  async anonymize(actingUserId: string, id: string) {
+    const user = await this.target(id);
+    assertNotAnonymized(user);
+    if (user.active) throw new BadRequestException("Desativa primeiro a conta (saída do colaborador)");
+    const open = (await this.openWork(id)).filter((i) => i.count > 0);
+    if (open.length) {
+      throw new BadRequestException(`Ainda há trabalho em nome desta pessoa (${open.map((i) => `${i.label}: ${i.count}`).join("; ")}): faz primeiro a saída do colaborador`);
+    }
+
+    const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 10);
+    const anonymized = await this.prisma.$transaction(async (tx) => {
+      const number = (await tx.user.count({ where: { anonymizedAt: { not: null } } })) + 1;
+      const updated = await tx.user.update({
+        where: { id },
+        data: {
+          name: `Antigo colaborador ${number}`,
+          email: `anonimo-${id}@anonimizado.invalid`,
+          passwordHash,
+          refreshToken: null,
+          resetTokenHash: null,
+          resetTokenExpiresAt: null,
+          managerId: null,
+          anonymizedAt: new Date(),
+        },
+        select: { id: true, name: true, email: true, active: true, anonymizedAt: true },
+      });
+      await tx.notification.deleteMany({ where: { userId: id } });
+      await tx.notificationSetting.deleteMany({ where: { userId: id } });
+      return updated;
+    });
+    await this.audit.record({ action: "user.anonymized", actorId: actingUserId, targetType: "user", targetId: id });
+    return anonymized;
+  }
+}

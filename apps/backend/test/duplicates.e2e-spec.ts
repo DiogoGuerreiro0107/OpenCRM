@@ -35,6 +35,8 @@ describe("Duplicados (e2e)", () => {
     await app.close();
   });
 
+  /** Datas de criação explícitas: a lista ordena por data e, no empate, pelo id (aleatório). */
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n));
   const as = async (role: Role) => bearerFor(app, await createUser(prisma(), role));
   const groups = async (type: string, query: Record<string, string> = {}, auth = admin) => (await api().get(`/duplicates/${type}`).query(query).set("Authorization", auth).expect(200)).body;
   const merge = (type: string, body: Record<string, unknown>, auth = admin) => api().post(`/duplicates/${type}/merge`).set("Authorization", auth).send(body);
@@ -51,13 +53,13 @@ describe("Duplicados (e2e)", () => {
 
   describe("empresas", () => {
     it("encontra pelo NIF, pelo nome sem a forma jurídica e pelo email; pesquisa; «não são duplicados» tira o grupo", async () => {
-      const a = await prisma().company.create({ data: { name: "Gráfica São João", taxId: "509999990" } });
-      const b = await prisma().company.create({ data: { name: "GRAFICA SAO JOAO, LDA", email: "geral@sjoao.pt" } });
-      const c = await prisma().company.create({ data: { name: "Tipografia Nova", taxId: "PT 509 999 990" } });
-      const d = await prisma().company.create({ data: { name: "Papelaria Central", email: "Geral@SJoao.pt" } });
-      await prisma().company.create({ data: { name: "Sozinha" } });
-      await prisma().company.create({ data: { name: "Outra" } });
-      await prisma().company.create({ data: { name: "Outra Lda" } });
+      const a = await prisma().company.create({ data: { name: "Gráfica São João", taxId: "509999990", createdAt: at(1) } });
+      const b = await prisma().company.create({ data: { name: "GRAFICA SAO JOAO, LDA", email: "geral@sjoao.pt", createdAt: at(2) } });
+      const c = await prisma().company.create({ data: { name: "Tipografia Nova", taxId: "PT 509 999 990", createdAt: at(3) } });
+      const d = await prisma().company.create({ data: { name: "Papelaria Central", email: "Geral@SJoao.pt", createdAt: at(4) } });
+      await prisma().company.create({ data: { name: "Sozinha", createdAt: at(5) } });
+      await prisma().company.create({ data: { name: "Outra", createdAt: at(6) } });
+      await prisma().company.create({ data: { name: "Outra Lda", createdAt: at(7) } });
 
       const list = await groups("companies");
       expect(list.total).toBe(2);
@@ -242,9 +244,9 @@ describe("Duplicados (e2e)", () => {
     it("pelo email, pelo telefone com o telemóvel e pelo nome na mesma empresa; junta contactos de empresas diferentes", async () => {
       const e1 = await prisma().company.create({ data: { name: "Empresa 1" } });
       const e2 = await prisma().company.create({ data: { name: "Empresa 2" } });
-      const a = await prisma().contact.create({ data: { name: "Ana Silva", phone: "912345678", companyId: e1.id } });
-      const b = await prisma().contact.create({ data: { name: "Ana M. Silva", mobilePhone: "+351 912 345 678", companyId: e2.id, isDecisionMaker: true } });
-      const c = await prisma().contact.create({ data: { name: "ana silva", companyId: e1.id } });
+      const a = await prisma().contact.create({ data: { name: "Ana Silva", phone: "912345678", companyId: e1.id, createdAt: at(1) } });
+      const b = await prisma().contact.create({ data: { name: "Ana M. Silva", mobilePhone: "+351 912 345 678", companyId: e2.id, isDecisionMaker: true, createdAt: at(2) } });
+      const c = await prisma().contact.create({ data: { name: "ana silva", companyId: e1.id, createdAt: at(3) } });
       await prisma().contact.createMany({ data: [{ name: "Rui" }, { name: "Rui" }] });
       const list = await groups("contacts");
       expect(list.total).toBe(1);
@@ -267,8 +269,8 @@ describe("Duplicados (e2e)", () => {
 
   describe("leads", () => {
     it("as convertidas ficam de fora; junta tarefas; o modo do módulo vale", async () => {
-      const a = await prisma().lead.create({ data: { name: "Ana", email: "ana@x.pt", kind: "PERSON" } });
-      const b = await prisma().lead.create({ data: { name: "Ana Lda", email: "ANA@x.pt", kind: "COMPANY", companyName: "Ana Lda" } });
+      const a = await prisma().lead.create({ data: { name: "Ana", email: "ana@x.pt", kind: "PERSON", createdAt: at(1) } });
+      const b = await prisma().lead.create({ data: { name: "Ana Lda", email: "ANA@x.pt", kind: "COMPANY", companyName: "Ana Lda", createdAt: at(2) } });
       const conv = await prisma().lead.create({ data: { name: "Ana convertida", email: "ana@x.pt", status: "CONVERTIDO" } });
       const list = await groups("leads");
       expect(list.items[0].records.map((r: { id: string }) => r.id)).toEqual([a.id, b.id]);

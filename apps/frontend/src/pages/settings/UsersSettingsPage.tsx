@@ -1,18 +1,33 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ManagedUser } from "@opencrm/shared-types";
-import { listManagedUsers, setUserPassword } from "@/lib/users-api";
+import { anonymizeUser, downloadUserData, listManagedUsers, setUserPassword } from "@/lib/users-api";
+import { errorMessage } from "@/lib/errors";
 import { ROLE_LABELS } from "@/lib/roles";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PasswordDialog } from "@/components/PasswordDialog";
 import { UserDialog } from "./UserDialog";
+import { OffboardDialog } from "./OffboardDialog";
 
 export function UsersSettingsPage() {
   const { user: currentUser } = useAuth();
   const [dialogState, setDialogState] = useState<{ user: ManagedUser | null } | null>(null);
   const [passwordFor, setPasswordFor] = useState<ManagedUser | null>(null);
+  const [offboarding, setOffboarding] = useState<ManagedUser | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  const exportMutation = useMutation({
+    mutationFn: (u: ManagedUser) => downloadUserData(u),
+    onError: (err) => setFailure(errorMessage(err, "Não foi possível exportar os dados.")),
+  });
+  const anonymizeMutation = useMutation({
+    mutationFn: (u: ManagedUser) => anonymizeUser(u.id),
+    onSuccess: () => queryClient.invalidateQueries(),
+    onError: (err) => setFailure(errorMessage(err, "Não foi possível anonimizar.")),
+  });
 
   const { data: users, isLoading } = useQuery({ queryKey: ["users", "manage"], queryFn: listManagedUsers });
 
@@ -27,6 +42,12 @@ export function UsersSettingsPage() {
         </div>
         <Button onClick={() => setDialogState({ user: null })}>Novo utilizador</Button>
       </div>
+
+      {failure && (
+        <p className="text-sm text-red-600" role="alert">
+          {failure}
+        </p>
+      )}
 
       <div className="overflow-hidden rounded-lg border border-border bg-background">
         <table className="w-full text-sm">
@@ -62,7 +83,7 @@ export function UsersSettingsPage() {
                 <td className="px-4 py-2 text-muted-foreground">{u.manager?.name ?? "—"}</td>
                 <td className="px-4 py-2">
                   <Badge className={u.active ? "bg-green-100 text-green-800 border-green-200" : ""}>
-                    {u.active ? "Ativo" : "Desativado"}
+                    {u.active ? "Ativo" : u.anonymizedAt ? "Anonimizado" : "Desativado"}
                   </Badge>
                 </td>
               </tr>
@@ -81,8 +102,24 @@ export function UsersSettingsPage() {
             setDialogState(null);
             setPasswordFor(u);
           }}
+          onOffboard={(u) => {
+            setDialogState(null);
+            setOffboarding(u);
+          }}
+          onExport={(u) => {
+            setFailure(null);
+            exportMutation.mutate(u);
+          }}
+          onAnonymize={(u) => {
+            if (!confirm(`Anonimizar ${u.name}? O nome e o email são substituídos e não há volta atrás. Exporta primeiro os dados se precisares deles.`)) return;
+            setFailure(null);
+            setDialogState(null);
+            anonymizeMutation.mutate(u);
+          }}
         />
       )}
+
+      {offboarding && <OffboardDialog user={offboarding} onClose={() => setOffboarding(null)} />}
 
       {passwordFor && (
         <PasswordDialog

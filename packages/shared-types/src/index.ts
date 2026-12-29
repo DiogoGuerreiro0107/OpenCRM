@@ -211,6 +211,19 @@ export interface ManagedUser {
   /** Responsável direto (Fase 10b1). */
   managerId: string | null;
   manager: { id: string; name: string } | null;
+  /** Anonimizado (Fase 10c1): nome e email substituídos; já não se altera. */
+  anonymizedAt: string | null;
+}
+
+/** O que passaria para outra pessoa na saída de um colaborador (Fase 10c1). */
+export interface OffboardingPreview {
+  user: { id: string; name: string; active: boolean; anonymized: boolean };
+  items: Array<{ key: string; label: string; count: number }>;
+  total: number;
+  /** Para onde vão as pessoas que estavam abaixo: o responsável direto de quem sai. */
+  reportsMoveTo: { id: string; name: string } | null;
+  /** Regras e definições que referem a pessoa (não mudam sozinhas). */
+  warnings: { automationRules: Array<{ id: string; name: string }>; modules: Array<{ id: string; label: string }> };
 }
 
 export interface Task {
