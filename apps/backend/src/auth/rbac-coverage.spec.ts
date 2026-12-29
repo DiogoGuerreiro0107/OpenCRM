@@ -107,7 +107,8 @@ describe("cobertura de permissões nos controllers", () => {
   // Fase 10a: «Leitura apenas nunca escreve» só tem esta exceção, e só nos dados pessoais de quem pede.
   it("@OwnDataWrite só nos controllers dos dados pessoais (lista fechada)", () => {
     // Fase 10d1: pedir e cancelar as próprias ausências (e decidir as da equipa, que o serviço confirma).
-    const OWN_DATA_CONTROLLERS = ["LeaveController", "NotificationsController"];
+    // Fase 10e1: registar o próprio ponto e pedir correções (e decidir as da equipa, que o serviço confirma).
+    const OWN_DATA_CONTROLLERS = ["LeaveController", "NotificationsController", "TimeClockController"];
     expect([...new Set(routes.filter((r) => r.ownData).map((r) => r.controller))].sort()).toEqual(OWN_DATA_CONTROLLERS);
   });
 
@@ -166,8 +167,12 @@ describe("predefinições das permissões (Fase 0d)", () => {
     for (const [, roles] of defaults) expect(roles).not.toContain("LEITURA_APENAS");
   });
 
-  it("o Administrador pode sempre escrever", () => {
-    for (const [, roles] of defaults) expect(roles).toContain("ADMINISTRADOR");
+  it("o Administrador pode sempre escrever, salvo nas áreas restritas (que não tem por omissão)", () => {
+    for (const [name, roles] of defaults) {
+      const restricted = (WRITE_AREAS as Record<string, { restricted?: boolean }>)[name].restricted === true;
+      expect({ name, admin: (roles as readonly string[]).includes("ADMINISTRADOR") }).toEqual({ name, admin: !restricted });
+    }
+    expect(Object.entries(WRITE_AREAS).filter(([, d]) => (d as { restricted?: boolean }).restricted).map(([n]) => n)).toEqual(["timeclock"]);
   });
 
   it("configuração sensível é só do Administrador (e não é uma área configurável)", () => {
@@ -210,6 +215,8 @@ describe("predefinições das permissões (Fase 0d)", () => {
       returns: ["ADMINISTRADOR", "BACKOFFICE"],
       // Área nova (Fase 10d1).
       leave: ["ADMINISTRADOR", "BACKOFFICE"],
+      // Área nova e restrita (Fase 10e1): sem o Administrador.
+      timeclock: ["BACKOFFICE"],
     });
   });
 });

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { Role } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { isWriteArea, WRITE_AREA_KEYS, WRITE_AREAS, WriteArea } from "./permissions";
+import { isWriteArea, WRITE_AREA_KEYS, WRITE_AREAS, WriteArea, WriteAreaDefinition } from "./permissions";
 
 /** Papéis que nunca escrevem, seja qual for a configuração. */
 const NEVER_WRITES: Role[] = ["LEITURA_APENAS"];
@@ -34,6 +34,11 @@ export class PermissionsService implements OnModuleInit {
     return this.overrides.get(area) ?? WRITE_AREAS[area].defaultRoles;
   }
 
+  /** Área restrita (Fase 10e1): o Administrador não entra por regra. */
+  isRestricted(area: WriteArea): boolean {
+    return (WRITE_AREAS[area] as WriteAreaDefinition).restricted === true;
+  }
+
   canWrite(role: Role | undefined, area: WriteArea): boolean {
     return !!role && this.rolesFor(area).includes(role);
   }
@@ -54,6 +59,7 @@ export class PermissionsService implements OnModuleInit {
         roles: normalize(roles),
         defaultRoles: normalize(defaults),
         isDefault: !this.overrides.has(area),
+        restricted: this.isRestricted(area),
       };
     });
   }
@@ -62,12 +68,12 @@ export class PermissionsService implements OnModuleInit {
     if (!isWriteArea(area)) throw new NotFoundException("Área de permissões não encontrada");
   }
 
-  /** Define os papéis de uma área. O Administrador é sempre incluído; Leitura apenas nunca pode ser. */
+  /** Define os papéis de uma área. O Administrador é sempre incluído (salvo nas restritas); Leitura apenas nunca pode ser. */
   async set(area: string, roles: Role[]) {
     this.assertArea(area);
     const invalid = roles.filter((r) => NEVER_WRITES.includes(r));
     if (invalid.length > 0) throw new BadRequestException("O papel Leitura apenas não pode ter permissões de escrita");
-    if (!roles.includes(ALWAYS_WRITES)) {
+    if (!roles.includes(ALWAYS_WRITES) && !this.isRestricted(area)) {
       throw new BadRequestException("O Administrador tem sempre permissão de escrita (não pode ser retirado)");
     }
     const value = normalize([...new Set(roles)]);

@@ -163,6 +163,8 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
   ]),
   // Pedidos de férias e ausências (Fase 10d1): o que se escreve; as datas e os dias calculam-se.
   LEAVE_REQUEST: fields("LeaveRequest", [long("note", "Observações"), long("decisionNote", "Nota da decisão")]),
+  // Correções do ponto (Fase 10e1): o que se escreve; o tipo e a hora validam-se contra a sequência dos registos.
+  TIMECLOCK_CORRECTION: fields("TimeClockCorrection", [long("reason", "Motivo", required), long("decisionNote", "Nota da decisão")]),
 };
 
 /** Tipo de registo de cada modelo do dicionário (para o middleware). */

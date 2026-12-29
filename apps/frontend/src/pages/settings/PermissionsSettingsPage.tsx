@@ -41,7 +41,8 @@ export function PermissionsSettingsPage() {
         <h1 className="text-2xl font-semibold">Permissões</h1>
         <p className="text-sm text-muted-foreground">
           Quem pode <strong>alterar</strong> cada área (o que cada papel vê está mais abaixo). As alterações têm efeito imediato em todas as
-          sessões. O Administrador tem sempre todas as permissões, e o papel <em>Leitura apenas</em> nunca altera nada.
+          sessões. O Administrador tem sempre todas as permissões (menos nas áreas <strong>restritas</strong>, com dados pessoais dos colaboradores, que só tem se
+          se der a área), e o papel <em>Leitura apenas</em> nunca altera nada.
         </p>
       </div>
 
@@ -77,12 +78,14 @@ export function PermissionsSettingsPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2 font-medium">
                         {row.label}
+                        {row.restricted && <Badge className="border-violet-200 bg-violet-100 text-violet-800">Restrita</Badge>}
                         {!row.isDefault && <Badge className="border-amber-200 bg-amber-100 text-amber-800">Alterada</Badge>}
                       </div>
                       <div className="text-xs text-muted-foreground">{row.description}</div>
                     </td>
                     {ROLES.map(({ role, label }) => {
-                      const isAdmin = role === "ADMINISTRADOR";
+                      // Nas áreas restritas o Administrador não está por regra: a caixa desbloqueia-se (Fase 10e1).
+                      const isAdmin = role === "ADMINISTRADOR" && !row.restricted;
                       const isDefaultRole = row.defaultRoles.includes(role);
                       return (
                         <td key={role} className="px-2 py-3 text-center">

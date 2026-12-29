@@ -1848,3 +1848,41 @@ movimentos. Plano em `docs/plano-fase-10-modulos-adicionais.md` (Pacote 10d3).
   único) nos movimentos; quatro campos na política; `User.hiredOn`. Os CHECKs dos movimentos passam a cobrir os tipos
   novos (sinais, `expiresOn` só nos transportes que entram, `sourceId` só nas caducidades). Como os valores novos de um
   enum não se podem usar na mesma migração, os CHECKs comparam `"kind"::text`.
+
+## Fase 10e1: ponto — registos e correções (2026-12-29)
+
+Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10e1). Segue a decisão M3: sem biometria, localização,
+fotografias nem monitorização; a hora é a do servidor; nada se apaga. O prazo de conservação e o desenho final validam-se
+com um jurista antes de produção.
+
+- **Módulo `ponto` («Marcação de ponto»), desligado por omissão:** guarda dados pessoais dos colaboradores.
+- **Primeira área restrita (`restricted`):** `timeclock` «Ponto: gestão» (ver os registos de todos, decidir e corrigir
+  qualquer correção, configurar). Por omissão só o Backoffice. **O Administrador não a tem por omissão** e não entra
+  por regra; a sua caixa na matriz das permissões desbloqueia-se e pode dar-se a área (fica na auditoria). Decisão a
+  rever. As outras áreas continuam a exigir o Administrador.
+- **Registar e pedir correções é de todos os papéis** (incluindo Leitura apenas): são dados da própria pessoa.
+- **Os registos nunca se alteram nem se apagam** (trigger na base de dados). Uma correção aprovada cria um registo novo
+  (origem «correção») e marca o antigo como substituído; contam só os que nenhuma correção aprovada substituiu.
+- **A sequência:** fora → entrada → (pausa ↔ regresso) → saída; nada de dois registos no mesmo minuto; um turno com
+  saída não passa da duração máxima (16 h por omissão). O dia de um turno é o dia da entrada em Lisboa.
+- **Turno esquecido:** passada a duração máxima, a entrada seguinte (ou a tarefa `timeclock.close-forgotten`, de hora a
+  hora) marca uma **saída por registar**, no fim do tempo máximo ou logo a seguir ao último registo. É só uma marca:
+  **nunca se inventa uma hora de saída** e o troço não conta tempo até alguém indicar a saída. As pausas e saídas
+  recusam-se até lá.
+- **Correções:** acrescentar, mudar (ou indicar a saída) e tirar; motivo obrigatório; a hora escreve-se em Lisboa (a
+  que não existe na mudança da hora recusa-se; a repetida é a de verão); a sequência que ficaria tem de ser válida, e
+  volta a validar-se ao aprovar. A própria pessoa pede até 31 dias para trás (configurável; conta o dia novo e o do
+  registo corrigido), nunca para o futuro.
+- **Quem decide:** quem está acima na hierarquia e quem tem a área; nunca o próprio. **Não se aprova sozinha** quando
+  não há quem decida (ao contrário das férias): fica pendente e a página avisa. Decisão a rever.
+- **Corrigir em nome de outra pessoa** (quem decide as correções dela) fica logo aprovado e avisa a pessoa.
+- **Quem vê:** cada pessoa o seu; quem tem pessoas abaixo, a equipa; a área, todos. O Administrador vê como qualquer
+  outra pessoa. Ver o ponto de outra pessoa fica na auditoria (`timeclock.viewed`), no máximo uma vez por dia por quem
+  vê e por pessoa vista.
+- **Auditoria:** `timeclock.correction_applied` sempre que uma correção passa a contar (aprovada ou direta).
+- **Notificações:** correção pedida (ao responsável direto ativo, senão a quem tem a área), correção decidida ou feita
+  em nome da pessoa, saída por registar.
+- **Campos configuráveis:** as correções estão no dicionário (motivo e nota da decisão) e têm campos personalizados;
+  escreve quem pediu (enquanto pendente) e quem tem a área.
+- **Dados pessoais:** a exportação leva os registos e as correções; na anonimização ficam (registo laboral com prazo
+  legal próprio), por isso também ficam fora dos prazos de conservação.

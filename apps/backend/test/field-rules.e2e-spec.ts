@@ -185,11 +185,25 @@ describe("Regras dos campos (e2e)", () => {
       },
       read: async (r) => (await prisma().leaveRequest.findUniqueOrThrow({ where: { id: r.id as string } })).note,
     },
+    // Correções do ponto (Fase 10e1): o motivo de quem pede.
+    TIMECLOCK_CORRECTION: {
+      field: "reason",
+      sentences: true,
+      create: async () =>
+        (
+          await api()
+            .post("/timeclock/corrections")
+            .set("Authorization", admin)
+            .send({ kind: "IN", day: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), time: "09:00", reason: "pagará em parte" })
+            .expect(201)
+        ).body,
+      read: async (r) => (await prisma().timeClockCorrection.findUniqueOrThrow({ where: { id: r.id as string } })).reason,
+    },
   };
 
   it("todos os tipos de registo: uma regra «MAIÚSCULAS» aplica-se ao criar pela API (o teste falha se faltar um tipo)", async () => {
     expect(Object.keys(CASES).sort()).toEqual([...CUSTOM_FIELD_ENTITY_TYPES].sort());
-    for (const id of ["faturacao", "cobrancas", "devolucoes", "devolucoes-fornecedor", "ferias"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
+    for (const id of ["faturacao", "cobrancas", "devolucoes", "devolucoes-fornecedor", "ferias", "ponto"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
     for (const type of CUSTOM_FIELD_ENTITY_TYPES) {
       const c = CASES[type];
       await rules(type, c.field, { case: c.sentences ? "SENTENCES" : "UPPER" });

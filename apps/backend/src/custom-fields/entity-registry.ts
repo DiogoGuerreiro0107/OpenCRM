@@ -145,6 +145,20 @@ export const CUSTOM_FIELD_ENTITIES = {
       return (await prisma.leaveRequest.count({ where: { id, userId: viewer.userId, status: "PENDING" } })) > 0;
     },
   },
+  /**
+   * Correções do ponto (Fase 10e1). Veem-nas a própria pessoa, quem está acima e a área restrita «Ponto: gestão»
+   * (`ScopesService`); escrevem quem pediu, enquanto estiver pendente, e a área.
+   */
+  TIMECLOCK_CORRECTION: {
+    label: "Correções do ponto",
+    module: "ponto",
+    writeArea: "timeclock",
+    exists: async (prisma, id) => (await prisma.timeClockCorrection.count({ where: { id } })) > 0,
+    canWrite: async (prisma, viewer, id, canWriteArea) => {
+      if (canWriteArea("timeclock")) return true;
+      return (await prisma.timeClockCorrection.count({ where: { id, requestedById: viewer.userId, status: "PENDING" } })) > 0;
+    },
+  },
 } satisfies Record<string, CustomFieldEntity>;
 
 export type CustomFieldEntityType = keyof typeof CUSTOM_FIELD_ENTITIES;

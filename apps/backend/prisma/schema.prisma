@@ -83,6 +83,11 @@ model User {
   leaveRequestsCanceled LeaveRequest[]        @relation("LeaveRequestCancelledBy")
   leaveLedger           LeaveLedgerEntry[]    @relation("LeaveLedgerUser")
   leaveLedgerCreated    LeaveLedgerEntry[]    @relation("LeaveLedgerCreatedBy")
+  clockEntries          TimeClockEntry[]      @relation("TimeClockEntryUser")
+  clockEntriesCreated   TimeClockEntry[]      @relation("TimeClockEntryCreatedBy")
+  clockCorrections      TimeClockCorrection[] @relation("TimeClockCorrectionUser")
+  clockCorrectionsAsked TimeClockCorrection[] @relation("TimeClockCorrectionRequestedBy")
+  clockCorrectionsDone  TimeClockCorrection[] @relation("TimeClockCorrectionDecidedBy")
   // Responsável direto (Fase 10b1): a equipa de alguém são todos os que estão abaixo dele.
   managerId             String?
   manager               User?                 @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
@@ -2665,4 +2670,88 @@ model LeaveLedgerEntry {
   createdAt   DateTime           @default(now())
 
   @@index([userId, year])
+}
+
+// ------------------------------------------------------------------------------------------------- ponto (Fase 10e1)
+
+enum TimeClockKind {
+  IN
+  BREAK_START
+  BREAK_END
+  OUT
+  /// Saída por registar: marca um turno esquecido, sem hora de saída (nunca se inventa uma).
+  MISSING_OUT
+}
+
+enum TimeClockSource {
+  /// O próprio, na aplicação.
+  WEB
+  /// Uma correção aprovada.
+  CORRECTION
+  /// O sistema (só as saídas por registar).
+  SYSTEM
+}
+
+enum TimeClockCorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// Política do ponto (uma só linha, id "default").
+model TimeClockPolicy {
+  id                String   @id @default("default")
+  /// Um turno aberto há mais horas é um esquecimento (marca-se a saída por registar).
+  maxShiftHours     Int      @default(16)
+  /// Até quantos dias para trás a própria pessoa pede correções (vazio = sem limite).
+  correctionMaxDays Int?     @default(31)
+  updatedAt         DateTime @updatedAt
+}
+
+/// Registo do ponto. Nunca se altera nem se apaga (trigger na migração): uma correção cria outro e substitui este.
+model TimeClockEntry {
+  id           String                @id @default(uuid())
+  userId       String
+  user         User                  @relation("TimeClockEntryUser", fields: [userId], references: [id])
+  kind         TimeClockKind
+  /// A hora do servidor (UTC).
+  at           DateTime
+  source       TimeClockSource
+  /// A correção aprovada que o criou (só na origem CORRECTION).
+  correctionId String?               @unique
+  correction   TimeClockCorrection?  @relation("TimeClockCorrectionCreated", fields: [correctionId], references: [id])
+  createdById  String?
+  createdBy    User?                 @relation("TimeClockEntryCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime              @default(now())
+  /// As correções que o substituem (no máximo uma pendente ou aprovada: índice único parcial na migração).
+  corrections  TimeClockCorrection[] @relation("TimeClockCorrectionReplaces")
+
+  @@index([userId, at])
+}
+
+/// Correção do ponto: acrescentar (tipo e hora novos), mudar (registo, tipo e hora novos) ou tirar (só o registo).
+model TimeClockCorrection {
+  id              String                    @id @default(uuid())
+  userId          String
+  user            User                      @relation("TimeClockCorrectionUser", fields: [userId], references: [id])
+  replacesEntryId String?
+  replacesEntry   TimeClockEntry?           @relation("TimeClockCorrectionReplaces", fields: [replacesEntryId], references: [id])
+  newKind         TimeClockKind?
+  newAt           DateTime?
+  reason          String
+  status          TimeClockCorrectionStatus @default(PENDING)
+  requestedById   String
+  requestedBy     User                      @relation("TimeClockCorrectionRequestedBy", fields: [requestedById], references: [id])
+  decidedById     String?
+  decidedBy       User?                     @relation("TimeClockCorrectionDecidedBy", fields: [decidedById], references: [id])
+  decidedAt       DateTime?
+  decisionNote    String?
+  cancelledAt     DateTime?
+  createdAt       DateTime                  @default(now())
+  /// O registo criado ao aprovar (se a correção tiver tipo e hora novos).
+  createdEntry    TimeClockEntry?           @relation("TimeClockCorrectionCreated")
+
+  @@index([userId, status])
+  @@index([status, createdAt])
 }

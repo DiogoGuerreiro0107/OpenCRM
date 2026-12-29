@@ -86,6 +86,11 @@ export class JobsScheduler {
     return this.jobs.trigger("leave.expire");
   }
 
+  @Cron(JOBS["timeclock.close-forgotten"].cron)
+  timeclockCloseForgotten() {
+    return this.jobs.trigger("timeclock.close-forgotten");
+  }
+
   @Cron(JOBS["privacy.retention"].cron)
   privacyRetention() {
     return this.jobs.trigger("privacy.retention");

@@ -36,7 +36,7 @@ export function ReadScopesSection() {
         <p className="text-sm text-muted-foreground">
           <strong>Os seus</strong>: os registos de que a pessoa é responsável. <strong>Da equipa</strong>: também os de quem está
           abaixo dela (o responsável direto define-se em Utilizadores). O que não se vê também não se altera. O Administrador vê
-          sempre tudo.
+          sempre tudo nestas áreas (o ponto, área restrita, é à parte).
         </p>
       </div>
       {error && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{errorMessage(error, "Não foi possível alterar.")}</p>}

@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { BadgeCheck, BadgePercent, FileSignature, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, BadgePercent, Clock, FileSignature, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -193,6 +193,22 @@ export const leaveModule: FrontendModule = {
   ],
   // As ausências aprovadas na agenda (Fase 10d2).
   agendaSources: [{ id: "LEAVE", label: "Ausências", open: lazy(() => import("@/pages/agenda/openers").then((m) => ({ default: m.LeaveOpener }))) }],
+};
+
+/**
+ * Ponto (Fase 10e1): a página de todos (registar, os meus dias, as correções, a equipa) e a política, da área restrita
+ * «Ponto: gestão» (o Administrador não a tem por omissão).
+ */
+export const timeclockModule: FrontendModule = {
+  id: "ponto",
+  nav: [
+    { id: "ponto:page", label: "Ponto", icon: Clock, to: "/ponto", section: "main", order: 33 },
+    { id: "ponto:settings", label: "Ponto", icon: Clock, to: "/configuracoes/ponto", section: "settings", order: 43, writeArea: "timeclock" },
+  ],
+  routes: [
+    { path: "/ponto", page: lazy(() => import("@/pages/timeclock/TimeClockPage").then((m) => ({ default: m.TimeClockPage }))) },
+    { path: "/configuracoes/ponto", writeArea: "timeclock", page: lazy(() => import("@/pages/settings/TimeClockSettingsPage").then((m) => ({ default: m.TimeClockSettingsPage }))) },
+  ],
 };
 
 /**

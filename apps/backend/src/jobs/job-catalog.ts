@@ -199,6 +199,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: true,
   },
+  "timeclock.close-forgotten": {
+    id: "timeclock.close-forgotten",
+    label: "Saídas por registar do ponto",
+    description: "Marca a saída por registar nos turnos abertos há mais horas do que o máximo da política (Configurações › Ponto), sem inventar a hora da saída, e avisa a pessoa para pedir a correção.",
+    extension: "ponto",
+    cron: "0 10 * * * *",
+    scheduleText: "De hora a hora, aos 10 minutos",
+    timeoutMs: 10 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: false,
+  },
   "privacy.retention": {
     id: "privacy.retention",
     label: "Prazos de conservação",

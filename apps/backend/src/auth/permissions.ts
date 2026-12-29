@@ -9,7 +9,9 @@ import { Role } from "@prisma/client";
  *  - as restantes áreas são CONFIGURÁVEIS pelo Administrador; o que está aqui é a PREDEFINIÇÃO (sem configuração
  *    na base de dados, vale isto — igual ao que existia antes). Usar `@WriteArea("...")` nas rotas e o
  *    `PermissionsService` nos serviços, nunca as listas daqui diretamente.
- *  - invariantes: o Administrador está sempre em todas as áreas; `LEITURA_APENAS` nunca escreve.
+ *  - invariantes: o Administrador está sempre em todas as áreas, salvo nas RESTRITAS; `LEITURA_APENAS` nunca escreve.
+ *  - áreas restritas (Fase 10e1, privacidade acima do papel): dados pessoais dos colaboradores que o Administrador não
+ *    vê só por ser Administrador. Não as tem por omissão; pode dar-se a área (fica na auditoria das permissões).
  */
 const ADMIN: Role = "ADMINISTRADOR";
 const COMERCIAL: Role = "COMERCIAL";
@@ -24,6 +26,8 @@ export interface WriteAreaDefinition {
   label: string;
   description: string;
   defaultRoles: Role[];
+  /** Restrita: o Administrador não entra por regra (Fase 10e1). */
+  restricted?: boolean;
 }
 
 export const WRITE_AREAS = {
@@ -131,6 +135,12 @@ export const WRITE_AREAS = {
     label: "Férias: gestão",
     description: "Configurar as férias e ausências (tipos, feriados, dias por ano), atribuir e acertar os saldos, registar ausências em nome de outra pessoa, cancelar qualquer pedido e ver as ausências de todos (Fase 10d1). Pedir as próprias ausências é de todos; aprovar é de quem está acima na hierarquia.",
     defaultRoles: [ADMIN, BACKOFFICE],
+  },
+  timeclock: {
+    label: "Ponto: gestão",
+    description: "Ver os registos do ponto de todos, decidir as correções de qualquer pessoa, corrigir em nome de outra pessoa e configurar o ponto (Fase 10e1). Registar o próprio ponto e pedir correções é de todos; ver e decidir os da equipa é de quem está acima na hierarquia. Área restrita: o Administrador não a tem por omissão.",
+    defaultRoles: [BACKOFFICE],
+    restricted: true,
   },
 } satisfies Record<string, WriteAreaDefinition>;
 

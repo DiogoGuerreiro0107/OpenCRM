@@ -32,6 +32,8 @@ const WRITE_AREA_BY_ENTITY: Record<CustomFieldEntityType, WriteArea> = {
   SUPPLIER_RETURN: "purchases",
   // Pedidos de ausência (Fase 10d1): a gestão das férias; quem pediu escreve no seu enquanto está pendente (`canWrite`).
   LEAVE_REQUEST: "leave",
+  // Correções do ponto (Fase 10e1): a área restrita; quem pediu escreve na sua enquanto está pendente (`canWrite`).
+  TIMECLOCK_CORRECTION: "timeclock",
 };
 
 interface CustomFieldsSectionProps {
