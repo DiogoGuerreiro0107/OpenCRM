@@ -77,6 +77,12 @@ model User {
   approvalsDecided      ApprovalRequest[]     @relation("ApprovalDecidedBy")
   notifications         Notification[]
   notificationSettings  NotificationSetting[]
+  leaveRequests         LeaveRequest[]        @relation("LeaveRequestUser")
+  leaveRequestsCreated  LeaveRequest[]        @relation("LeaveRequestCreatedBy")
+  leaveRequestsDecided  LeaveRequest[]        @relation("LeaveRequestDecidedBy")
+  leaveRequestsCanceled LeaveRequest[]        @relation("LeaveRequestCancelledBy")
+  leaveLedger           LeaveLedgerEntry[]    @relation("LeaveLedgerUser")
+  leaveLedgerCreated    LeaveLedgerEntry[]    @relation("LeaveLedgerCreatedBy")
   // Responsável direto (Fase 10b1): a equipa de alguém são todos os que estão abaixo dele.
   managerId             String?
   manager               User?                 @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
@@ -2522,4 +2528,118 @@ model NotificationSetting {
   email  Boolean
 
   @@id([userId, type])
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Férias e ausências (Fase 10d1, docs/plano-fase-10-modulos-adicionais.md). Módulo opcional `ferias`.
+
+enum LeaveUnit {
+  WORKING_DAYS
+  CALENDAR_DAYS
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum LeaveLedgerKind {
+  GRANT
+  ADJUST
+  USE
+  RETURN
+}
+
+enum HolidayKind {
+  NATIONAL
+  COMPANY
+}
+
+/// Tipo de ausência (férias, doença...). Não se apaga: desativa-se (os pedidos apontam para ele).
+model LeaveType {
+  id               String         @id @default(uuid())
+  name             String         @unique
+  color            String         @default("#2563eb")
+  unit             LeaveUnit      @default(WORKING_DAYS)
+  requiresApproval Boolean        @default(true)
+  deductsBalance   Boolean        @default(false)
+  /// Reservado (ex.: doença): quem vê pela equipa vê só «Ausência», sem o tipo nem as observações.
+  sensitive        Boolean        @default(false)
+  active           Boolean        @default(true)
+  sortOrder        Int            @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  requests         LeaveRequest[]
+}
+
+/// Feriado da empresa (um só calendário). Os dias de ausência já pedidos não se recalculam quando isto muda.
+model Holiday {
+  id        String      @id @default(uuid())
+  date      DateTime    @unique @db.Date
+  name      String
+  kind      HolidayKind @default(COMPANY)
+  createdAt DateTime    @default(now())
+}
+
+/// Política das férias (uma só linha, id "default").
+model LeavePolicy {
+  id            String   @id @default("default")
+  annualDays    Decimal  @default(22) @db.Decimal(5, 1)
+  allowNegative Boolean  @default(false)
+  updatedAt     DateTime @updatedAt
+}
+
+/// Pedido de ausência. Não se altera: cancela-se e pede-se outro. CHECK na migração (datas, ano, dias, meios-dias).
+model LeaveRequest {
+  id            String             @id @default(uuid())
+  userId        String
+  user          User               @relation("LeaveRequestUser", fields: [userId], references: [id])
+  typeId        String
+  type          LeaveType          @relation(fields: [typeId], references: [id])
+  startDate     DateTime           @db.Date
+  endDate       DateTime           @db.Date
+  /// Começa à tarde (o primeiro dia conta meio).
+  startHalf     Boolean            @default(false)
+  /// Acaba ao meio-dia (o último dia conta meio).
+  endHalf       Boolean            @default(false)
+  /// Dias calculados ao pedir (úteis ou seguidos, conforme o tipo).
+  days          Decimal            @db.Decimal(5, 1)
+  status        LeaveStatus        @default(PENDING)
+  note          String?
+  decisionNote  String?
+  createdById   String
+  createdBy     User               @relation("LeaveRequestCreatedBy", fields: [createdById], references: [id])
+  decidedById   String?
+  decidedBy     User?              @relation("LeaveRequestDecidedBy", fields: [decidedById], references: [id])
+  decidedAt     DateTime?
+  cancelledById String?
+  cancelledBy   User?              @relation("LeaveRequestCancelledBy", fields: [cancelledById], references: [id])
+  cancelledAt   DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  ledger        LeaveLedgerEntry[]
+
+  @@index([userId, startDate])
+  @@index([status, startDate])
+}
+
+/// Movimento do saldo (como o stock: nunca se edita nem se apaga). Índices únicos parciais na migração.
+model LeaveLedgerEntry {
+  id          String          @id @default(uuid())
+  userId      String
+  user        User            @relation("LeaveLedgerUser", fields: [userId], references: [id])
+  year        Int
+  kind        LeaveLedgerKind
+  /// Com sinal: o gozo é negativo.
+  days        Decimal         @db.Decimal(5, 1)
+  requestId   String?
+  request     LeaveRequest?   @relation(fields: [requestId], references: [id])
+  note        String?
+  createdById String?
+  createdBy   User?           @relation("LeaveLedgerCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime        @default(now())
+
+  @@index([userId, year])
 }

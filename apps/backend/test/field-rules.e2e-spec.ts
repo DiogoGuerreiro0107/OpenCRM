@@ -169,11 +169,27 @@ describe("Regras dos campos (e2e)", () => {
       },
       read: async (r) => (await prisma().supplierReturn.findUniqueOrThrow({ where: { id: r.id as string } })).reason,
     },
+    // Pedidos de ausência (Fase 10d1): as observações de quem pede.
+    LEAVE_REQUEST: {
+      field: "note",
+      sentences: true,
+      create: async () => {
+        const type = await prisma().leaveType.create({ data: { name: "Formação", unit: "WORKING_DAYS" } });
+        return (
+          await api()
+            .post("/leave/requests")
+            .set("Authorization", admin)
+            .send({ typeId: type.id, startDate: "2031-03-03", endDate: "2031-03-07", note: "pagará em parte" })
+            .expect(201)
+        ).body;
+      },
+      read: async (r) => (await prisma().leaveRequest.findUniqueOrThrow({ where: { id: r.id as string } })).note,
+    },
   };
 
   it("todos os tipos de registo: uma regra «MAIÚSCULAS» aplica-se ao criar pela API (o teste falha se faltar um tipo)", async () => {
     expect(Object.keys(CASES).sort()).toEqual([...CUSTOM_FIELD_ENTITY_TYPES].sort());
-    for (const id of ["faturacao", "cobrancas", "devolucoes", "devolucoes-fornecedor"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
+    for (const id of ["faturacao", "cobrancas", "devolucoes", "devolucoes-fornecedor", "ferias"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
     for (const type of CUSTOM_FIELD_ENTITY_TYPES) {
       const c = CASES[type];
       await rules(type, c.field, { case: c.sentences ? "SENTENCES" : "UPPER" });

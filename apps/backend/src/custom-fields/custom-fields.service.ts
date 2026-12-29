@@ -235,7 +235,10 @@ export class CustomFieldsService {
   async upsertValues(dto: UpsertCustomFieldValuesDto, user: Viewer) {
     const entity = this.entity(dto.entityType);
     await this.readScopes.assertVisible(user, dto.entityType, dto.entityId);
-    if (!this.permissions.canWrite(user.role, entity.writeArea)) {
+    const allowed = entity.canWrite
+      ? await entity.canWrite(this.prisma, user, dto.entityId, (area) => this.permissions.canWrite(user.role, area))
+      : this.permissions.canWrite(user.role, entity.writeArea);
+    if (!allowed) {
       throw new ForbiddenException(`Sem permissão para alterar campos personalizados de ${entity.label.toLowerCase()}`);
     }
     if (!(await entity.exists(this.prisma, dto.entityId))) throw new NotFoundException("Registo não encontrado");

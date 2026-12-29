@@ -127,6 +127,11 @@ export const WRITE_AREAS = {
     description: "Criar e alterar as listas de preços (preços fixos e descontos por produto ou categoria) e escolher a lista de cada cliente (Fase 9i). Ver as listas é para todos.",
     defaultRoles: [ADMIN, BACKOFFICE, FINANCEIRO],
   },
+  leave: {
+    label: "Férias: gestão",
+    description: "Configurar as férias e ausências (tipos, feriados, dias por ano), atribuir e acertar os saldos, registar ausências em nome de outra pessoa, cancelar qualquer pedido e ver as ausências de todos (Fase 10d1). Pedir as próprias ausências é de todos; aprovar é de quem está acima na hierarquia.",
+    defaultRoles: [ADMIN, BACKOFFICE],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;

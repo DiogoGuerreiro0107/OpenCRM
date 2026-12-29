@@ -161,6 +161,8 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
     long("notes", "Observações"),
     text("supplierDocument", "Documento do fornecedor"),
   ]),
+  // Pedidos de férias e ausências (Fase 10d1): o que se escreve; as datas e os dias calculam-se.
+  LEAVE_REQUEST: fields("LeaveRequest", [long("note", "Observações"), long("decisionNote", "Nota da decisão")]),
 };
 
 /** Tipo de registo de cada modelo do dicionário (para o middleware). */

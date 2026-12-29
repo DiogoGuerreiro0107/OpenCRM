@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { BadgeCheck, BadgePercent, FileSignature, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, BadgePercent, FileSignature, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 
@@ -174,6 +174,22 @@ export const approvalsModule: FrontendModule = {
       order: 1,
       component: lazy(() => import("@/pages/approvals/ApprovalPanel").then((m) => ({ default: m.ApprovalPanel }))),
     },
+  ],
+};
+
+/**
+ * Férias e ausências (Fase 10d1): a página de todos (pedir, decidir, saldos) e a configuração da gestão das férias
+ * (política, tipos, feriados).
+ */
+export const leaveModule: FrontendModule = {
+  id: "ferias",
+  nav: [
+    { id: "ferias:list", label: "Férias", icon: TreePalm, to: "/ferias", section: "main", order: 32 },
+    { id: "ferias:settings", label: "Férias e ausências", icon: TreePalm, to: "/configuracoes/ferias", section: "settings", order: 42, writeArea: "leave" },
+  ],
+  routes: [
+    { path: "/ferias", page: lazy(() => import("@/pages/leave/LeavePage").then((m) => ({ default: m.LeavePage }))) },
+    { path: "/configuracoes/ferias", writeArea: "leave", page: lazy(() => import("@/pages/settings/LeaveSettingsPage").then((m) => ({ default: m.LeaveSettingsPage }))) },
   ],
 };
 

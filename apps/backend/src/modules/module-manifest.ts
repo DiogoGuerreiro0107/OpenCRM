@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -445,6 +445,16 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     // Mexe no stock: liga-se quando for preciso.
     defaultEnabled: false,
     permissions: ["data:purchases:write", "data:stock:write", "webhooks:emit"],
+  },
+  {
+    id: "ferias",
+    label: "Férias e ausências",
+    description:
+      "Pedidos de férias e outras ausências (com meio-dia), aprovados por quem está acima na hierarquia, com o saldo de cada pessoa como livro de movimentos (direito do ano, acertos, gozos), os tipos de ausência e os feriados da empresa.",
+    dependsOn: [],
+    // Precisa de ser configurado (feriados, dias por ano) e guarda dados pessoais dos colaboradores.
+    defaultEnabled: false,
+    permissions: ["data:leave:write"],
   },
 ];
 

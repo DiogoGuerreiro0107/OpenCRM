@@ -395,7 +395,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN" | "SUPPLIER_RETURN";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN" | "SUPPLIER_RETURN" | "LEAVE_REQUEST";
 
 export type CustomFieldType =
   | "TEXT"
@@ -2149,7 +2149,7 @@ export interface SupplierReturn {
 
 // ---------------------------------------------------------------------------------------------- notificações (10a)
 
-export type NotificationType = "TASK_ASSIGNED" | "TASK_REMINDER" | "APPROVAL_REQUESTED" | "APPROVAL_DECIDED" | "AUTOMATION";
+export type NotificationType = "TASK_ASSIGNED" | "TASK_REMINDER" | "APPROVAL_REQUESTED" | "APPROVAL_DECIDED" | "AUTOMATION" | "LEAVE_REQUESTED" | "LEAVE_DECIDED";
 
 export interface NotificationItem {
   id: string;
@@ -2177,3 +2177,105 @@ export type ReadScope = "OWN" | "TEAM" | "ALL";
 export type ReadArea = "leads" | "deals" | "workItems";
 /** Filtro «As minhas» / «Da minha equipa» nas tarefas, assistências e agenda (Fase 10b2). */
 export type AssignedTo = "ME" | "TEAM";
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Férias e ausências (Fase 10d1)
+
+export type LeaveUnit = "WORKING_DAYS" | "CALENDAR_DAYS";
+export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type LeaveLedgerKind = "GRANT" | "ADJUST" | "USE" | "RETURN";
+export type LeaveScope = "mine" | "team" | "all";
+
+export interface LeaveType {
+  id: string;
+  name: string;
+  color: string;
+  unit: LeaveUnit;
+  requiresApproval: boolean;
+  deductsBalance: boolean;
+  /** Reservado (doença): quem vê pela equipa vê só que a pessoa está ausente. */
+  sensitive: boolean;
+  active: boolean;
+  sortOrder: number;
+}
+
+export interface LeavePerson {
+  id: string;
+  name: string;
+}
+
+export interface LeaveRequest {
+  id: string;
+  user: LeavePerson;
+  /** `null`: tipo reservado, visto por quem não é a pessoa nem a gestão. */
+  type: Pick<LeaveType, "id" | "name" | "color" | "unit" | "sensitive" | "deductsBalance"> | null;
+  /** AAAA-MM-DD. */
+  startDate: string;
+  endDate: string;
+  /** Começa à tarde (só a tarde do primeiro dia). */
+  startHalf: boolean;
+  /** Acaba de manhã (só a manhã do último dia). */
+  endHalf: boolean;
+  days: number;
+  status: LeaveStatus;
+  note: string | null;
+  decisionNote: string | null;
+  createdBy: LeavePerson | null;
+  decidedBy: LeavePerson | null;
+  decidedAt: string | null;
+  cancelledBy: LeavePerson | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  canDecide: boolean;
+  canCancel: boolean;
+}
+
+export interface LeavePreview {
+  days: number;
+  year: number;
+  deductsBalance: boolean;
+  requiresApproval: boolean;
+  balance: number;
+  pending: number;
+  available: number;
+  allowNegative: boolean;
+}
+
+export interface LeaveBalanceRow {
+  user: LeavePerson & { active: boolean };
+  /** `null`: ainda sem o direito do ano. */
+  granted: number | null;
+  adjusted: number;
+  used: number;
+  pending: number;
+  balance: number;
+  available: number;
+}
+
+export interface LeaveBalances {
+  year: number;
+  annualDays: number;
+  rows: LeaveBalanceRow[];
+}
+
+export interface LeaveLedgerEntry {
+  id: string;
+  kind: LeaveLedgerKind;
+  days: number;
+  note: string | null;
+  createdBy: LeavePerson | null;
+  createdAt: string;
+  request: { id: string; startDate: string; endDate: string } | null;
+}
+
+export interface Holiday {
+  id: string;
+  date: string;
+  name: string;
+  kind: "NATIONAL" | "COMPANY";
+}
+
+export interface LeavePolicy {
+  annualDays: number;
+  allowNegative: boolean;
+}

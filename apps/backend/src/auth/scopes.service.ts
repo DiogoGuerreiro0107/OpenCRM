@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { Prisma, ReadScope, Role } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { PermissionsService } from "./permissions.service";
 import {
   ALWAYS_SEES_ALL,
   AssignedTo,
@@ -26,7 +27,10 @@ const key = (area: ReadArea, role: Role) => `${area}:${role}`;
 export class ScopesService implements OnModuleInit {
   private overrides = new Map<string, ReadScope>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly permissions: PermissionsService,
+  ) {}
 
   async onModuleInit() {
     await this.reload();
@@ -153,6 +157,12 @@ export class ScopesService implements OnModuleInit {
     if (WORK_ITEM_ENTITY_TYPES.includes(entityType)) {
       const where = await this.workItemWhere(viewer);
       return Object.keys(where).length === 0 || (await this.prisma.workItem.count({ where: { AND: [where, { id }] } })) > 0;
+    }
+    // Férias (Fase 10d1): a própria pessoa, quem está acima dela e a gestão das férias. Não é configurável por papel.
+    if (entityType === "LEAVE_REQUEST") {
+      if (!viewer || viewer.role === ALWAYS_SEES_ALL || this.permissions.canWrite(viewer.role, "leave")) return true;
+      const row = await this.prisma.leaveRequest.findUnique({ where: { id }, select: { userId: true } });
+      return !row || row.userId === viewer.userId || (await this.team(viewer.userId)).includes(row.userId);
     }
     return true;
   }

@@ -30,6 +30,8 @@ const WRITE_AREA_BY_ENTITY: Record<CustomFieldEntityType, WriteArea> = {
   RECEIVABLE: "collections",
   CUSTOMER_RETURN: "returns",
   SUPPLIER_RETURN: "purchases",
+  // Pedidos de ausência (Fase 10d1): a gestão das férias; quem pediu escreve no seu enquanto está pendente (`canWrite`).
+  LEAVE_REQUEST: "leave",
 };
 
 interface CustomFieldsSectionProps {
@@ -39,11 +41,16 @@ interface CustomFieldsSectionProps {
   scopeId?: string;
   /** Só de leitura mesmo com permissão (ex.: um registo anonimizado, Fase 10c2). */
   readOnly?: boolean;
+  /** Quem escreve, quando não é só a área (ex.: o pedido de ausência de quem pediu, Fase 10d1). */
+  canWrite?: boolean;
+  /** Porque não se escreve, quando não é o papel (ex.: o pedido de ausência já decidido). */
+  readOnlyNotice?: string;
 }
 
-export function CustomFieldsSection({ entityType, entityId, scopeId = "", readOnly = false }: CustomFieldsSectionProps) {
+export function CustomFieldsSection({ entityType, entityId, scopeId = "", readOnly = false, canWrite, readOnlyNotice }: CustomFieldsSectionProps) {
   const queryClient = useQueryClient();
-  const canEdit = useCanWrite(WRITE_AREA_BY_ENTITY[entityType]) && !readOnly;
+  const areaWrite = useCanWrite(WRITE_AREA_BY_ENTITY[entityType]);
+  const canEdit = (canWrite ?? areaWrite) && !readOnly;
   const { data: fields } = useQuery({
     queryKey: ["custom-fields", entityType],
     queryFn: () => listCustomFields(entityType),
@@ -119,7 +126,7 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "", readOn
     // Não é um <form> propositadamente — este componente é usado dentro de outros
     // formulários (ex: LeadDialog, DealDialog), e <form> aninhados são inválidos em
     // HTML: o browser associa o botão de submit ao formulário exterior em vez deste.
-    <ReadOnlyFieldset disabled={!canEdit} notice={readOnly ? "Registo anonimizado: os campos já não se alteram." : undefined}>
+    <ReadOnlyFieldset disabled={!canEdit} notice={readOnly ? "Registo anonimizado: os campos já não se alteram." : readOnlyNotice}>
       {visibleFields.map((field) => {
         const value = form[field.id];
         if (computedIds.has(field.id)) {

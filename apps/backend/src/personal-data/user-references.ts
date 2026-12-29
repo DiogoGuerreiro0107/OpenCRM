@@ -82,12 +82,21 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "CustomerReturn", field: "createdById", kind: "AUTHOR" },
   { model: "SupplierReturn", field: "createdById", kind: "AUTHOR" },
   { model: "DuplicateDismissal", field: "byId", kind: "AUTHOR" },
+  // Férias (Fase 10d1): quem registou, decidiu, cancelou ou lançou um movimento.
+  { model: "LeaveRequest", field: "createdById", kind: "AUTHOR" },
+  { model: "LeaveRequest", field: "decidedById", kind: "AUTHOR" },
+  { model: "LeaveRequest", field: "cancelledById", kind: "AUTHOR" },
+  { model: "LeaveLedgerEntry", field: "createdById", kind: "AUTHOR" },
 
   // Da própria pessoa.
   { model: "TimeEntry", field: "userId", kind: "SELF" },
   { model: "Notification", field: "userId", kind: "SELF" },
   { model: "NotificationSetting", field: "userId", kind: "SELF" },
   { model: "AuditEvent", field: "actorId", kind: "SELF" },
+  // Férias (Fase 10d1): registos laborais com prazo legal próprio. Entram na exportação; na anonimização ficam (com o
+  // nome anónimo).
+  { model: "LeaveRequest", field: "userId", kind: "SELF" },
+  { model: "LeaveLedgerEntry", field: "userId", kind: "SELF" },
 ];
 
 /** O nome do delegate do Prisma de um modelo (`SalesOrder` → `salesOrder`). */

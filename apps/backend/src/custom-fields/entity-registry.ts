@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { WriteArea } from "../auth/permissions";
 import { ModuleId } from "../modules/module-manifest";
 import { PrismaService } from "../prisma/prisma.service";
@@ -18,6 +18,11 @@ export interface CustomFieldEntity {
   /** Área de permissões que decide quem pode preencher/alterar valores (a mesma da edição do registo; configurável). */
   writeArea: WriteArea;
   exists: (prisma: PrismaService, id: string) => Promise<boolean>;
+  /**
+   * Quem escreve, quando não é só a área (Fase 10d1: um pedido de férias é de quem pediu, enquanto estiver pendente,
+   * e da gestão das férias). Sem isto, vale `writeArea`.
+   */
+  canWrite?: (prisma: PrismaService, viewer: { userId: string; role: Role }, id: string, canWriteArea: (area: WriteArea) => boolean) => Promise<boolean>;
   /**
    * Âmbitos dentro do tipo de registo (Fase 2b): um campo pode aplicar-se a todos ("") ou só a um âmbito (nas tarefas,
    * um tipo de tarefa). Sem isto, só "" é aceite.
@@ -125,6 +130,20 @@ export const CUSTOM_FIELD_ENTITIES = {
     module: "devolucoes-fornecedor",
     writeArea: "purchases",
     exists: async (prisma, id) => (await prisma.supplierReturn.count({ where: { id } })) > 0,
+  },
+  /**
+   * Pedidos de férias e ausências (Fase 10d1). Veem-nos a própria pessoa, quem está acima e a gestão (`ScopesService`);
+   * escrevem quem pediu, enquanto estiver pendente, e a gestão das férias.
+   */
+  LEAVE_REQUEST: {
+    label: "Pedidos de ausência",
+    module: "ferias",
+    writeArea: "leave",
+    exists: async (prisma, id) => (await prisma.leaveRequest.count({ where: { id } })) > 0,
+    canWrite: async (prisma, viewer, id, canWriteArea) => {
+      if (viewer.role === "ADMINISTRADOR" || canWriteArea("leave")) return true;
+      return (await prisma.leaveRequest.count({ where: { id, userId: viewer.userId, status: "PENDING" } })) > 0;
+    },
   },
 } satisfies Record<string, CustomFieldEntity>;
 
