@@ -5,6 +5,7 @@ import { listIntakeMessages } from "@/lib/email-intake-api";
 import { useModuleEnabled } from "@/lib/useModules";
 import { Badge } from "@/components/ui/badge";
 import { AttachmentRow } from "./EmailMessageDetail";
+import { REDACTED_EMAIL_TEXT } from "./redacted";
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString("pt-PT", { dateStyle: "medium", timeStyle: "short" });
 const PREVIEW = 300;
@@ -13,6 +14,13 @@ function MessageItem({ message }: { message: EmailIntakeMessage }) {
   const [open, setOpen] = useState(false);
   const text = (message.textBody ?? "").trim();
   const long = text.length > PREVIEW;
+  if (message.redactedAt) {
+    return (
+      <li className="space-y-1 rounded-md border border-border p-3 text-sm text-muted-foreground">
+        {REDACTED_EMAIL_TEXT} · {formatDate(message.sentAt)}
+      </li>
+    );
+  }
   return (
     <li className="space-y-1.5 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-center gap-2">

@@ -6,6 +6,7 @@ import { UpdateTimelineEventDto } from "./dto/update-timeline-event.dto";
 import { QueryTimelineDto } from "./dto/query-timeline.dto";
 import { ScopesService } from "../auth/scopes.service";
 import { Viewer } from "../auth/read-scopes";
+import { assertClientNotAnonymized } from "../personal-data/anonymized";
 
 const USER_SELECT = { user: { select: { id: true, name: true } } } as const;
 
@@ -38,6 +39,14 @@ export class TimelineService {
 
   async create(dto: CreateTimelineEventDto, userId: string, viewer?: Viewer) {
     await this.scopes.assertVisible(viewer, dto.entityType, dto.entityId);
+    // Um registo anonimizado (Fase 10c2) não volta a juntar histórico: uma nota nova repunha dados pessoais.
+    if (dto.entityType === "CONTACT") {
+      const contact = await this.prisma.contact.findUnique({ where: { id: dto.entityId }, select: { anonymizedAt: true } });
+      if (contact) assertClientNotAnonymized(contact, "contact");
+    } else if (dto.entityType === "LEAD") {
+      const lead = await this.prisma.lead.findUnique({ where: { id: dto.entityId }, select: { anonymizedAt: true } });
+      if (lead) assertClientNotAnonymized(lead, "lead");
+    }
     return this.prisma.timelineEvent.create({
       data: { ...dto, userId },
       include: USER_SELECT,

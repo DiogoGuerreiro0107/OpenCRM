@@ -22,6 +22,8 @@ const EVENT_LABELS: Record<TimelineEventType, string> = {
 interface TimelineSectionProps {
   entityType: TimelineEntityType;
   entityId: string;
+  /** Sem notas novas (ex.: registo anonimizado). */
+  readOnly?: boolean;
 }
 
 function TimelineEntry({
@@ -115,9 +117,9 @@ function TimelineEntry({
   );
 }
 
-export function TimelineSection({ entityType, entityId }: TimelineSectionProps) {
+export function TimelineSection({ entityType, entityId, readOnly = false }: TimelineSectionProps) {
   const queryClient = useQueryClient();
-  const canAddNotes = useCanWrite("dailyWork");
+  const canAddNotes = useCanWrite("dailyWork") && !readOnly;
   // Paginado (mais recente primeiro): o histórico de um cliente antigo pode ter milhares de entradas.
   const list = usePagedList(["timeline", entityType, entityId], (cursor) => listTimeline(entityType, entityId, { cursor, limit: 20 }));
   const events = list.data ? list.items : undefined;

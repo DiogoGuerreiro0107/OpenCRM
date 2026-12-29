@@ -18,6 +18,9 @@ import { CallButton } from "@/components/CallButton";
 import { RecordPanels } from "@/modules/hooks";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { ReadOnlyFieldset } from "@/components/ReadOnly";
+import { ClientDataSection } from "@/components/ClientDataSection";
+import { Badge } from "@/components/ui/badge";
+import { useAuth } from "@/lib/AuthContext";
 
 const CHANNEL_LABELS: Record<PreferredChannel, string> = {
   TELEFONE: "Telefone",
@@ -28,6 +31,7 @@ const CHANNEL_LABELS: Record<PreferredChannel, string> = {
 
 export function ContactDetailPage() {
   const canEditContact = useCanWrite("contacts");
+  const isAdmin = useAuth().user?.role === "ADMINISTRADOR";
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -102,14 +106,19 @@ export function ContactDetailPage() {
 
   if (isLoading) return <p className="text-muted-foreground">A carregar...</p>;
   if (!contact) return <p className="text-muted-foreground">Contacto não encontrado.</p>;
+  const anonymized = !!contact.anonymizedAt;
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card className="h-fit">
         <CardHeader>
-          <CardTitle>{contact.name}</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            {contact.name}
+            {anonymized && <Badge>Anonimizado</Badge>}
+          </CardTitle>
         </CardHeader>
         <CardContent>
+
           <form
             className="space-y-4"
             onSubmit={(e) => {
@@ -117,7 +126,7 @@ export function ContactDetailPage() {
               updateMutation.mutate();
             }}
           >
-<ReadOnlyFieldset disabled={!canEditContact}>
+<ReadOnlyFieldset disabled={!canEditContact || anonymized} notice={anonymized ? "Este contacto foi anonimizado: os dados pessoais foram apagados e a ficha já não se pode alterar." : undefined}>
             <div className="space-y-2">
               <Label htmlFor="name">Nome *</Label>
               <Input id="name" value={form.name} onChange={handleChange("name")} required />
@@ -238,16 +247,24 @@ export function ContactDetailPage() {
             <CardTitle>Campos personalizados</CardTitle>
           </CardHeader>
           <CardContent>
-            <CustomFieldsSection entityType="CONTACT" entityId={contact.id} />
+            <CustomFieldsSection entityType="CONTACT" entityId={contact.id} readOnly={anonymized} />
           </CardContent>
         </Card>
+
+        {isAdmin && (
+          <Card>
+            <CardContent className="pt-6">
+              <ClientDataSection kind="contact" record={contact} />
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardHeader>
             <CardTitle>Atividade</CardTitle>
           </CardHeader>
           <CardContent>
-            <TimelineSection entityType="CONTACT" entityId={contact.id} />
+            <TimelineSection entityType="CONTACT" entityId={contact.id} readOnly={anonymized} />
           </CardContent>
         </Card>
 

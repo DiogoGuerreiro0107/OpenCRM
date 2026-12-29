@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { Building2, CalendarDays, CheckSquare, Clock, KeyRound, LayoutDashboard, ListChecks, PanelLeft, Puzzle, ScrollText, Settings, ShieldCheck, SquareFunction, UserCog, Users, Webhook } from "lucide-react";
+import { Archive, Building2, CalendarDays, CheckSquare, Clock, KeyRound, LayoutDashboard, ListChecks, PanelLeft, Puzzle, ScrollText, Settings, ShieldCheck, SquareFunction, UserCog, Users, Webhook } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule } from "./types";
 
@@ -23,6 +23,7 @@ export const coreModule: FrontendModule = {
     { id: "core:api-keys", label: "Chaves de API", icon: KeyRound, to: "/configuracoes/chaves-api", section: "settings", order: 80, roles: ADMIN_ONLY },
     { id: "core:webhooks", label: "Webhooks", icon: Webhook, to: "/configuracoes/webhooks", section: "settings", order: 90, roles: ADMIN_ONLY },
     { id: "core:audit", label: "Auditoria", icon: ScrollText, to: "/configuracoes/auditoria", section: "settings", order: 100, roles: ADMIN_ONLY },
+    { id: "core:retention", label: "Conservação de dados", icon: Archive, to: "/configuracoes/conservacao", section: "settings", order: 105, roles: ADMIN_ONLY },
   ],
   routes: [
     { path: "/dashboard", page: lazy(() => import("@/pages/dashboard/DashboardPage").then((m) => ({ default: m.DashboardPage }))) },
@@ -50,6 +51,7 @@ export const coreModule: FrontendModule = {
     { path: "/configuracoes/chaves-api", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/ApiKeysPage").then((m) => ({ default: m.ApiKeysPage }))) },
     { path: "/configuracoes/webhooks", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/WebhooksPage").then((m) => ({ default: m.WebhooksPage }))) },
     { path: "/configuracoes/auditoria", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/AuditPage").then((m) => ({ default: m.AuditPage }))) },
+    { path: "/configuracoes/conservacao", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/RetentionSettingsPage").then((m) => ({ default: m.RetentionSettingsPage }))) },
   ],
   agendaSources: [{ id: "WORK_ITEM", label: "Tarefas", open: lazy(() => import("@/pages/agenda/openers").then((m) => ({ default: m.TaskOpener }))) }],
 };

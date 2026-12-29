@@ -37,11 +37,13 @@ interface CustomFieldsSectionProps {
   entityId: string;
   /** Âmbito do registo (nas tarefas, o tipo): mostra os campos de todos e os deste âmbito. */
   scopeId?: string;
+  /** Só de leitura mesmo com permissão (ex.: um registo anonimizado, Fase 10c2). */
+  readOnly?: boolean;
 }
 
-export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: CustomFieldsSectionProps) {
+export function CustomFieldsSection({ entityType, entityId, scopeId = "", readOnly = false }: CustomFieldsSectionProps) {
   const queryClient = useQueryClient();
-  const canEdit = useCanWrite(WRITE_AREA_BY_ENTITY[entityType]);
+  const canEdit = useCanWrite(WRITE_AREA_BY_ENTITY[entityType]) && !readOnly;
   const { data: fields } = useQuery({
     queryKey: ["custom-fields", entityType],
     queryFn: () => listCustomFields(entityType),
@@ -117,7 +119,7 @@ export function CustomFieldsSection({ entityType, entityId, scopeId = "" }: Cust
     // Não é um <form> propositadamente — este componente é usado dentro de outros
     // formulários (ex: LeadDialog, DealDialog), e <form> aninhados são inválidos em
     // HTML: o browser associa o botão de submit ao formulário exterior em vez deste.
-    <ReadOnlyFieldset disabled={!canEdit}>
+    <ReadOnlyFieldset disabled={!canEdit} notice={readOnly ? "Registo anonimizado: os campos já não se alteram." : undefined}>
       {visibleFields.map((field) => {
         const value = form[field.id];
         if (computedIds.has(field.id)) {

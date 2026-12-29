@@ -220,6 +220,8 @@ model Contact {
   preferredChannel PreferredChannel?
   isDecisionMaker  Boolean           @default(false)
   marketingConsent Boolean           @default(false)
+  /// Anonimizado (Fase 10c2): sem email nem telefones (CHECK na migração); a ficha fica só de leitura.
+  anonymizedAt     DateTime?
   notes            String?
   /// Nome, email, telefone e telemóvel, em minúsculas e sem acentos (unaccent), para a pesquisa com pg_trgm (mantido por um trigger; não sai na API).
   searchText       String            @default("")
@@ -556,6 +558,8 @@ model EmailMessage {
   attachments Attachment[]
   intake      EmailIntake?
   sentAt      DateTime
+  /// Conteúdo apagado (Fase 10c2: anonimização ou prazo de conservação). Fica a data, a direção e o messageId.
+  redactedAt  DateTime?
   /// Coluna interna de pesquisa (assunto, remetente, destinatários sem acentos), mantida por trigger.
   searchText  String         @default("")
   createdAt   DateTime       @default(now())
@@ -746,6 +750,8 @@ model Lead {
   searchText      String        @default("")
   notes           String?
   convertedDealId String?       @unique
+  /// Anonimizada (Fase 10c2): sem email nem telefone (CHECK na migração); a ficha fica só de leitura.
+  anonymizedAt    DateTime?
   convertedDeal   Deal?         @relation(fields: [convertedDealId], references: [id], onDelete: SetNull)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -1071,6 +1077,13 @@ enum ReadScope {
 }
 
 /// Âmbito de leitura configurado; sem linha, vale ALL (a predefinição).
+/// Prazos de conservação (Fase 10c2). Uma linha por categoria; `days` vazio = nunca (o mesmo que não ter linha).
+model RetentionSetting {
+  category  String   @id
+  days      Int?
+  updatedAt DateTime @updatedAt
+}
+
 model ReadScopeSetting {
   area      String
   role      Role

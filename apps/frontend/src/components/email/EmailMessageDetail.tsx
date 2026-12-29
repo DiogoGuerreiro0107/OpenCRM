@@ -3,6 +3,7 @@ import type { EmailMessage } from "@opencrm/shared-types";
 import { getAttachmentDownloadUrl } from "@/lib/email-api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { REDACTED_EMAIL_TEXT } from "./redacted";
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString("pt-PT", { dateStyle: "medium", timeStyle: "short" });
@@ -40,6 +41,20 @@ export function AttachmentRow({ attachment }: { attachment: Pick<EmailMessage["a
 }
 
 export function EmailMessageDetail({ message }: { message: EmailMessage }) {
+  if (message.redactedAt) {
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-muted-foreground">{REDACTED_EMAIL_TEXT}</h2>
+          <Badge>{message.direction === "INBOUND" ? "Recebido" : "Enviado"}</Badge>
+        </div>
+        <p className="text-xs text-muted-foreground">{formatDate(message.sentAt)}</p>
+        <p className="text-sm text-muted-foreground">
+          O remetente, os destinatários, o assunto, o texto e os anexos foram apagados (anonimização do contacto ou prazo de conservação). Fica só a data.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       <div className="space-y-1 border-b border-border pb-3">

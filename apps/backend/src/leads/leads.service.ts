@@ -14,6 +14,7 @@ import { assertKindAllowed, defaultKind, LeadMode, leadModeFrom } from "./lead-m
 import { companyNameOf, ConversionOutcome, hasPerson, MIN_PHONE_DIGITS, normalizePhone, normalizeTaxId, PHONE_SQL, TAX_ID_SQL } from "./lead-conversion";
 import { ScopesService } from "../auth/scopes.service";
 import { Viewer } from "../auth/read-scopes";
+import { assertClientNotAnonymized } from "../personal-data/anonymized";
 
 const LEAD_INCLUDE = {
   responsavel: { select: { id: true, name: true } },
@@ -164,8 +165,9 @@ export class LeadsService {
 
   async update(id: string, dto: UpdateLeadDto, actorId?: string, viewer?: Viewer) {
     await this.assertVisible(viewer, id);
-    const existing = await this.prisma.lead.findUnique({ where: { id }, select: { kind: true, status: true, interest: true, responsavelId: true } });
+    const existing = await this.prisma.lead.findUnique({ where: { id }, select: { kind: true, status: true, interest: true, responsavelId: true, anonymizedAt: true } });
     if (!existing) throw new NotFoundException("Lead não encontrado");
+    assertClientNotAnonymized(existing, "lead");
     // Mudar o tipo de uma lead tem de respeitar o modo; manter o tipo que já tinha é sempre permitido.
     if (dto.kind && dto.kind !== existing.kind) assertKindAllowed(this.mode(), dto.kind);
     const links = await this.resolveLinks(dto);
@@ -197,6 +199,7 @@ export class LeadsService {
     await this.assertVisible(viewer, id);
     const lead = await this.prisma.lead.findUnique({ where: { id } });
     if (!lead) throw new NotFoundException("Lead não encontrado");
+    assertClientNotAnonymized(lead, "lead");
     // Sem o módulo de negócios uma lead convertida não tem negócio, por isso o estado também conta.
     if (lead.convertedDealId || lead.status === "CONVERTIDO") throw new BadRequestException("Este lead já foi convertido");
 

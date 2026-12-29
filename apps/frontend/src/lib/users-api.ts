@@ -1,5 +1,6 @@
 import type { ManagedUser, OffboardingPreview, Role } from "@opencrm/shared-types";
 import { api, setTokens } from "./api";
+import { downloadJson } from "./download-json";
 
 export interface CreateUserInput {
   name: string;
@@ -52,14 +53,7 @@ export async function offboardUser(id: string, reassignToId: string) {
 /** Descarrega, como ficheiro JSON, tudo o que o CRM guarda sobre o colaborador. */
 export async function downloadUserData(user: { id: string; name: string }) {
   const { data } = await api.get<object>(`/users/${user.id}/personal-data`);
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  const slug = user.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
-  link.download = `dados-${slug || user.id}.json`;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadJson(data, "dados", user.name, user.id);
 }
 
 /** Anonimiza (irreversível) uma conta desativada e sem trabalho em curso. */

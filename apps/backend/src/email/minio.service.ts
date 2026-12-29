@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 @Injectable()
@@ -49,5 +49,21 @@ export class MinioService implements OnModuleInit {
     await this.client.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: storageKey, Body: body, ContentType: contentType }),
     );
+  }
+
+  /**
+   * Apaga ficheiros (Fase 10c2: emails limpos). Faz o que puder: devolve quantos falharam (MinIO indisponível), sem
+   * lançar — as linhas na base de dados já se apagaram e o ficheiro órfão não é alcançável pela aplicação.
+   */
+  async remove(storageKeys: string[]): Promise<number> {
+    let failed = 0;
+    for (const key of storageKeys) {
+      try {
+        await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+      } catch {
+        failed++;
+      }
+    }
+    return failed;
   }
 }

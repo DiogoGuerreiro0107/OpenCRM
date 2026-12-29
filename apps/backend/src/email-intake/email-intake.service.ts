@@ -229,6 +229,7 @@ export class EmailIntakeService implements OnModuleInit {
             subject: true,
             textBody: true,
             sentAt: true,
+            redactedAt: true,
             attachments: { select: { id: true, filename: true, mimeType: true, size: true }, orderBy: { filename: "asc" } },
           },
         },
