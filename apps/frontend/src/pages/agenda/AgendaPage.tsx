@@ -119,10 +119,10 @@ export function AgendaPage() {
       className={cn(
         "flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left",
         compact ? "text-[11px]" : "text-sm",
-        entry.cancelled ? "bg-gray-100 text-gray-500 line-through" : entry.closed ? "bg-green-100 text-green-800 line-through" : entry.source === "LEAD_NEXT_ACTION" ? "bg-amber-50 text-amber-900" : "bg-primary/10 text-primary",
+        entry.cancelled ? "bg-gray-100 text-gray-500 line-through" : entry.closed ? "bg-green-100 text-green-800 line-through" : entry.source === "LEAD_NEXT_ACTION" ? "bg-amber-50 text-amber-900" : entry.source === "LEAVE" ? "bg-sky-50 text-sky-900" : "bg-primary/10 text-primary",
       )}
     >
-      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", entry.type ? workItemColor(entry.type.color).dot : "bg-amber-500")} aria-hidden />
+      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", entry.type ? workItemColor(entry.type.color).dot : entry.source === "LEAVE" ? "bg-sky-500" : "bg-amber-500")} aria-hidden />
       {!compact && <span className="w-28 shrink-0 text-xs text-muted-foreground">{timeLabel(entry)}</span>}
       <span className="truncate">{entry.title}</span>
       {!compact && entry.assignee && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{entry.assignee.name}</span>}
@@ -170,7 +170,7 @@ export function AgendaPage() {
             {s.label}
           </label>
         ))}
-        {typeId && sources.some((s) => s.id === "LEAD_NEXT_ACTION") && <span className="text-xs text-muted-foreground">Com um tipo escolhido, só aparecem tarefas.</span>}
+        {typeId && sources.some((s) => s.id !== "WORK_ITEM") && <span className="text-xs text-muted-foreground">Com um tipo escolhido, só aparecem tarefas.</span>}
       </div>
 
       <div className="flex items-center justify-between">

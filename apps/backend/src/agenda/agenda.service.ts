@@ -45,9 +45,10 @@ export class AgendaService {
     const leadOwners = await this.scopes.visibleOwners(viewer, "leads");
     const taskAssignees = await this.scopes.workItemAssignees(viewer, query.assignedTo);
     const mine = await this.scopes.assignedToIds(viewer, query.assignedTo);
+    const leave = { users: await this.scopes.leaveUsers(viewer), viewerId: viewer?.userId ?? null, manages: this.scopes.managesLeave(viewer) };
     const q = {
       ...{ from, to, fromDay: dayIn(from, tz), toDay: dayIn(to, tz), tz, perDay },
-      ...{ assigneeId: query.assigneeId, typeId: query.typeId, leadOwners, taskAssignees, mine },
+      ...{ assigneeId: query.assigneeId, typeId: query.typeId, leadOwners, taskAssignees, mine, leave },
     };
 
     const results = await Promise.all(sources.map((id) => (AGENDA_SOURCES[id] as AgendaSource).fetch(this.prisma, q))).catch((err: unknown) => {

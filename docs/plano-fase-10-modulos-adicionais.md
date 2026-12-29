@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2 e 10d1 feitos a 2026-12-29). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1 e 10d2 feitos a 2026-12-29). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -33,7 +33,8 @@ pacote de cada uma.
 | **10c1 — Dados pessoais dos colaboradores** | Registo de todas as referências a utilizadores e o que lhes acontece; saída de um colaborador (reatribuir o trabalho em curso e desativar); exportar e anonimizar os dados de um colaborador | 10b | Médio |
 | **10c2 — Dados pessoais dos clientes e conservação** | Exportar e anonimizar um contacto ou uma lead (com emails, chamadas e timeline); prazos de conservação configuráveis com limpeza agendada (auditoria, emails, gravações, leads perdidas) | 10c1 | Médio |
 | **10d1 — Férias: pedidos, aprovação e saldos** | Tipos de ausência, feriados, saldo como livro de movimentos, pedidos com meio-dia, aprovação pelo responsável, notificações | 10a, 10b, 10c | Alto |
-| **10d2 — Férias: calendário e fecho do ano** | Calendário da equipa, limite de ausências em simultâneo, ausências na agenda, mapa anual exportável, transporte e caducidade dos dias | 10d1 | Médio |
+| **10d2 — Férias: calendário e mapa** | Calendário da equipa, limite de ausências em simultâneo, ausências na agenda, aviso ao marcar trabalho a quem está ausente, mapa anual exportável | 10d1 | Médio |
+| **10d3 — Férias: fecho do ano** | Transporte e caducidade dos dias não gozados, o primeiro ano de trabalho, os pedidos na saída do colaborador | 10d2 | Médio |
 | **10e — Ponto** | Entradas e saídas (pessoal e quiosque com PIN, sem biometria nem localização), correções auditadas, mapa mensal | 10b, 10c, 10d (feriados) | Alto |
 | **10f — Chat** | Canais e mensagens diretas, tempo real por sala, anexos | 10a, 10c | Alto |
 | **10g — Mapas e rotas** | Moradas no mapa, rota do dia das visitas; fornecedor público em desenvolvimento e auto-alojado em produção | — | Médio |
@@ -916,3 +917,118 @@ do ano (transporte e caducidade dos dias).
 - **Prova por mutação:** 80 de 80 apanhadas. Antes disso, acrescentaram-se ao teste o pedido que gasta exatamente o
   saldo (com pendentes de outro ano e de tipos que não descontam), o responsável desativado entre os que decidem,
   mudar o nome de um tipo para um que já existe, e a ordem de um tipo novo.
+
+## Pacote 10d2 — Férias: calendário e mapa (plano, 2026-12-29)
+O 10d2 do quadro inicial era grande. Divide-se em dois:
+- **10d2:** o calendário da equipa e o mapa;
+- **10d3:** o fecho do ano (transporte, caducidade, primeiro ano, saída do colaborador).
+
+**Os feriados por local de trabalho ficam fora dos dois.** Só fazem falta com lojas em concelhos diferentes, e pedem
+uma entidade «local de trabalho» que ainda não existe. Decisão a rever.
+
+### Quem vê (igual ao 10d1)
+- A própria pessoa, quem está acima dela e a gestão das férias. É a mesma regra no calendário, na agenda e no mapa.
+- Os tipos reservados (doença) aparecem como «Ausência» a quem não é a pessoa nem a gestão.
+- Os colegas do mesmo nível não se veem uns aos outros. Decisão a rever: há equipas que querem ver as férias dos
+  colegas para combinar.
+
+### Calendário da equipa (separador «Calendário» na página «Férias»)
+- **Vista de um mês:** uma linha por pessoa, uma coluna por dia.
+  - As ausências aprovadas aparecem a cheio, com a cor do tipo; as pendentes, tracejadas.
+  - Um meio dia ocupa meia célula.
+  - Os fins de semana e os feriados ficam sombreados.
+  - Os dias em que uma equipa passa o limite (abaixo) ficam marcados no cabeçalho.
+- **De quem:** «Da minha equipa» (eu e quem está abaixo de mim) e «Todos» (só a gestão).
+- Clicar numa ausência abre o pedido.
+- **API:** `GET /leave/calendar?from=&to=&scope=` (no máximo 62 dias). Devolve:
+  - as pessoas (com o responsável);
+  - os feriados;
+  - as ausências pendentes e aprovadas que tocam no intervalo;
+  - o limite e os dias que o passam.
+
+### Limite de ausências em simultâneo
+- **Política nova:** `maxAbsentPerTeam`, o máximo de pessoas da mesma equipa ausentes no mesmo dia. Vazio = sem limite
+  (por omissão).
+- **A equipa** é quem tem o mesmo responsável direto. Quem não tem responsável não entra em nenhuma.
+- **Conta:** as ausências aprovadas de qualquer tipo, nos dias úteis (sem fins de semana nem feriados). Meio dia conta
+  como ausente.
+- **Verifica-se ao aprovar um pedido pendente.** Se passar o limite em algum dia, a aprovação é recusada (400) com o
+  dia e quem já lá está. Não se verifica:
+  - nos tipos sem aprovação (doença);
+  - no que a gestão regista por outra pessoa: é um facto, não um pedido.
+
+  Decisão a rever: avisar em vez de impedir.
+- **No detalhe do pedido**, quem decide vê os colegas de equipa ausentes no mesmo período (aprovados e pendentes):
+  `GET /leave/requests/:id/overlaps`.
+
+### Agenda
+- **Fonte nova `LEAVE`** (módulo `ferias`): as ausências aprovadas, uma entrada por dia do período, de dia inteiro.
+  - O título é o tipo (ou «Ausência») e o nome da pessoa.
+- **Aplicam-se os filtros da agenda:**
+  - quem vê (a regra acima);
+  - a pessoa («Responsável»);
+  - «As minhas» / «Da minha equipa».
+- O filtro por tipo de tarefa tira a fonte, como nas leads.
+- Abrir uma entrada abre o pedido.
+
+### Aviso ao marcar trabalho a quem está ausente
+- **No diálogo da tarefa** (tarefas e visitas das assistências): se o responsável tem uma ausência aprovada no dia da
+  marcação (ou, sem marcação, no do prazo), aparece um aviso. Não impede de gravar.
+- **API:** `GET /leave/absent?userId=&from=&to=` devolve só os períodos aprovados (sem o tipo nem as observações).
+  - Responde a qualquer utilizador: quem marca trabalho tem de saber quem está ausente, mas não porquê. Decisão a
+    rever.
+
+### Mapa anual
+- **Botão «Exportar o mapa de AAAA»** na página: um CSV com uma linha por ausência aprovada desse ano e as colunas:
+  - Pessoa; Tipo; Primeiro dia; Último dia; Dias.
+- **Âmbito:** o do separador (as minhas, a minha equipa, todas). «Todas» é só da gestão.
+- **Formato:** `;`, UTF-8 com BOM, CRLF (abre bem no Excel português), como os ficheiros da faturação.
+  - Os valores que começam por `=`, `+`, `-` ou `@` levam um apóstrofo à frente, para o Excel não os correr como
+    fórmulas.
+- **API:** `GET /leave/map?year=&scope=` (`text/csv`).
+- É o mapa de todas as ausências. Para o mapa legal das férias, filtra-se o tipo no Excel. Decisão a rever.
+
+### Campos configuráveis
+- O 10d2 não cria registos novos com campos.
+- A política ganha uma coluna. A política é uma definição, não entra no dicionário dos campos.
+
+### Migração
+- `LeavePolicy.maxAbsentPerTeam` (inteiro, opcional, com CHECK ≥ 1).
+
+### Validação prevista
+- **Unitários:**
+  - os dias que passam o limite (função pura);
+  - o CSV (escapes e fórmulas);
+  - a estrutura das fontes da agenda.
+- **e2e:**
+  - o calendário: quem vê, o tipo reservado, as pendentes, o intervalo máximo;
+  - o limite ao aprovar: no limite passa, acima recusa; não se aplica à doença nem ao que a gestão regista;
+  - os colegas sobrepostos no detalhe;
+  - a agenda: quem vê, os filtros, o módulo desligado;
+  - o endpoint dos ausentes;
+  - o mapa: âmbito, reservado, escapes;
+  - a política nova.
+- **Prova por mutação, browser e Docker.**
+
+### Execução do 10d2 (2026-12-29)
+Feito como planeado, com estes acertos:
+- **O separador «Calendário» é um mês de cada vez**: a API aceita até 62 dias, a página pede o mês. «Eu e a minha
+  equipa» inclui quem lê (a lista dos pedidos «Da minha equipa» não inclui).
+- **O mapa tem uma coluna «Meio dia»** («começa à tarde», «acaba ao meio-dia»); os dias levam vírgula decimal e as
+  datas são DD/MM/AAAA.
+- **As aprovações da mesma equipa esperam em fila** (um bloqueio por equipa na base), para duas aprovações ao mesmo
+  tempo não passarem o limite. Não há teste automático desta corrida.
+- **A mensagem do limite** diz o dia e quem já lá está: «A 08/01/2027 já estão ausentes Leonor Leitura e Tiago
+  Técnico da mesma equipa: o limite é de 1 pessoa ausente ao mesmo tempo».
+- **Validação:**
+  - unitários 657/657;
+  - e2e completo 823/823 (72 suites) antes dos últimos acertos; os ficheiros das férias e da agenda voltaram a correr
+    depois (31/31);
+  - prova por mutação 53/54: a que sobrevive tira o corte por dia dentro da fonte da agenda, que o serviço da agenda
+    volta a fazer (só pesa no desempenho);
+  - sem deriva entre o schema e as migrações;
+  - browser: Comercial (responsável), Backoffice (gestão);
+  - imagens Docker, auditoria (5 moderadas, já existentes).
+- **O ensaio da migração numa cópia da base de desenvolvimento não foi feito** (como no 10d1).
+- **Fica para o 10d3:** o transporte e a caducidade dos dias, o primeiro ano de trabalho, cancelar os pedidos
+  pendentes na saída do colaborador.

@@ -1767,3 +1767,38 @@ Plano em [plano-fase-10-modulos-adicionais.md](plano-fase-10-modulos-adicionais.
 - **Fica para o 10d2:** o calendário da equipa e o limite de ausências em simultâneo, as ausências na agenda e o aviso
   nas assistências, o mapa anual exportável, o transporte dos dias não gozados, os pendentes na saída do colaborador e
   os feriados por local de trabalho.
+
+## Fase 10d2: férias — calendário da equipa, limite, agenda e mapa (2026-12-29)
+
+O 10d2 do quadro inicial dividiu-se em dois: este (calendário e mapa) e o **10d3** (o fecho do ano: transporte e
+caducidade dos dias, o primeiro ano de trabalho, os pedidos pendentes na saída do colaborador). **Os feriados por
+local de trabalho ficam fora dos dois**: pedem uma entidade «local de trabalho» que ainda não existe. Decisão a rever.
+
+- **Quem vê é a mesma regra do 10d1 em todo o lado** (calendário, agenda, detalhe, mapa): a própria pessoa, quem está
+  acima dela e a gestão. Os colegas do mesmo nível não se veem uns aos outros. Decisão a rever: há equipas que
+  querem ver as férias dos colegas para combinar. Os tipos reservados (doença) aparecem como «Ausência».
+- **Calendário da equipa** (separador «Calendário»): uma linha por pessoa ativa, um mês de cada vez (a API aceita até
+  62 dias). As aprovadas a cheio, as pendentes tracejadas, os meios dias em meia célula; fins de semana e feriados
+  sombreados. «Eu e a minha equipa» inclui quem lê; «Todos» é da gestão.
+- **Limite de ausências em simultâneo** (política, vazio = sem limite): a equipa é quem tem o mesmo responsável
+  direto; contam as ausências aprovadas de qualquer tipo, nos dias úteis, das pessoas ativas; meio dia conta como
+  ausente. **Verifica-se só ao aprovar um pedido pendente** e impede (400, com o dia e quem já lá está). A doença
+  (sem aprovação) e o que a gestão regista por outra pessoa não são travados: são factos, não pedidos — mas contam
+  para os pedidos seguintes. As aprovações da mesma equipa esperam em fila (um bloqueio por equipa), para duas
+  aprovações ao mesmo tempo não passarem as duas. Decisão a rever: avisar em vez de impedir.
+- **O calendário marca os dias acima do limite** (também os que a gestão registou), só entre as pessoas que quem lê vê.
+- **No detalhe de um pedido**, os colegas da mesma equipa ausentes (ou com pedido) no mesmo período, que quem lê vê,
+  e o limite: quem decide vê o que vai acontecer antes de aprovar.
+- **Agenda:** fonte nova «Ausências» (módulo das férias): as aprovadas, uma entrada de dia inteiro por dia do
+  período (os fins de semana incluídos), com o nome da pessoa. Filtros por pessoa e «As minhas» / «Da minha equipa»
+  aplicam-se; um filtro por tipo de tarefa tira a fonte (como nas leads).
+- **Aviso ao marcar trabalho:** no diálogo da tarefa (e das visitas das assistências), se o responsável tem uma
+  ausência aprovada no dia da marcação (ou do prazo), aparece um aviso; não impede de gravar. A API que o serve
+  (`GET /leave/absent`) responde a qualquer utilizador, mas só com as datas (sem o tipo nem as observações): quem
+  marca trabalho tem de saber se a pessoa está ausente, não porquê. Decisão a rever.
+- **Mapa anual** (CSV, botão na página): uma linha por ausência aprovada do ano e do separador (as minhas, a minha
+  equipa, todas). `;`, UTF-8 com BOM, CRLF, dias com vírgula decimal e datas DD/MM/AAAA, para abrir bem no Excel
+  português. Os textos que começam por `=`, `+`, `-` ou `@` levam um apóstrofo (não correm como fórmulas). É o mapa de
+  todas as ausências; para o mapa legal das férias filtra-se o tipo no Excel. Decisão a rever.
+- **Migração:** `LeavePolicy.maxAbsentPerTeam` (inteiro opcional, CHECK ≥ 1). Sem campos configuráveis novos: o 10d2
+  não cria registos novos com campos.

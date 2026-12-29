@@ -2585,10 +2585,13 @@ model Holiday {
 
 /// Política das férias (uma só linha, id "default").
 model LeavePolicy {
-  id            String   @id @default("default")
-  annualDays    Decimal  @default(22) @db.Decimal(5, 1)
-  allowNegative Boolean  @default(false)
-  updatedAt     DateTime @updatedAt
+  id               String   @id @default("default")
+  annualDays       Decimal  @default(22) @db.Decimal(5, 1)
+  allowNegative    Boolean  @default(false)
+  /// Máximo de pessoas da mesma equipa (o mesmo responsável direto) ausentes no mesmo dia útil, verificado ao aprovar
+  /// (Fase 10d2). Vazio = sem limite.
+  maxAbsentPerTeam Int?
+  updatedAt        DateTime @updatedAt
 }
 
 /// Pedido de ausência. Não se altera: cancela-se e pede-se outro. CHECK na migração (datas, ano, dias, meios-dias).

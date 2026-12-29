@@ -3,10 +3,12 @@ import { AGENDA_SOURCE_IDS, AGENDA_SOURCES, isAgendaSourceId } from "./agenda-so
 import { dayIn, isTimeZone } from "../common/time-zone";
 
 describe("registo de fontes da agenda (2d)", () => {
-  it("tarefas (núcleo) e próxima ação das leads (módulo leads)", () => {
-    expect(AGENDA_SOURCE_IDS).toEqual(["WORK_ITEM", "LEAD_NEXT_ACTION"]);
+  it("tarefas (núcleo), próxima ação das leads (módulo leads) e ausências (módulo ferias, 10d2)", () => {
+    expect(AGENDA_SOURCE_IDS).toEqual(["WORK_ITEM", "LEAD_NEXT_ACTION", "LEAVE"]);
     expect(AGENDA_SOURCES.WORK_ITEM.module).toBeNull();
     expect(AGENDA_SOURCES.LEAD_NEXT_ACTION.module).toBe("leads");
+    expect(AGENDA_SOURCES.LEAVE.module).toBe("ferias");
+    expect(AGENDA_SOURCES.LEAVE.filtersByType).toBe(false);
   });
 
   it("cada fonte tem rótulo, módulo existente (ou núcleo) e leitura", () => {

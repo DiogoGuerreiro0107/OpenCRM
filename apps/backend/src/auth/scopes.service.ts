@@ -141,6 +141,17 @@ export class ScopesService implements OnModuleInit {
     return owners ?? mine;
   }
 
+  /** A gestão das férias (Fase 10d1): o Administrador e quem tem a área `leave`. Vê as ausências de todos. */
+  managesLeave(viewer: Viewer | undefined): boolean {
+    return !viewer || viewer.role === ALWAYS_SEES_ALL || this.permissions.canWrite(viewer.role, "leave");
+  }
+
+  /** As pessoas cujas ausências o utilizador vê: a própria e quem está abaixo dela; `null` = todas (a gestão). */
+  async leaveUsers(viewer: Viewer | undefined): Promise<string[] | null> {
+    if (this.managesLeave(viewer)) return null;
+    return [viewer!.userId, ...(await this.team(viewer!.userId))];
+  }
+
   /**
    * O registo é visível? Só as leads, os negócios e as tarefas (com as assistências) têm âmbito (os outros tipos são sempre visíveis). Quando o âmbito é
    * `ALL` não pergunta nada à base de dados (o serviço do registo trata do que não existe).
@@ -160,9 +171,10 @@ export class ScopesService implements OnModuleInit {
     }
     // Férias (Fase 10d1): a própria pessoa, quem está acima dela e a gestão das férias. Não é configurável por papel.
     if (entityType === "LEAVE_REQUEST") {
-      if (!viewer || viewer.role === ALWAYS_SEES_ALL || this.permissions.canWrite(viewer.role, "leave")) return true;
+      const users = await this.leaveUsers(viewer);
+      if (!users) return true;
       const row = await this.prisma.leaveRequest.findUnique({ where: { id }, select: { userId: true } });
-      return !row || row.userId === viewer.userId || (await this.team(viewer.userId)).includes(row.userId);
+      return !row || users.includes(row.userId);
     }
     return true;
   }

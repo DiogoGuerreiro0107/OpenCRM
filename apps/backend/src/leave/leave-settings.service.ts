@@ -7,7 +7,7 @@ import { dayKey, nationalHolidays, parseDay } from "./leave-rules";
 type Db = PrismaService | Prisma.TransactionClient;
 
 /** A política sem linha gravada (instalação nova: a migração cria-a; os testes apagam-na). */
-export const DEFAULT_LEAVE_POLICY = { annualDays: 22, allowNegative: false };
+export const DEFAULT_LEAVE_POLICY = { annualDays: 22, allowNegative: false, maxAbsentPerTeam: null as number | null };
 
 /** Os dias têm de ser inteiros ou meios dias (0,5). */
 export function assertHalfDays(days: number, what = "Os dias") {
@@ -16,7 +16,7 @@ export function assertHalfDays(days: number, what = "Os dias") {
 
 export async function readPolicy(db: Db) {
   const row = await db.leavePolicy.findUnique({ where: { id: "default" } });
-  return row ? { annualDays: Number(row.annualDays), allowNegative: row.allowNegative } : { ...DEFAULT_LEAVE_POLICY };
+  return row ? { annualDays: Number(row.annualDays), allowNegative: row.allowNegative, maxAbsentPerTeam: row.maxAbsentPerTeam } : { ...DEFAULT_LEAVE_POLICY };
 }
 
 const yearRange = (year: number) => ({ gte: new Date(Date.UTC(year, 0, 1)), lte: new Date(Date.UTC(year, 11, 31)) });
@@ -103,10 +103,12 @@ export class LeaveSettingsService {
 
   async updatePolicy(dto: UpdateLeavePolicyDto) {
     assertHalfDays(dto.annualDays, "Os dias por ano");
+    // Sem `maxAbsentPerTeam` no pedido, o limite fica como está (`null` tira-o).
+    const limit = dto.maxAbsentPerTeam !== undefined ? { maxAbsentPerTeam: dto.maxAbsentPerTeam } : {};
     await this.prisma.leavePolicy.upsert({
       where: { id: "default" },
-      update: { annualDays: dto.annualDays, allowNegative: dto.allowNegative },
-      create: { id: "default", annualDays: dto.annualDays, allowNegative: dto.allowNegative },
+      update: { annualDays: dto.annualDays, allowNegative: dto.allowNegative, ...limit },
+      create: { id: "default", annualDays: dto.annualDays, allowNegative: dto.allowNegative, ...limit },
     });
     return this.policy();
   }

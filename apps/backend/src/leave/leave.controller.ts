@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, StreamableFile, UseGuards } from "@nestjs/common";
 import { Role } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { RolesGuard } from "../auth/guards/roles.guard";
@@ -13,9 +13,12 @@ import {
   CreateLeaveTypeDto,
   GrantLeaveDto,
   HolidaysQueryDto,
+  LeaveAbsentQueryDto,
   LeaveBalancesQueryDto,
+  LeaveCalendarQueryDto,
   LeaveDecisionDto,
   LeaveLedgerQueryDto,
+  LeaveMapQueryDto,
   LeavePeriodDto,
   NationalHolidaysDto,
   QueryLeaveRequestsDto,
@@ -45,6 +48,27 @@ export class LeaveController {
   @Get("requests/to-decide")
   toDecide(@CurrentUser() user: LeaveViewer) {
     return this.leave.toDecide(user);
+  }
+
+  @Get("calendar")
+  calendar(@CurrentUser() user: LeaveViewer, @Query() q: LeaveCalendarQueryDto) {
+    return this.leave.calendar(user, q);
+  }
+
+  @Get("absent")
+  absent(@Query() q: LeaveAbsentQueryDto) {
+    return this.leave.absent(q);
+  }
+
+  @Get("map")
+  async map(@CurrentUser() user: LeaveViewer, @Query() q: LeaveMapQueryDto) {
+    const csv = await this.leave.map(user, q);
+    return new StreamableFile(Buffer.from(csv, "utf8"), { type: "text/csv; charset=utf-8", disposition: `attachment; filename="mapa-ausencias-${q.year}.csv"` });
+  }
+
+  @Get("requests/:id/overlaps")
+  overlaps(@CurrentUser() user: LeaveViewer, @Param("id", ParseUUIDPipe) id: string) {
+    return this.leave.overlaps(user, id);
   }
 
   @Get("requests/:id")

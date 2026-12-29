@@ -1,4 +1,4 @@
-import type { Holiday, LeaveBalances, LeaveLedgerEntry, LeavePolicy, LeavePreview, LeaveRequest, LeaveScope, LeaveStatus, LeaveType, LeaveUnit, Page } from "@opencrm/shared-types";
+import type { AbsencePeriod, Holiday, LeaveBalances, LeaveCalendar, LeaveLedgerEntry, LeaveOverlaps, LeavePolicy, LeavePreview, LeaveRequest, LeaveScope, LeaveStatus, LeaveType, LeaveUnit, Page } from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
 import { api } from "./api";
 
@@ -64,6 +64,35 @@ export interface LeavePeriodInput {
 export async function listLeaveRequests(filters: LeaveRequestFilters & PageParams) {
   const { data } = await api.get<Page<LeaveRequest>>("/leave/requests", { params: filters });
   return data;
+}
+
+/** Calendário da equipa (Fase 10d2): no máximo 62 dias. */
+export async function getLeaveCalendar(from: string, to: string, scope: LeaveScope) {
+  const { data } = await api.get<LeaveCalendar>("/leave/calendar", { params: { from, to, scope } });
+  return data;
+}
+
+/** Colegas da mesma equipa ausentes no período do pedido. */
+export async function getLeaveOverlaps(id: string) {
+  const { data } = await api.get<LeaveOverlaps>(`/leave/requests/${id}/overlaps`);
+  return data;
+}
+
+/** Os períodos aprovados de ausência de uma pessoa (sem o tipo): o aviso ao marcar trabalho. */
+export async function getAbsences(userId: string, from: string, to: string) {
+  const { data } = await api.get<AbsencePeriod[]>("/leave/absent", { params: { userId, from, to } });
+  return data;
+}
+
+/** Descarrega o mapa anual (CSV) do âmbito. */
+export async function downloadLeaveMap(year: number, scope: LeaveScope) {
+  const { data } = await api.get<Blob>("/leave/map", { params: { year, scope }, responseType: "blob" });
+  const url = URL.createObjectURL(data);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `mapa-ausencias-${year}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export async function listLeaveToDecide() {

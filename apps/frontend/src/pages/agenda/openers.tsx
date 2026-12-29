@@ -6,6 +6,8 @@ import { getTask } from "@/lib/tasks-api";
 import { getLead, getLeadSettings } from "@/lib/leads-api";
 import { TaskDialog } from "@/pages/tasks/TaskDialog";
 import { LeadDialog } from "@/pages/leads/LeadDialog";
+import { getLeaveRequest } from "@/lib/leave-api";
+import { LeaveDetailDialog } from "@/pages/leave/LeaveDetailDialog";
 
 /** O que acontece ao abrir uma entrada da agenda, por fonte (registadas em src/modules/, Fase 2d). */
 export interface AgendaOpenerProps {
@@ -32,4 +34,11 @@ export function LeadOpener({ id, onClose }: AgendaOpenerProps) {
   const { data: settings } = useQuery({ queryKey: ["leads", "settings"], queryFn: getLeadSettings });
   if (!lead) return null;
   return <LeadDialog open lead={lead} mode={settings?.mode ?? "BOTH"} onClose={onClose} />;
+}
+
+/** Ausência aprovada (Fase 10d2): o detalhe do pedido. */
+export function LeaveOpener({ id, onClose }: AgendaOpenerProps) {
+  const { data: request } = useQuery({ queryKey: ["leave", "open", id], queryFn: () => getLeaveRequest(id) });
+  if (!request) return null;
+  return <LeaveDetailDialog request={request} onClose={onClose} />;
 }

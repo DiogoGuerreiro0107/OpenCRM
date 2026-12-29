@@ -21,6 +21,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { useModuleEnabled } from "@/lib/useModules";
+import { useAuth } from "@/lib/AuthContext";
+import { AbsenceWarning } from "@/pages/leave/AbsenceWarning";
 import { setRecurrence, stopRecurrence } from "@/lib/recurrences-api";
 import { RecurrenceFields, recurrenceAction, recurrenceFormOf, recurrenceInputOf, recurrenceProblem, type RecurrenceForm } from "./RecurrenceFields";
 
@@ -89,6 +91,7 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
   const [reminders, setReminders] = useState<ReminderRow[]>([]);
   // Repetição (Fase 9d). Uma tarefa nova criada cuja repetição falhou: guardar outra vez altera essa, não cria outra.
   const recurrencesOn = useModuleEnabled("recorrentes");
+  const { user } = useAuth();
   const [recurrence, setRecurrenceForm] = useState<RecurrenceForm>(() => recurrenceFormOf(null));
   const [createdId, setCreatedId] = useState<string | null>(null);
 
@@ -302,6 +305,8 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
             onChange={(id) => setForm((prev) => ({ ...prev, assigneeId: id }))}
             emptyLabel="Eu"
           />
+          {/* O dia da marcação (ou, sem ela, o do prazo), na hora local. */}
+          <AbsenceWarning userId={form.assigneeId || task?.assigneeId || user?.id} day={(form.scheduledStart || form.dueDate).slice(0, 10) || null} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2">
