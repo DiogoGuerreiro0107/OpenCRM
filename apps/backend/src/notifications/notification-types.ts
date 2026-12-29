@@ -40,6 +40,18 @@ export const NOTIFICATION_TYPES = {
     inApp: true,
     email: false,
   },
+  LEAVE_REQUESTED: {
+    label: "Ausências da minha equipa",
+    description: "Um pedido de férias ou ausência para decidir, uma ausência registada sem precisar de aprovação, ou uma ausência aprovada que foi cancelada (para quem está acima na hierarquia).",
+    inApp: true,
+    email: false,
+  },
+  LEAVE_DECIDED: {
+    label: "As minhas ausências",
+    description: "Um pedido meu de férias ou ausência aprovado, recusado ou cancelado por outra pessoa, ou uma ausência registada em meu nome.",
+    inApp: true,
+    email: false,
+  },
 } as const satisfies Record<string, NotificationTypeDef>;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
@@ -67,6 +79,8 @@ export function entityLink(entityType: string, id: string, opts: { serviceCase?:
       return "/funis";
     case "LEAD":
       return "/leads";
+    case "LEAVE_REQUEST":
+      return `/ferias?abrir=${id}`;
     default:
       return "/notificacoes";
   }

@@ -147,6 +147,19 @@ export class PersonalDataService {
         select: { startedAt: true, endedAt: true, note: true, workItem: { select: { id: true, title: true } } },
         orderBy: { startedAt: "desc" },
       }),
+      // Férias e ausências (Fase 10d1), também com o módulo desligado: são dados da pessoa.
+      leave: {
+        requests: await this.prisma.leaveRequest.findMany({
+          where: { userId: id },
+          select: { startDate: true, endDate: true, startHalf: true, endHalf: true, days: true, status: true, note: true, decisionNote: true, decidedAt: true, cancelledAt: true, createdAt: true, type: { select: { name: true } } },
+          orderBy: { startDate: "desc" },
+        }),
+        ledger: await this.prisma.leaveLedgerEntry.findMany({
+          where: { userId: id },
+          select: { year: true, kind: true, days: true, note: true, createdAt: true },
+          orderBy: [{ year: "desc" }, { createdAt: "asc" }],
+        }),
+      },
       audit: {
         byUser: await this.prisma.auditEvent.findMany({
           where: { actorId: id },

@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2 feito a 2026-12-29). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2 e 10d1 feitos a 2026-12-29). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -32,7 +32,8 @@ pacote de cada uma.
 | **10b2 — Âmbitos nas tarefas e assistências** | O mesmo avaliador nas tarefas e assistências (agenda, calendário, indicadores); filtro «A minha equipa» nas listas | 10b1 | Alto |
 | **10c1 — Dados pessoais dos colaboradores** | Registo de todas as referências a utilizadores e o que lhes acontece; saída de um colaborador (reatribuir o trabalho em curso e desativar); exportar e anonimizar os dados de um colaborador | 10b | Médio |
 | **10c2 — Dados pessoais dos clientes e conservação** | Exportar e anonimizar um contacto ou uma lead (com emails, chamadas e timeline); prazos de conservação configuráveis com limpeza agendada (auditoria, emails, gravações, leads perdidas) | 10c1 | Médio |
-| **10d — Férias** | Pedidos, aprovação pelo responsável, saldos, feriados, calendário da equipa | 10a, 10b, 10c | Alto |
+| **10d1 — Férias: pedidos, aprovação e saldos** | Tipos de ausência, feriados, saldo como livro de movimentos, pedidos com meio-dia, aprovação pelo responsável, notificações | 10a, 10b, 10c | Alto |
+| **10d2 — Férias: calendário e fecho do ano** | Calendário da equipa, limite de ausências em simultâneo, ausências na agenda, mapa anual exportável, transporte e caducidade dos dias | 10d1 | Médio |
 | **10e — Ponto** | Entradas e saídas (pessoal e quiosque com PIN, sem biometria nem localização), correções auditadas, mapa mensal | 10b, 10c, 10d (feriados) | Alto |
 | **10f — Chat** | Canais e mensagens diretas, tempo real por sala, anexos | 10a, 10c | Alto |
 | **10g — Mapas e rotas** | Moradas no mapa, rota do dia das visitas; fornecedor público em desenvolvimento e auto-alojado em produção | — | Médio |
@@ -641,3 +642,277 @@ empresário em nome individual trata-se pelo contacto).
 
   Antes disso, acrescentou-se ao teste uma chamada de outra pessoa (não pode ir na exportação) e o duplicado na mesma
   empresa.
+
+
+## Pacote 10d1 — Férias: pedidos, aprovação e saldos (plano, 2026-12-29)
+
+O 10d ficou dividido em dois, como o 10b e o 10c: primeiro o que cada pessoa usa (pedir, aprovar, saber o saldo);
+depois o que se vê em conjunto (calendário da equipa, limite de ausências em simultâneo, agenda, mapa anual) e o fecho
+do ano (transporte e caducidade dos dias).
+
+> **Valores legais.** Nada fica fixo em código: os dias por ano, os tipos de ausência e os feriados são configuráveis,
+> com valores por omissão (22 dias úteis; os feriados nacionais) a confirmar contra o Código do Trabalho e o contrato
+> coletivo.
+
+### Módulo
+- `ferias` — «Férias e ausências», opcional, **desligado por omissão**: precisa de ser configurado (feriados, dias por
+  ano) e guarda dados pessoais dos colaboradores.
+- Área de escrita nova **`leave` — «Férias: gestão»** (por omissão Administrador e Backoffice): os tipos, os
+  feriados, a política, os saldos (atribuir e acertar), registar ausências por outra pessoa (ex.: uma baixa) e ver as
+  ausências de todos.
+- **Pedir as próprias ausências é de todos os papéis,** incluindo Leitura apenas: são dados da própria pessoa, como as
+  notificações (`@OwnDataWrite`).
+
+### Modelo
+- **`LeaveType`:**
+  - nome (único), cor, ativo e ordem;
+  - unidade: dias úteis ou dias seguidos;
+  - «precisa de aprovação», «desconta do saldo» e «reservado»;
+  - não se apaga, desativa-se (os pedidos apontam para ele).
+  - A migração cria:
+
+    | Tipo | Conta | Aprovação | Desconta | Reservado |
+    |---|---|---|---|---|
+    | Férias | dias úteis | sim | sim | não |
+    | Falta justificada | dias úteis | sim | não | não |
+    | Doença | dias seguidos | não | não | sim |
+    | Formação | dias úteis | sim | não | não |
+    | Outra ausência | dias úteis | sim | não | não |
+
+- **`Holiday`:**
+  - data (única) e nome;
+  - origem: nacional (acrescentada pelo botão) ou da empresa (à mão: o feriado municipal, a véspera de Natal...);
+  - um só calendário para a empresa; os feriados municipais por local de trabalho ficam fora.
+- **`LeavePolicy`** (uma linha): os dias por ano (por omissão 22) e «permitir saldo negativo» (por omissão não).
+- **`LeaveRequest`:**
+  - a pessoa, o tipo, o primeiro e o último dia;
+  - meio-dia no início (começa à tarde) e no fim (acaba ao meio-dia);
+  - os dias (calculados ao pedir e guardados);
+  - o estado: pendente, aprovado, recusado ou cancelado;
+  - as observações de quem pede e a nota de quem decide;
+  - quem registou, quem decidiu (quando) e quem cancelou (quando).
+  - **CHECK na base:**
+    - o fim não é antes do início;
+    - o pedido não atravessa o ano (faz-se um em cada ano);
+    - os dias são positivos;
+    - num só dia não há os dois meios-dias.
+- **`LeaveLedgerEntry` (o saldo como livro de movimentos, como o stock):**
+  - a pessoa, o ano, o tipo de movimento, os dias (com sinal), o pedido, a nota, quem lançou e quando;
+  - os movimentos:
+    - `GRANT`: o direito do ano;
+    - `ADJUST`: um acerto, com nota obrigatória;
+    - `USE`: o gozo de um pedido aprovado (negativo);
+    - `RETURN`: a devolução de um aprovado que se cancelou (positivo);
+  - **nunca se edita nem se apaga:** um erro corrige-se com um acerto;
+  - **índices únicos na base:** um só `GRANT` por pessoa e ano; um só `USE` e um só `RETURN` por pedido.
+- **Saldo de um ano:**
+  - a soma dos movimentos;
+  - **disponível** = saldo − os dias dos pedidos pendentes que descontam.
+
+### Contar os dias
+- Os dias úteis tiram os sábados, os domingos e os feriados; nos dias seguidos conta-se tudo.
+- Cada meio-dia tira 0,5.
+- Um período sem nenhum dia útil recusa-se («Nesse período não há dias úteis»).
+- Os dias ficam guardados no pedido: mudar os feriados depois não mexe nos pedidos que já existem.
+- «Hoje» é o dia em Lisboa.
+
+### Pedir
+- **Quem:** a própria pessoa, ou quem tem a área `leave` em nome de outra (ex.: registar uma baixa).
+- **Recusas:**
+  - o tipo desativado;
+  - as datas inválidas;
+  - um período que se sobrepõe a outro pedido pendente ou aprovado da mesma pessoa. Fecha-se a linha da pessoa
+    (`SELECT … FOR UPDATE`): dois pedidos ao mesmo tempo não passam os dois;
+  - nos tipos que descontam: o disponível não chega, salvo se a política o permitir.
+- **Sem aprovação** (ex.: doença): fica logo aprovado.
+- **Com aprovação:** fica pendente e notifica quem decide.
+- **Não se altera um pedido:** cancela-se e pede-se outro.
+
+### Aprovar
+- **Quem decide:** o responsável direto ou qualquer pessoa acima dele na hierarquia, e o Administrador. Ninguém decide
+  o próprio pedido.
+- **Quem recebe o aviso:** o responsável direto. Sem responsável ativo, os Administradores.
+- **Sem ninguém que possa decidir** (ex.: o único Administrador, sem responsável): o pedido fica aprovado logo ao
+  pedir. Decisão a rever.
+- **Aprovar** volta a verificar o saldo (entretanto pode ter sido aprovado outro) e lança o `USE`.
+- **Recusar** pede uma nota.
+
+### Cancelar
+- **Pelo próprio:** um pendente a qualquer altura; um aprovado só antes do primeiro dia.
+- **Por quem tem a área `leave`, ou pelo Administrador:** a qualquer altura.
+- Um aprovado que desconta lança o `RETURN`.
+
+### Notificações (catálogo da 10a)
+- **`LEAVE_REQUESTED` — «Pedidos de ausência da minha equipa»:** a quem decide, quando há um pedido novo e quando um
+  aprovado é cancelado pelo próprio.
+- **`LEAVE_DECIDED` — «Os meus pedidos de ausência»:** a quem pediu, quando outra pessoa aprova, recusa ou cancela o
+  pedido, ou o regista em seu nome.
+- A ligação é `/ferias?abrir=<id>`.
+
+### Quem vê o quê
+- **Cada pessoa:** as suas ausências e o seu saldo.
+- **Quem tem pessoas abaixo:** as da equipa, diretas e indiretas (a mesma equipa dos âmbitos da 10b).
+- **O Administrador e quem tem a área `leave`:** todas.
+- **Tipos reservados** (doença): quem vê pela equipa vê «Ausência», sem o tipo nem as observações. Só a própria
+  pessoa, o Administrador e a área `leave` veem o tipo.
+- Um pedido que não se vê dá 404, como os âmbitos.
+
+### Saldos
+- **Atribuir o direito de um ano** (área `leave`):
+  - uma lista de pessoas com os dias de cada uma (por omissão, os da política);
+  - quem já tem o direito desse ano fica de fora e vem na resposta;
+  - **um primeiro ano de trabalho incompleto acerta-se aqui à mão** (ex.: 10 dias): o cálculo automático (2 dias por
+    mês, até 20) fica para o 10d2.
+- **Acerto:** dias com sinal e uma nota obrigatória.
+- **A lista dos saldos:** por ano, com o direito, os acertos, os gozados, os pendentes e o disponível. Tem as mesmas
+  regras de quem vê.
+
+### Feriados
+- A lista por ano; acrescentar e apagar (área `leave`).
+- **«Acrescentar os feriados nacionais de AAAA»:**
+  - os 13 obrigatórios: 1 de janeiro, Sexta-feira Santa, Páscoa, 25 de Abril, 1 de Maio, Corpo de Deus, 10 de Junho,
+    15 de Agosto, 5 de Outubro, 1 de Novembro, 1 de Dezembro, 8 de Dezembro e 25 de Dezembro (a Páscoa calculada);
+  - os que já existem ficam;
+  - o Carnaval e o feriado municipal acrescentam-se à mão.
+
+### Campos configuráveis (Fase F)
+- **No dicionário dos campos:** o pedido (`LEAVE_REQUEST`), com as observações e a nota da decisão. As regras dos campos
+  aplicam-se nas gravações.
+- **Campos personalizados nos pedidos:**
+  - escreve quem pediu, enquanto estiver pendente, e quem tem a área `leave`;
+  - leem as mesmas pessoas que veem o pedido;
+  - para isto, o registo das entidades dos campos personalizados ganha duas regras próprias, opcionais: quem vê e
+    quem escreve.
+
+### Dados pessoais (10c)
+- **Referências a utilizadores:**
+  - a pessoa do pedido e do movimento: `SELF`;
+  - quem registou, decidiu, cancelou ou lançou: `AUTHOR`.
+- **Exportação de um colaborador:** passa a levar os seus pedidos e movimentos.
+- **Anonimização:**
+  - os pedidos e os movimentos ficam: são registos laborais com prazo legal próprio, e ficam com o nome anónimo;
+  - por isso também ficam fora dos prazos de conservação do 10c2.
+- **Na saída de um colaborador,** os pedidos pendentes dele ficam como estão; cancelá-los fica para o 10d2. Os pedidos
+  da equipa de quem sai vão para o novo responsável sozinhos, porque quem decide calcula-se na hora.
+
+### API (módulo `ferias`)
+- **Pedidos:**
+  - `GET /leave/requests`: `scope=mine|team|all`, `status`, `userId`, `year` e o cursor;
+  - `GET /leave/requests/:id`;
+  - `GET /leave/preview`: os dias e o disponível, para o diálogo;
+  - `POST /leave/requests`;
+  - `POST /leave/requests/:id/approve`, `/reject` e `/cancel`.
+- **Saldos:**
+  - `GET /leave/balances?year=`;
+  - `POST /leave/balances/grant` e `POST /leave/balances/adjust`;
+  - `GET /leave/ledger?userId=&year=`.
+- **Configuração:**
+  - `GET`, `POST` e `PATCH /leave/types`;
+  - `GET /leave/holidays?year=`, `POST /leave/holidays`, `POST /leave/holidays/national` e
+    `DELETE /leave/holidays/:id`;
+  - `GET` e `PUT /leave/policy`.
+- **Tempo real:** recurso `leave`.
+
+### Interface
+- **Menu «Férias»:**
+  - **«As minhas»:**
+    - o saldo do ano (direito, gozados, pendentes, disponível);
+    - os pedidos;
+    - «Pedir ausência»: o tipo, as datas e os meios-dias, com os dias e o disponível calculados enquanto se escreve;
+  - **«Equipa»** (só para quem tem equipa ou vê tudo):
+    - primeiro, os pendentes que a pessoa pode decidir, com «Aprovar» e «Recusar» (com nota);
+    - depois, a lista com filtros (pessoa, estado, ano);
+  - **«Saldos»:** a tabela do ano; com a área `leave`, também «Atribuir o direito do ano» e «Acerto»;
+  - **o pedido aberto:**
+    - o estado, quem decidiu e a nota;
+    - os campos personalizados;
+    - «Cancelar» quando é possível.
+- **Configurações › Férias** (área `leave`):
+  - a política;
+  - os tipos de ausência;
+  - os feriados do ano, com o botão dos nacionais.
+
+### Fora do 10d1 (vai para o 10d2)
+- O calendário da equipa e o limite de ausências em simultâneo.
+- As ausências na agenda, e o aviso ao atribuir uma assistência a quem está ausente.
+- O mapa anual exportável.
+- O transporte dos dias não gozados, a caducidade e o cálculo do primeiro ano.
+- Cancelar os pedidos pendentes na saída do colaborador.
+- Os feriados por local de trabalho.
+
+**Fora da v1:** salários, subsídios e baixas médicas além do registo da ausência.
+
+### Migração
+- **Tabelas novas:**
+  - `LeaveType` (com os cinco tipos);
+  - `Holiday`;
+  - `LeavePolicy` (com a linha por omissão);
+  - `LeaveRequest`;
+  - `LeaveLedgerEntry`.
+- **Enumerações, CHECK e índices únicos parciais.**
+- Nada muda nas tabelas existentes.
+
+### Validação prevista
+- **Unitários:**
+  - a contagem dos dias (fins de semana, feriados, meios-dias, dias seguidos);
+  - a Páscoa e os feriados nacionais de vários anos;
+  - quem decide;
+  - o catálogo das notificações;
+  - a cobertura dos controllers, das áreas e das referências a utilizadores.
+- **e2e:**
+  - pedir (os dias, as sobreposições, o saldo, os pedidos ao mesmo tempo, o tipo sem aprovação);
+  - aprovar e recusar (quem pode, o próprio não, o saldo verificado outra vez, os movimentos);
+  - cancelar (o próprio antes e depois do início, a gestão, o `RETURN`);
+  - quem vê (o próprio, a equipa, os tipos reservados, todos, o 404);
+  - os saldos (atribuir duas vezes, acerto);
+  - os feriados (nacionais, sem repetir);
+  - os campos personalizados e as regras;
+  - as notificações;
+  - o módulo desligado (404);
+  - a exportação do colaborador;
+  - os CHECK e os índices únicos da base.
+- **Prova por mutação, browser e Docker.**
+
+### Execução do 10d1 (2026-12-29)
+- **Backend (`src/leave/`):**
+  - `leave-rules.ts`: a contagem dos dias, a Páscoa e os feriados nacionais, quem decide e a quem se avisa (funções
+    puras, com testes unitários);
+  - `LeaveService`: pedir (com a pré-visualização dos dias e do saldo), decidir, cancelar, as listas por âmbito, os
+    saldos e os movimentos; cada escrita fecha a linha da pessoa (`FOR UPDATE`);
+  - `LeaveSettingsService`: os tipos (um tipo novo vai para o fim da lista), os feriados (os nacionais de um ano com um
+    botão) e a política;
+  - a área `leave` («Férias: gestão»), o módulo `ferias` (desligado por omissão), as notificações `LEAVE_REQUESTED` e
+    `LEAVE_DECIDED` e o `LeaveController` na lista dos que escrevem dados próprios;
+  - os campos configuráveis: `LEAVE_REQUEST` no registo das entidades, com a regra de escrita própria (`canWrite`, nova
+    no registo), no dicionário dos campos (observações e nota da decisão) e nos âmbitos (`ScopesService.canSee`);
+  - as referências a utilizadores declaradas e as férias na exportação do colaborador;
+  - migração `20261229150000_leave`: as tabelas, os CHECK, os índices únicos parciais, o trigger que não deixa alterar
+    nem apagar movimentos, a política e os cinco tipos. Gerada por diferença entre esquemas (a base sombra já não
+    existia); o ensaio numa cópia da base de desenvolvimento ficou por fazer.
+- **Frontend:**
+  - a página «Férias»: o que espera a minha decisão, «As minhas» (com o saldo do ano), «Da minha equipa», «Todas» (a
+    gestão) e «Saldos» (atribuir os dias do ano, acertos e os movimentos de cada pessoa);
+  - o diálogo do pedido com os dias contados e o saldo à medida que se escolhem as datas;
+  - o detalhe com aprovar, recusar (com motivo), cancelar e os campos personalizados; abre por `?abrir=` (as
+    notificações);
+  - Configurações › Férias e ausências (política, tipos, feriados) e o separador nos Campos.
+- **Validação:**
+  - **unitários:** 651 (9 em `leave-rules.spec.ts`);
+  - **e2e:** 815 na bateria completa, todos a passar (12 em `leave.e2e-spec.ts`); o teste das predefinições das
+    permissões passou a ter a área nova;
+  - sem drift; typecheck, `vite build` e imagens Docker;
+  - **browser:**
+    - como Comercial (responsável): o pedido da equipa, a doença vista só como «Ausência», aprovar com nota, pedir com
+      um feriado e meio dia (3,5 dias);
+    - como Administradora: a notificação abre o pedido, recusar com motivo, atribuir os dias de 2027 (um com 24,5 e
+      um de fora), o acerto e os movimentos, criar um tipo e um feriado da empresa;
+    - como Técnico: o tipo sem aprovação fica logo registado; os campos personalizados preenchidos no pedido pendente;
+    - como Leitura apenas: pede, mas sem campos personalizados, sem configuração e 403 na API;
+  - **correções feitas no browser:**
+    - um tipo novo ficava em primeiro (e passava a ser o escolhido no diálogo): vai para o fim;
+    - «Aprovado» aparecia duas vezes nos pedidos sem aprovação;
+    - os campos de um pedido já decidido diziam «O teu papel só pode consultar»: passam a dizer porquê;
+    - a tabela dos saldos transbordava na largura de 1024 px.
+- **Prova por mutação:** 80 de 80 apanhadas. Antes disso, acrescentaram-se ao teste o pedido que gasta exatamente o
+  saldo (com pendentes de outro ano e de tipos que não descontam), o responsável desativado entre os que decidem,
+  mudar o nome de um tipo para um que já existe, e a ordem de um tipo novo.

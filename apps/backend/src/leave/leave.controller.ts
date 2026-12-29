@@ -1,0 +1,166 @@
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { Role } from "@prisma/client";
+import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
+import { RolesGuard } from "../auth/guards/roles.guard";
+import { OwnDataWrite, WriteArea, WriteRoles } from "../auth/decorators/roles.decorator";
+import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ModuleGuard } from "../modules/module.guard";
+import { RequireModule } from "../modules/require-module.decorator";
+import {
+  AdjustLeaveDto,
+  CreateHolidayDto,
+  CreateLeaveRequestDto,
+  CreateLeaveTypeDto,
+  GrantLeaveDto,
+  HolidaysQueryDto,
+  LeaveBalancesQueryDto,
+  LeaveDecisionDto,
+  LeaveLedgerQueryDto,
+  LeavePeriodDto,
+  NationalHolidaysDto,
+  QueryLeaveRequestsDto,
+  UpdateLeavePolicyDto,
+  UpdateLeaveTypeDto,
+} from "./dto/leave.dto";
+import { LeaveService, LeaveViewer } from "./leave.service";
+import { LeaveSettingsService } from "./leave-settings.service";
+
+/**
+ * Férias e ausências de cada pessoa (Fase 10d1): pedir, cancelar e, para quem está acima na hierarquia, decidir.
+ * Todos os papéis escrevem (também Leitura apenas: são os dados da própria pessoa); o serviço decide o resto.
+ */
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequireModule("ferias")
+@WriteRoles(...Object.values(Role))
+@OwnDataWrite()
+@Controller("leave")
+export class LeaveController {
+  constructor(private readonly leave: LeaveService) {}
+
+  @Get("requests")
+  list(@CurrentUser() user: LeaveViewer, @Query() q: QueryLeaveRequestsDto) {
+    return this.leave.list(user, q);
+  }
+
+  @Get("requests/to-decide")
+  toDecide(@CurrentUser() user: LeaveViewer) {
+    return this.leave.toDecide(user);
+  }
+
+  @Get("requests/:id")
+  findOne(@CurrentUser() user: LeaveViewer, @Param("id", ParseUUIDPipe) id: string) {
+    return this.leave.findOne(user, id);
+  }
+
+  @Get("preview")
+  preview(@CurrentUser() user: LeaveViewer, @Query() q: LeavePeriodDto) {
+    return this.leave.preview(user, q);
+  }
+
+  @Post("requests")
+  create(@CurrentUser() user: LeaveViewer, @Body() dto: CreateLeaveRequestDto) {
+    return this.leave.create(user, dto);
+  }
+
+  @Post("requests/:id/approve")
+  @HttpCode(HttpStatus.OK)
+  approve(@CurrentUser() user: LeaveViewer, @Param("id", ParseUUIDPipe) id: string, @Body() dto: LeaveDecisionDto) {
+    return this.leave.decide(user, id, "APPROVED", dto.note);
+  }
+
+  @Post("requests/:id/reject")
+  @HttpCode(HttpStatus.OK)
+  reject(@CurrentUser() user: LeaveViewer, @Param("id", ParseUUIDPipe) id: string, @Body() dto: LeaveDecisionDto) {
+    return this.leave.decide(user, id, "REJECTED", dto.note);
+  }
+
+  @Post("requests/:id/cancel")
+  @HttpCode(HttpStatus.OK)
+  cancel(@CurrentUser() user: LeaveViewer, @Param("id", ParseUUIDPipe) id: string) {
+    return this.leave.cancel(user, id);
+  }
+
+  @Get("balances")
+  balances(@CurrentUser() user: LeaveViewer, @Query() q: LeaveBalancesQueryDto) {
+    return this.leave.balances(user, q);
+  }
+
+  @Get("ledger")
+  ledger(@CurrentUser() user: LeaveViewer, @Query() q: LeaveLedgerQueryDto) {
+    return this.leave.ledger(user, q);
+  }
+}
+
+/**
+ * Gestão das férias (Fase 10d1): os tipos, os feriados, a política e os saldos (atribuir e acertar). Ler os tipos,
+ * os feriados e a política é para todos (o diálogo do pedido precisa); escrever é da área «Férias: gestão».
+ */
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequireModule("ferias")
+@WriteArea("leave")
+@Controller("leave")
+export class LeaveSettingsController {
+  constructor(
+    private readonly settings: LeaveSettingsService,
+    private readonly leave: LeaveService,
+  ) {}
+
+  @Get("types")
+  types() {
+    return this.settings.types();
+  }
+
+  @Post("types")
+  createType(@Body() dto: CreateLeaveTypeDto) {
+    return this.settings.createType(dto);
+  }
+
+  @Patch("types/:id")
+  updateType(@Param("id", ParseUUIDPipe) id: string, @Body() dto: UpdateLeaveTypeDto) {
+    return this.settings.updateType(id, dto);
+  }
+
+  @Get("holidays")
+  holidays(@Query() q: HolidaysQueryDto) {
+    return this.settings.holidays(q.year);
+  }
+
+  @Post("holidays")
+  addHoliday(@Body() dto: CreateHolidayDto) {
+    return this.settings.addHoliday(dto);
+  }
+
+  @Post("holidays/national")
+  @HttpCode(HttpStatus.OK)
+  addNational(@Body() dto: NationalHolidaysDto) {
+    return this.settings.addNational(dto.year);
+  }
+
+  @Delete("holidays/:id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removeHoliday(@Param("id", ParseUUIDPipe) id: string) {
+    return this.settings.removeHoliday(id);
+  }
+
+  @Get("policy")
+  policy() {
+    return this.settings.policy();
+  }
+
+  @Put("policy")
+  updatePolicy(@Body() dto: UpdateLeavePolicyDto) {
+    return this.settings.updatePolicy(dto);
+  }
+
+  @Post("balances/grant")
+  @HttpCode(HttpStatus.OK)
+  grant(@CurrentUser() user: LeaveViewer, @Body() dto: GrantLeaveDto) {
+    return this.leave.grant(user, dto);
+  }
+
+  @Post("balances/adjust")
+  @HttpCode(HttpStatus.OK)
+  adjust(@CurrentUser() user: LeaveViewer, @Body() dto: AdjustLeaveDto) {
+    return this.leave.adjust(user, dto);
+  }
+}

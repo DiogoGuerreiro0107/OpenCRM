@@ -1,0 +1,261 @@
+import { LeaveStatus, LeaveUnit } from "@prisma/client";
+import { Transform, Type } from "class-transformer";
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateNested,
+} from "class-validator";
+import { PageQueryDto } from "../../common/pagination";
+
+/** Férias e ausências (Fase 10d1, docs/plano-fase-10-modulos-adicionais.md). */
+
+export const MAX_LEAVE_NOTE = 1000;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MESSAGE = "A data tem de ser um dia (AAAA-MM-DD)";
+const trim = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim() : value);
+const trimOrNull = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim() || null : value);
+/** Nas perguntas (query) os sim/não chegam como texto. */
+const bool = ({ value }: { value: unknown }) => (value === "true" ? true : value === "false" ? false : value);
+
+export const LEAVE_SCOPES = ["mine", "team", "all"] as const;
+export type LeaveScope = (typeof LEAVE_SCOPES)[number];
+
+class YearDto {
+  @Type(() => Number)
+  @IsInt({ message: "O ano tem de ser um número inteiro" })
+  @Min(2000, { message: "O ano tem de estar entre 2000 e 2100" })
+  @Max(2100, { message: "O ano tem de estar entre 2000 e 2100" })
+  year!: number;
+}
+
+export class QueryLeaveRequestsDto extends PageQueryDto {
+  @IsOptional()
+  @IsIn(LEAVE_SCOPES, { message: "Âmbito inválido" })
+  scope?: LeaveScope;
+
+  @IsOptional()
+  @IsEnum(LeaveStatus, { message: "Estado inválido" })
+  status?: LeaveStatus;
+
+  @IsOptional()
+  @IsUUID("4", { message: "Pessoa inválida" })
+  userId?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "O ano tem de ser um número inteiro" })
+  @Min(2000, { message: "O ano tem de estar entre 2000 e 2100" })
+  @Max(2100, { message: "O ano tem de estar entre 2000 e 2100" })
+  year?: number;
+}
+
+/** O período de uma ausência (pedir e pré-visualizar). */
+export class LeavePeriodDto {
+  /** Por omissão, quem pede; outra pessoa só pela gestão das férias. */
+  @IsOptional()
+  @IsUUID("4", { message: "Pessoa inválida" })
+  userId?: string;
+
+  @IsUUID("4", { message: "Escolhe o tipo de ausência" })
+  typeId!: string;
+
+  @IsString()
+  @Matches(DAY, { message: DAY_MESSAGE })
+  startDate!: string;
+
+  @IsString()
+  @Matches(DAY, { message: DAY_MESSAGE })
+  endDate!: string;
+
+  @IsOptional()
+  @Transform(bool)
+  @IsBoolean({ message: "«Começa à tarde» tem de ser sim ou não" })
+  startHalf?: boolean;
+
+  @IsOptional()
+  @Transform(bool)
+  @IsBoolean({ message: "«Acaba ao meio-dia» tem de ser sim ou não" })
+  endHalf?: boolean;
+}
+
+export class CreateLeaveRequestDto extends LeavePeriodDto {
+  @IsOptional()
+  @Transform(trimOrNull)
+  @IsString()
+  @MaxLength(MAX_LEAVE_NOTE, { message: `As observações têm no máximo ${MAX_LEAVE_NOTE} caracteres` })
+  note?: string | null;
+}
+
+export class LeaveDecisionDto {
+  @IsOptional()
+  @Transform(trimOrNull)
+  @IsString()
+  @MaxLength(MAX_LEAVE_NOTE, { message: `A nota tem no máximo ${MAX_LEAVE_NOTE} caracteres` })
+  note?: string | null;
+}
+
+export class LeaveBalancesQueryDto {
+  @IsOptional()
+  @IsIn(LEAVE_SCOPES, { message: "Âmbito inválido" })
+  scope?: LeaveScope;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "O ano tem de ser um número inteiro" })
+  @Min(2000, { message: "O ano tem de estar entre 2000 e 2100" })
+  @Max(2100, { message: "O ano tem de estar entre 2000 e 2100" })
+  year?: number;
+}
+
+export class LeaveLedgerQueryDto extends YearDto {
+  @IsUUID("4", { message: "Pessoa inválida" })
+  userId!: string;
+}
+
+const DAYS = { maxDecimalPlaces: 1 };
+
+class GrantEntryDto {
+  @IsUUID("4", { message: "Pessoa inválida" })
+  userId!: string;
+
+  @IsNumber(DAYS, { message: "Os dias têm de ser um número (meios dias: 0,5)" })
+  @Min(0, { message: "Os dias do direito não podem ser negativos" })
+  @Max(366, { message: "Os dias do direito não podem passar de 366" })
+  days!: number;
+}
+
+export class GrantLeaveDto extends YearDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: "Escolhe pelo menos uma pessoa" })
+  @ArrayMaxSize(1000)
+  @ValidateNested({ each: true })
+  @Type(() => GrantEntryDto)
+  entries!: GrantEntryDto[];
+}
+
+export class AdjustLeaveDto extends YearDto {
+  @IsUUID("4", { message: "Pessoa inválida" })
+  userId!: string;
+
+  @IsNumber(DAYS, { message: "Os dias têm de ser um número (meios dias: 0,5)" })
+  @Min(-366, { message: "O acerto tem de estar entre -366 e 366 dias" })
+  @Max(366, { message: "O acerto tem de estar entre -366 e 366 dias" })
+  days!: number;
+
+  @Transform(trim)
+  @IsString({ message: "Indica o motivo do acerto" })
+  @MinLength(1, { message: "Indica o motivo do acerto" })
+  @MaxLength(500, { message: "O motivo tem no máximo 500 caracteres" })
+  note!: string;
+}
+
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+
+export class CreateLeaveTypeDto {
+  @Transform(trim)
+  @IsString()
+  @MinLength(1, { message: "Indica o nome" })
+  @MaxLength(80, { message: "O nome tem no máximo 80 caracteres" })
+  name!: string;
+
+  @IsOptional()
+  @Matches(COLOR, { message: "A cor tem de ser #RRGGBB" })
+  color?: string;
+
+  @IsEnum(LeaveUnit, { message: "Unidade inválida" })
+  unit!: LeaveUnit;
+
+  @IsBoolean()
+  requiresApproval!: boolean;
+
+  @IsBoolean()
+  deductsBalance!: boolean;
+
+  @IsBoolean()
+  sensitive!: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  sortOrder?: number;
+}
+
+export class UpdateLeaveTypeDto {
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MinLength(1, { message: "Indica o nome" })
+  @MaxLength(80, { message: "O nome tem no máximo 80 caracteres" })
+  name?: string;
+
+  @IsOptional()
+  @Matches(COLOR, { message: "A cor tem de ser #RRGGBB" })
+  color?: string;
+
+  @IsOptional()
+  @IsEnum(LeaveUnit, { message: "Unidade inválida" })
+  unit?: LeaveUnit;
+
+  @IsOptional()
+  @IsBoolean()
+  requiresApproval?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  deductsBalance?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  sensitive?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  sortOrder?: number;
+}
+
+export class HolidaysQueryDto extends YearDto {}
+
+export class CreateHolidayDto {
+  @IsString()
+  @Matches(DAY, { message: DAY_MESSAGE })
+  date!: string;
+
+  @Transform(trim)
+  @IsString()
+  @MinLength(1, { message: "Indica o nome do feriado" })
+  @MaxLength(80, { message: "O nome tem no máximo 80 caracteres" })
+  name!: string;
+}
+
+export class NationalHolidaysDto extends YearDto {}
+
+export class UpdateLeavePolicyDto {
+  @IsNumber(DAYS, { message: "Os dias por ano têm de ser um número (meios dias: 0,5)" })
+  @Min(0, { message: "Os dias por ano têm de estar entre 0 e 366" })
+  @Max(366, { message: "Os dias por ano têm de estar entre 0 e 366" })
+  annualDays!: number;
+
+  @IsBoolean()
+  allowNegative!: boolean;
+}

@@ -106,7 +106,8 @@ describe("cobertura de permissões nos controllers", () => {
 
   // Fase 10a: «Leitura apenas nunca escreve» só tem esta exceção, e só nos dados pessoais de quem pede.
   it("@OwnDataWrite só nos controllers dos dados pessoais (lista fechada)", () => {
-    const OWN_DATA_CONTROLLERS = ["NotificationsController"];
+    // Fase 10d1: pedir e cancelar as próprias ausências (e decidir as da equipa, que o serviço confirma).
+    const OWN_DATA_CONTROLLERS = ["LeaveController", "NotificationsController"];
     expect([...new Set(routes.filter((r) => r.ownData).map((r) => r.controller))].sort()).toEqual(OWN_DATA_CONTROLLERS);
   });
 
@@ -207,6 +208,8 @@ describe("predefinições das permissões (Fase 0d)", () => {
       priceLists: ["ADMINISTRADOR", "BACKOFFICE", "FINANCEIRO"],
       // Área nova (Fase 9j1).
       returns: ["ADMINISTRADOR", "BACKOFFICE"],
+      // Área nova (Fase 10d1).
+      leave: ["ADMINISTRADOR", "BACKOFFICE"],
     });
   });
 });

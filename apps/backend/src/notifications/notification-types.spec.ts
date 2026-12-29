@@ -2,7 +2,7 @@ import { NOTIFICATION_TYPES, NOTIFICATION_TYPE_IDS, entityLink, isNotificationTy
 
 describe("catálogo das notificações (Fase 10a)", () => {
   it("tipos com rótulo e descrição; todos na aplicação por omissão, nenhum por email", () => {
-    expect(NOTIFICATION_TYPE_IDS).toEqual(["TASK_ASSIGNED", "TASK_REMINDER", "APPROVAL_REQUESTED", "APPROVAL_DECIDED", "AUTOMATION"]);
+    expect(NOTIFICATION_TYPE_IDS).toEqual(["TASK_ASSIGNED", "TASK_REMINDER", "APPROVAL_REQUESTED", "APPROVAL_DECIDED", "AUTOMATION", "LEAVE_REQUESTED", "LEAVE_DECIDED"]);
     for (const id of NOTIFICATION_TYPE_IDS) {
       const t = NOTIFICATION_TYPES[id];
       expect(t.label.length).toBeGreaterThan(0);
@@ -24,6 +24,7 @@ describe("catálogo das notificações (Fase 10a)", () => {
     expect(entityLink("SALES_ORDER", "o1")).toBe("/encomendas/o1");
     expect(entityLink("DEAL", "d1")).toBe("/funis");
     expect(entityLink("LEAD", "l1")).toBe("/leads");
+    expect(entityLink("LEAVE_REQUEST", "f1")).toBe("/ferias?abrir=f1");
     expect(entityLink("OUTRO", "x")).toBe("/notificacoes");
   });
 });

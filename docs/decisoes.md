@@ -1731,3 +1731,39 @@ Plano em [plano-fase-10-modulos-adicionais.md](plano-fase-10-modulos-adicionais.
   menos o DELETE da conservação, que declara o limite na transação (`set_config` local) e nunca apaga linhas com menos
   de 365 dias (o mínimo está no próprio trigger, não só na aplicação). Sem esta exceção não havia prazo para a
   auditoria, que guarda nomes. Decisão a rever.
+
+## Fase 10d1: férias e ausências — pedidos, aprovação e saldos (2026-12-29)
+- **Módulo `ferias`, desligado por omissão.** A página «Férias» é de todos; a configuração e os saldos de todos são da
+  nova área **«Férias: gestão»** (`leave`; por omissão Administrador e Backoffice). Decisão a rever: ligar por omissão.
+- **Tipos de ausência numa tabela** (as definições dos módulos só têm texto, segredo, lista e sim/não). Cada tipo diz
+  se conta dias úteis ou seguidos, se precisa de aprovação, se desconta das férias e se é **reservado** (doença: quem
+  vê pela equipa sabe só que a pessoa está ausente). A migração cria cinco (Férias, Falta justificada, Doença,
+  Formação, Outra ausência); não se apagam, desativam-se.
+- **Os dias contam-se ao pedir e ficam fixos.** Dias úteis = sem sábados, domingos e feriados; meio dia no primeiro
+  (só a tarde) ou no último (só a manhã). Mudar um feriado depois não recalcula pedidos já feitos. Decisão a rever.
+- **Um pedido não atravessa o ano** (o saldo é por ano): passa-se o ano com dois pedidos. CHECK na base.
+- **Um só calendário de feriados** para todos: os nacionais (calculados, com a Páscoa) acrescentam-se por ano com um
+  botão; os da empresa (o municipal) à mão. Decisão a rever se houver lojas em concelhos diferentes.
+- **Quem decide:** quem está acima na hierarquia (o responsável, o responsável dele...) e o Administrador; nunca o
+  próprio. O aviso vai para o responsável direto (ou, sem ele, para os Administradores). **Sem ninguém que decida**
+  (o único Administrador), fica logo aprovado. Decisão a rever.
+- **A gestão regista por outra pessoa já aprovado** (ex.: uma falta comunicada por telefone), e a pessoa é avisada.
+- **O saldo é um livro de movimentos que não se altera** (trigger): o direito do ano (uma vez por pessoa e ano, índice
+  único), os acertos (sempre com nota), o gozo ao aprovar e a devolução ao cancelar um aprovado. O saldo é a soma; o
+  disponível tira os pendentes que descontam. Pedir e aprovar verificam o disponível (a não ser que a política
+  permita ficar negativo); a aprovação volta a ver o saldo, porque entretanto pode ter mudado.
+- **Concorrência:** cada escrita fecha a linha da pessoa (`SELECT ... FOR UPDATE`): dois pedidos ao mesmo tempo não
+  passam por cima do saldo nem das sobreposições.
+- **Cancelar:** quem pediu, enquanto a ausência não começou; a gestão a qualquer altura.
+- **Quem vê:** a própria pessoa, quem está acima dela (a mesma equipa dos âmbitos da 10b1) e a gestão; os outros
+  recebem 404. Os campos personalizados seguem a mesma regra; escreve-os quem pediu (enquanto está pendente) e a
+  gestão — o registo das entidades passou a aceitar uma regra de escrita própria (`canWrite`). A rota dos valores
+  continua a pedir a área «Trabalho diário», por isso quem é Leitura apenas pede ausências mas não preenche os campos
+  personalizados delas. Decisão a rever.
+- **Leitura apenas pede as suas ausências** (é um dado da própria pessoa, como as notificações): o controller está na
+  lista dos que escrevem dados próprios.
+- **Dados pessoais:** os pedidos e os movimentos entram na exportação do colaborador. Na anonimização ficam (registos
+  laborais com prazo legal próprio), ligados ao nome anónimo.
+- **Fica para o 10d2:** o calendário da equipa e o limite de ausências em simultâneo, as ausências na agenda e o aviso
+  nas assistências, o mapa anual exportável, o transporte dos dias não gozados, os pendentes na saída do colaborador e
+  os feriados por local de trabalho.
