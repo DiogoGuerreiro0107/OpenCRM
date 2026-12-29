@@ -78,7 +78,7 @@ export class DuplicatesService {
 
   // ---------- Encontrar ----------
 
-  /** As colunas das chaves e do resumo, de todos os registos do tipo (as leads convertidas ficam de fora). */
+  /** As colunas das chaves e do resumo, de todos os registos do tipo (as leads convertidas e os anonimizados ficam de fora). */
   private async keyed(type: DuplicateType, viewer?: Viewer): Promise<{ records: KeyedRecord[]; summary: Map<string, GroupRecord> }> {
     const summary = new Map<string, GroupRecord>();
     const order = { orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }] };
@@ -89,6 +89,7 @@ export class DuplicatesService {
     }
     if (type === "contacts") {
       const rows = await this.prisma.contact.findMany({
+        where: { anonymizedAt: null },
         select: { id: true, name: true, email: true, phone: true, mobilePhone: true, companyId: true, createdAt: true, company: { select: { name: true } } },
         ...order,
       });
@@ -97,7 +98,7 @@ export class DuplicatesService {
       return { records: rows.map(contactKeys), summary };
     }
     const rows = await this.prisma.lead.findMany({
-      where: { AND: [{ status: { not: "CONVERTIDO" } }, await this.scopes.leadWhere(viewer)] },
+      where: { AND: [{ status: { not: "CONVERTIDO" }, anonymizedAt: null }, await this.scopes.leadWhere(viewer)] },
       select: { id: true, name: true, companyName: true, email: true, phone: true, taxId: true, createdAt: true },
       ...order,
     });
@@ -158,6 +159,8 @@ export class DuplicatesService {
     const missing = ids.filter((id) => !byId.has(id));
     if (missing.length) throw new NotFoundException(NOT_FOUND[type]);
     if (type === "leads" && rows.some((r) => r.status === "CONVERTIDO")) throw new BadRequestException("As leads convertidas não se juntam (já são empresa, contacto e negócio)");
+    // Fase 10c2: os anonimizados ficam como estão.
+    if (rows.some((r) => r.anonymizedAt)) throw new BadRequestException("Os registos anonimizados não se juntam");
     return ids.map((id) => byId.get(id)!);
   }
 

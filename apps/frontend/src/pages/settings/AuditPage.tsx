@@ -37,7 +37,8 @@ export function AuditPage() {
         <h1 className="text-2xl font-semibold">Auditoria</h1>
         <p className="text-sm text-muted-foreground">
           Quem fez o quê nas configurações e nas contas. O registo <strong>só se acrescenta</strong>: ninguém o pode
-          alterar nem apagar a partir da aplicação. Nunca guarda passwords, chaves nem o conteúdo de segredos.
+          alterar nem apagar; só os eventos mais antigos do que o prazo de conservação (se definido, nunca menos de um
+          ano) se apagam sozinhos. Nunca guarda passwords, chaves nem o conteúdo de segredos.
         </p>
       </div>
 

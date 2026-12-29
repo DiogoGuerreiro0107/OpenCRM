@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2 a seguir). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2 feito a 2026-12-29). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -495,3 +495,149 @@ depois os clientes e a conservação (10c2).
 - **Prova por mutação:** 49 de 49 apanhadas. Antes disso, acrescentou-se ao teste:
   - a sessão guardada e o cronómetro a correr na saída;
   - um evento da auditoria de outro tipo com o mesmo id (a exportação «sobre a pessoa» filtra o tipo).
+---
+
+## Pacote 10c2 — Dados pessoais dos clientes e conservação (plano, 2026-12-29)
+
+Os titulares são os **contactos** e as **leads** (pessoas). As empresas ficam de fora: são pessoas coletivas (um
+empresário em nome individual trata-se pelo contacto).
+
+### Exportar
+- `GET /contacts/:id/personal-data` e `GET /leads/:id/personal-data` (só Administrador; a das leads com o módulo
+  ligado). Um JSON com:
+  - a ficha (campos de base e personalizados com o rótulo), a empresa e o responsável;
+  - no contacto, as leads ligadas;
+  - os emails (direção, de, para, assunto, data, texto e os nomes dos anexos); no contacto, pela ligação do email; na
+    lead, pela entrada por email;
+  - as chamadas do contacto (direção, números, data, duração, link da gravação);
+  - a timeline do registo;
+  - o que está ligado ao registo (negócios, tarefas e assistências, encomendas, propostas, contratos, cobranças,
+    equipamentos), com o id e o título. São registos do negócio: ficam, mas assim veem-se para rever à mão os textos
+    livres.
+- Regista `contact.personal_data_exported` / `lead.personal_data_exported` na auditoria.
+
+### Anonimizar (irreversível)
+- `POST /contacts/:id/anonymize` e `POST /leads/:id/anonymize` (só Administrador). Numa transação:
+  - **ficha:**
+    - nome «Contacto anonimizado N» ou «Lead anonimizada N» (N sequencial por tipo);
+    - apagam-se o email, os telefones, o cargo, o departamento, as observações, o canal preferido, o NIF (leads de
+      pessoa) e os valores dos campos personalizados;
+    - decisor e consentimento de marketing ficam a «não»;
+    - `anonymizedAt` fica com a data;
+    - os calculados recalculam-se a partir do que fica;
+  - **emails ligados:** ficam como registo de que existiram (data, direção, caixa e ligação), sem remetente,
+    destinatários, assunto, corpo nem anexos (os ficheiros apagam-se do MinIO depois da transação). Guardam o
+    `messageId`, para a sincronização não os voltar a trazer. Marcam-se com `redactedAt`;
+  - **chamadas do contacto:** sem os números nem o link da gravação (a gravação está na Zadarma: o CRM só guarda o
+    link e não a pode apagar lá);
+  - **timeline do registo:** apaga-se (as notas escritas à mão falam da pessoa);
+  - **notificações:** apagam-se as que apontam para o registo;
+  - **o contacto leva as suas leads:** anonimizar um contacto anonimiza também as leads ligadas a ele. Uma lead
+    convertida recusa-se sozinha: «Esta lead foi convertida no contacto «X»: anonimiza o contacto».
+- Depois:
+  - a ficha fica só de leitura: a alteração, a conversão da lead e uma segunda anonimização são recusadas;
+  - sai da pesquisa de duplicados;
+  - os emails e as chamadas novas já não se ligam a ela, porque já não há email nem telefone com que as associar.
+- Na auditoria: `contact.anonymized` / `lead.anonymized`, só com as contagens (sem nomes).
+- **Fica de fora** (dito no aviso da confirmação):
+  - os textos livres de outros registos (título de uma tarefa «Ligar ao João», observações da empresa);
+  - os dados fiscais das cobranças (nome e NIF do cliente vindos do programa de faturação), que têm prazo legal
+    próprio;
+  - a gravação guardada na Zadarma.
+- **Restrições na base de dados (CHECK):** um contacto anonimizado não tem email nem telefones; uma lead anonimizada
+  não tem email nem telefone.
+
+### Prazos de conservação
+- **Tabela `RetentionSetting`** (`category` como chave, `days` vazio = nunca). Por omissão nada se apaga.
+- **Categorias:**
+
+  | Categoria | O que acontece passado o prazo | Mínimo |
+  |---|---|---|
+  | Auditoria | apagam-se os eventos | 365 dias |
+  | Emails | limpa-se o conteúdo (como na anonimização) | 90 dias |
+  | Gravações das chamadas | apaga-se o link | 30 dias |
+  | Leads perdidas | anonimizam-se as leads `PERDIDO` sem alterações há mais do que o prazo | 30 dias |
+
+- **API:** `GET /privacy/retention` e `PUT /privacy/retention` (só Administrador). A alteração regista
+  `retention.updated` com o antes e o depois.
+- **Tarefa agendada do núcleo:** `privacy.retention`, todos os dias às 4:00. Trabalha por lotes, com um limite por
+  passagem; o resto fica para o dia seguinte. O resumo diz quantos de cada.
+  - Corre também com os módulos desligados: a conservação é uma obrigação legal e não depende de o módulo estar
+    ligado.
+  - Cada passagem com trabalho regista `retention.purged` na auditoria, com as contagens. Esse registo, por ser
+    novo, fica.
+- **As constantes de hoje mantêm-se:** o histórico das automações (90 dias), as passagens das tarefas agendadas (30
+  dias) e as notificações (90/365 dias) já se limpam sozinhas.
+
+### Interface
+- **Ficha do contacto e ficha da lead** (só Administrador): «Exportar dados pessoais» (descarrega o JSON) e
+  «Anonimizar» (a confirmação diz o que se apaga, o que fica e que é irreversível). Um registo anonimizado mostra a
+  etiqueta «Anonimizado» e fica só de leitura.
+- **Emails limpos:** mostram «Conteúdo apagado (conservação de dados)».
+- **Configurações › Conservação de dados:** as quatro categorias (ligar e o prazo em dias), com o mínimo e a ligação
+  para a tarefa agendada.
+
+### Migração
+- `Contact.anonymizedAt`, `Lead.anonymizedAt` e `EmailMessage.redactedAt` (colunas opcionais);
+- a tabela `RetentionSetting`;
+- os dois CHECK.
+
+### Validação prevista
+- **Unitários:** os mínimos dos prazos e a limpeza de um email.
+- **e2e:**
+  - a exportação de um contacto e de uma lead;
+  - a anonimização do contacto: a ficha, os campos personalizados e os calculados, as leads ligadas, os emails sem
+    conteúdo e com o `messageId`, os anexos, as chamadas, a timeline, as notificações e a auditoria;
+  - as recusas: lead convertida, segunda vez, alterar depois, não Administrador, módulo das leads desligado;
+  - os CHECK da base de dados;
+  - os duplicados;
+  - os prazos: os mínimos, cada categoria só apaga o que passou do prazo, nada com os prazos vazios, e a
+    auditoria da passagem.
+- Prova por mutação, browser e Docker.
+
+### Execução do 10c2 (2026-12-29)
+- **Backend:**
+  - `personal-data/client-references.ts`: 8 ligações a contactos e leads com o título que vai na exportação, e 4
+    tratadas à parte (emails, entrada por email, chamadas, lead convertida). Um teste lê o modelo do Prisma;
+  - `ClientDataService`: a exportação e a anonimização do contacto (com as suas leads) e da lead. Os ficheiros dos
+    anexos apagam-se do MinIO depois da transação (`MinioService.remove`, que conta as falhas e nunca lança);
+  - `RetentionService` e a tarefa `privacy.retention` (núcleo, às 4:00, por lotes de 500 e até 5000 por categoria
+    em cada passagem);
+  - rotas `GET /contacts/:id/personal-data`, `POST /contacts/:id/anonymize`, as mesmas nas leads (módulo das leads)
+    e `GET`/`PUT /privacy/retention`, só do Administrador;
+  - um anonimizado recusa-se ao alterar, nos campos personalizados, ao converter, nas notas novas da timeline e nos
+    duplicados;
+  - migração `20261229090000_client_personal_data`: as colunas `anonymizedAt` e `redactedAt`, a tabela
+    `RetentionSetting`, os dois CHECK e a nova função do trigger da auditoria (o DELETE só com o limite declarado na
+    transação e nunca com menos de 365 dias). O ensaio da migração numa cópia da base de desenvolvimento ficou por
+    fazer.
+- **Frontend:**
+  - o cartão «Dados pessoais» na ficha do contacto e no diálogo da lead; numa lead convertida, a anonimização
+    leva ao contacto;
+  - a ficha anonimizada fica só de leitura (incluindo os campos personalizados e as notas);
+  - os emails limpos nas listas e no detalhe;
+  - Configurações › Conservação de dados;
+  - os rótulos da auditoria (também os do 10c1, que faltavam);
+  - o texto da página da auditoria passa a referir o prazo.
+- **Validação:**
+  - **unitários:** 642 (3 em `client-references.spec.ts`, 3 em `retention.spec.ts`);
+  - **e2e:** 803 na bateria completa, 7 deles em `client-data.e2e-spec.ts`;
+    - houve uma falha em `equipment.e2e-spec.ts` (500: «Unable to start a transaction in the given time», com a
+      máquina carregada; o mesmo que no 10c1 nos produtos); a suíte sozinha passou duas vezes;
+    - sem drift; typecheck, `vite build` e imagens Docker;
+  - **browser:**
+    - como Administrador: a exportação (pela API), a anonimização do João (a lead convertida foi com ele, o email
+      ficou sem conteúdo, a chamada sem números), a lead convertida a mandar para o contacto, os prazos (a validação
+      do mínimo e o guardar), «Correr agora» na tarefa (a lead perdida há 40 dias foi anonimizada) e a auditoria;
+    - como Comercial: sem o cartão, sem o menu e 403 na API;
+  - **correções feitas no browser:**
+    - a ficha anonimizada ainda deixava acrescentar notas: a API recusa e a interface esconde;
+    - a página dos prazos desalinhava as caixas dos dias;
+    - o aviso de anonimizado passou para a faixa de só leitura que já existia.
+- **Prova por mutação:** 59 de 61 apanhadas. As duas que sobrevivem são equivalentes:
+  - tirar o `searchText` da exportação, que o `PrismaService` já omite (o código redundante saiu);
+  - procurar as ligações de contactos e leads juntas na exportação: só daria outro resultado se um contacto e uma lead
+    tivessem o mesmo UUID.
+
+  Antes disso, acrescentou-se ao teste uma chamada de outra pessoa (não pode ir na exportação) e o duplicado na mesma
+  empresa.

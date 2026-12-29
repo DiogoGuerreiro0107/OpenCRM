@@ -6,6 +6,7 @@ import { UpdateContactDto } from "./dto/update-contact.dto";
 import { QueryContactsDto } from "./dto/query-contacts.dto";
 import { foldSearch } from "../common/search-text";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
+import { assertClientNotAnonymized } from "../personal-data/anonymized";
 
 /** Chave da lista de contactos (nome, id): cursor e ordem. */
 const NAME_KEY: KeyField[] = [
@@ -50,7 +51,9 @@ export class ContactsService {
   }
 
   async update(id: string, dto: UpdateContactDto) {
-    await this.ensureExists(id);
+    const existing = await this.prisma.contact.findUnique({ where: { id }, select: { anonymizedAt: true } });
+    if (!existing) throw new NotFoundException("Contacto não encontrado");
+    assertClientNotAnonymized(existing, "contact");
     return this.prisma.contact.update({ where: { id }, data: dto });
   }
 

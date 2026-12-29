@@ -29,10 +29,12 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   "menu-settings": ["menu-settings"],
   // Regras de automação; o catálogo («automation-rules», "catalog") muda também com os tipos de tarefa e os campos.
   "automation-rules": ["automation-rules"],
-  leads: ["leads", "dashboard-summary", "agenda", "automation-runs"],
+  // A anonimização de uma lead (Fase 10c2) limpa também os emails da entrada por email.
+  leads: ["leads", "dashboard-summary", "agenda", "automation-runs", "email-intake"],
   // Fornecedor marcado ou não: os seletores de fornecedores e os produtos (Fase 5a).
   companies: ["dashboard-summary", "products"],
-  contacts: ["dashboard-summary"],
+  // A anonimização de um contacto (Fase 10c2) leva as leads e limpa os emails e as chamadas.
+  contacts: ["dashboard-summary", "leads", "email-messages", "email-intake", "call-records", "duplicates"],
   timeline: ["timeline"],
   email: ["email-messages"],
   "custom-fields": ["custom-fields", "custom-field-values", "automation-rules"],
@@ -52,6 +54,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   "api-keys": ["api-keys"],
   // Tarefas agendadas (E1.2): a página e o aviso de pausa dos Administradores.
   jobs: ["jobs"],
+  // Prazos de conservação (Fase 10c2).
+  privacy: ["retention"],
   // Extensões instaladas (E1.4): aprovar, ligar, desligar, procurar, disjuntor. As funções delas entram e saem do catálogo
   // das fórmulas (F3b).
   extensions: ["modules", "formula-functions"],

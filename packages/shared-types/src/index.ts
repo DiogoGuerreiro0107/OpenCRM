@@ -76,6 +76,8 @@ export interface Contact {
   notes: string | null;
   companyId: string | null;
   ownerId: string | null;
+  /** Anonimizado (Fase 10c2): a ficha fica só de leitura. */
+  anonymizedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -297,7 +299,18 @@ export interface EmailMessage {
   company: { id: string; name: string } | null;
   attachments: EmailAttachment[];
   sentAt: string;
+  /** Conteúdo apagado (Fase 10c2: anonimização do contacto ou prazo de conservação). */
+  redactedAt: string | null;
   createdAt: string;
+}
+
+/** Um prazo de conservação (Fase 10c2). `days` vazio = nunca. */
+export interface RetentionSetting {
+  category: "AUDIT" | "EMAILS" | "CALL_RECORDINGS" | "LOST_LEADS";
+  label: string;
+  description: string;
+  minDays: number;
+  days: number | null;
 }
 
 export type BusinessArea =
@@ -343,6 +356,8 @@ export interface Lead {
   notes: string | null;
   convertedDealId: string | null;
   convertedDeal: { id: string; title: string } | null;
+  /** Anonimizada (Fase 10c2): a ficha fica só de leitura. */
+  anonymizedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1813,6 +1828,8 @@ export interface EmailIntakeMessage {
   subject: string | null;
   textBody: string | null;
   sentAt: string;
+  /** Conteúdo apagado (Fase 10c2). */
+  redactedAt: string | null;
   attachments: Array<{ id: string; filename: string; mimeType: string; size: number }>;
 }
 

@@ -1,5 +1,6 @@
 import type { EmailMessage } from "@opencrm/shared-types";
 import { cn } from "@/lib/utils";
+import { REDACTED_EMAIL_TEXT } from "./redacted";
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("pt-PT", { day: "2-digit", month: "2-digit", year: "2-digit" });
@@ -29,11 +30,11 @@ export function EmailMessageList({ messages, selectedId, onSelect }: EmailMessag
         >
           <div className="flex items-center justify-between gap-2">
             <span className="truncate font-medium">
-              {message.direction === "OUTBOUND" ? message.toAddresses.join(", ") : message.fromName || message.fromAddress}
+              {message.redactedAt ? "—" : message.direction === "OUTBOUND" ? message.toAddresses.join(", ") : message.fromName || message.fromAddress}
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">{formatDate(message.sentAt)}</span>
           </div>
-          <span className="truncate text-muted-foreground">{message.subject || "(sem assunto)"}</span>
+          <span className="truncate text-muted-foreground">{message.redactedAt ? REDACTED_EMAIL_TEXT : message.subject || "(sem assunto)"}</span>
         </button>
       ))}
     </div>

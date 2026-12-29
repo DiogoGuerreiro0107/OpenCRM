@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { Lead, BusinessArea, LeadKind, LeadMode, LeadStatus } from "@opencrm/shared-types";
 import { convertLead, createLead, deleteLead, updateLead, type LeadInput } from "@/lib/leads-api";
 import { CompanyPicker, ContactPicker, UserPicker } from "@/components/pickers";
@@ -17,6 +17,7 @@ import { IntakeEmailsSection } from "@/components/email/IntakeEmailsSection";
 import { CallButton } from "@/components/CallButton";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { ReadOnlyFieldset } from "@/components/ReadOnly";
+import { ClientDataSection } from "@/components/ClientDataSection";
 import { cn } from "@/lib/utils";
 import { hasMainContactName, INTEREST_LABELS, STATUS_LABELS } from "./lead-labels";
 
@@ -77,7 +78,10 @@ function formFrom(lead: Lead): ReturnType<typeof emptyForm> {
 
 export function LeadDialog({ open, onClose, lead, mode }: LeadDialogProps) {
   const queryClient = useQueryClient();
-  const readOnly = !useCanWrite("leads");
+  const canWrite = useCanWrite("leads");
+  // Uma lead anonimizada (Fase 10c2) fica só de leitura.
+  const anonymized = !!lead?.anonymizedAt;
+  const readOnly = !canWrite || anonymized;
   const navigate = useNavigate();
 
   const [form, setForm] = useState(() => emptyForm(mode === "PERSON" ? "PERSON" : "COMPANY"));
@@ -194,8 +198,9 @@ export function LeadDialog({ open, onClose, lead, mode }: LeadDialogProps) {
   return (
     <Dialog open={open} onClose={onClose} className="max-w-xl">
       <DialogHeader>
-        <DialogTitle>{lead ? "Editar lead" : "Novo lead"}</DialogTitle>
+        <DialogTitle>{lead ? (anonymized ? "Lead anonimizada" : "Editar lead") : "Novo lead"}</DialogTitle>
       </DialogHeader>
+
       <form
         className="max-h-[70vh] space-y-4 overflow-y-auto pr-1"
         onSubmit={(e) => {
@@ -203,7 +208,7 @@ export function LeadDialog({ open, onClose, lead, mode }: LeadDialogProps) {
           if (valid) saveMutation.mutate();
         }}
       >
-        <ReadOnlyFieldset disabled={readOnly}>
+        <ReadOnlyFieldset disabled={readOnly} notice={anonymized ? "Esta lead foi anonimizada: os dados pessoais foram apagados e a ficha já não se pode alterar." : undefined}>
           {canChooseKind ? (
             <div className="space-y-2">
               <Label>Tipo</Label>
@@ -382,7 +387,7 @@ export function LeadDialog({ open, onClose, lead, mode }: LeadDialogProps) {
 
         {lead && (
           <div className="border-t border-border pt-4">
-            <CustomFieldsSection entityType="LEAD" entityId={lead.id} />
+            <CustomFieldsSection entityType="LEAD" entityId={lead.id} readOnly={anonymized} />
           </div>
         )}
 
@@ -390,7 +395,28 @@ export function LeadDialog({ open, onClose, lead, mode }: LeadDialogProps) {
 
         {lead && (
           <div className="border-t border-border pt-4">
-            <TimelineSection entityType="LEAD" entityId={lead.id} />
+            <TimelineSection entityType="LEAD" entityId={lead.id} readOnly={anonymized} />
+          </div>
+        )}
+
+        {lead && (
+          <div className="border-t border-border pt-4">
+            <ClientDataSection
+              kind="lead"
+              record={lead}
+              blocked={
+                isConverted && lead.contact ? (
+                  <>
+                    Esta lead foi convertida: anonimiza o contacto{" "}
+                    <Link to={`/contactos/${lead.contact.id}`} className="underline" onClick={onClose}>
+                      «{lead.contact.name}»
+                    </Link>{" "}
+                    (a lead vai com ele).
+                  </>
+                ) : undefined
+              }
+              onAnonymized={onClose}
+            />
           </div>
         )}
 

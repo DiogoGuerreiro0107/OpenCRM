@@ -15,6 +15,7 @@ import { ComputedFieldsService, execOf } from "../field-rules/computed-fields.se
 import { baseRefs } from "../field-rules/field-dictionary";
 import { ScopesService } from "../auth/scopes.service";
 import { Viewer } from "../auth/read-scopes";
+import { assertClientNotAnonymized } from "../personal-data/anonymized";
 
 /**
  * Valida as regras de um campo personalizado (Fase F1) para o tipo e as opções que o campo vai ter. «Obrigatório» é o
@@ -238,6 +239,9 @@ export class CustomFieldsService {
       throw new ForbiddenException(`Sem permissão para alterar campos personalizados de ${entity.label.toLowerCase()}`);
     }
     if (!(await entity.exists(this.prisma, dto.entityId))) throw new NotFoundException("Registo não encontrado");
+    // Fase 10c2: um contacto ou uma lead anonimizada fica só de leitura.
+    if (dto.entityType === "CONTACT") assertClientNotAnonymized(await this.prisma.contact.findUnique({ where: { id: dto.entityId }, select: { anonymizedAt: true } }), "contact");
+    if (dto.entityType === "LEAD") assertClientNotAnonymized(await this.prisma.lead.findUnique({ where: { id: dto.entityId }, select: { anonymizedAt: true } }), "lead");
 
     const fieldIds = dto.values.map((v) => v.customFieldId);
     if (new Set(fieldIds).size !== fieldIds.length) throw new BadRequestException("O mesmo campo aparece mais de uma vez");

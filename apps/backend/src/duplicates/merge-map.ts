@@ -122,7 +122,7 @@ export const MERGE_MAP: Record<DuplicateType, MergeEntity> = {
       { key: "ownerId", label: "Responsável", kind: "user" },
       { key: "notes", label: "Observações", kind: "text" },
     ],
-    skipped: { ...COMMON_SKIPPED },
+    skipped: { ...COMMON_SKIPPED, anonymizedAt: "os anonimizados não se juntam (fica sempre vazia)" },
   },
   leads: {
     model: "Lead",
@@ -155,6 +155,7 @@ export const MERGE_MAP: Record<DuplicateType, MergeEntity> = {
       ...COMMON_SKIPPED,
       nextActionSort: "calculada por trigger",
       convertedDealId: "as leads convertidas não se juntam (fica sempre vazia)",
+      anonymizedAt: "as anonimizadas não se juntam (fica sempre vazia)",
     },
   },
 };

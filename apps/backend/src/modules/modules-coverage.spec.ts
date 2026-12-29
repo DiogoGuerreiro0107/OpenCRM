@@ -21,6 +21,8 @@ const CORE_CONTROLLERS = [
   "UsersController",
   // Dados pessoais dos colaboradores (Fase 10c1): saída, exportação e anonimização.
   "PersonalDataController",
+  "ContactDataController",
+  "RetentionController",
   "CompaniesController",
   "ContactsController",
   // Importar empresas e contactos de CSV (Fase 9k1); o das leads é do módulo das leads.

@@ -188,6 +188,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: true,
   },
+  "privacy.retention": {
+    id: "privacy.retention",
+    label: "Prazos de conservação",
+    description: "Aplica os prazos de conservação dos dados (Configurações › Conservação de dados): apaga a auditoria antiga, limpa o conteúdo dos emails, apaga os links das gravações e anonimiza as leads perdidas.",
+    extension: null,
+    cron: "0 0 4 * * *",
+    scheduleText: "Todos os dias às 4:00",
+    timeoutMs: 30 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: true,
+  },
 } as const satisfies Record<string, JobDefinition>;
 
 export type JobId = keyof typeof JOBS;

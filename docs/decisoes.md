@@ -1699,3 +1699,35 @@ Plano em [plano-fase-10-modulos-adicionais.md](plano-fase-10-modulos-adicionais.
     conservação dela entra no 10c2. Decisão a rever.
 - **Sem apagamento** de colaboradores: a anonimização cumpre o mesmo fim sem partir o rasto (as referências de autor
   não se podem apagar sem perder o histórico).
+
+## Fase 10c2: dados pessoais dos clientes e conservação (2026-12-29)
+- **Titulares:** contactos e leads (pessoas). As empresas ficam de fora (pessoas coletivas); um empresário em nome
+  individual trata-se pelo contacto.
+- **Exportar** (só Administrador): um JSON com a ficha, os campos personalizados (também os calculados), os emails
+  (com o texto e os nomes dos anexos), as chamadas, a timeline e o que está ligado (id e título), para se reverem à mão
+  os textos livres desses registos. Fica na auditoria.
+- **Anonimizar** (só Administrador, irreversível):
+  - a ficha fica «Contacto anonimizado N» / «Lead anonimizada N», sem email, telefones, cargo, notas nem valores
+    personalizados; os calculados recalculam-se. CHECK na base: um anonimizado não tem email nem telefones;
+  - **o contacto leva as suas leads** (têm os mesmos dados). Uma lead convertida recusa-se sozinha: anonimiza-se pelo
+    contacto;
+  - **os emails não se apagam, limpam-se:** fica a linha (data, direção, caixa, ligação e o `messageId`, para a
+    sincronização não os trazer de volta), sem remetente, destinatários, assunto, corpo nem anexos (os ficheiros
+    apagam-se do MinIO depois da transação; se o MinIO falhar, conta-se e fica no resumo). `EmailMessage.redactedAt`;
+  - as chamadas perdem os números e o link da gravação (a gravação em si está na Zadarma, fora do alcance do CRM);
+  - a timeline do registo e as notificações que apontam para ele apagam-se;
+  - os registos do negócio (negócios, tarefas, encomendas, propostas, contratos, cobranças, equipamentos) ficam
+    ligados ao registo anónimo. **Fica de fora:** os textos livres desses registos e os dados fiscais das cobranças
+    (vêm do programa de faturação e têm prazo legal próprio). Decisão a rever;
+  - depois, a ficha é só de leitura (alterar, campos personalizados, converter, notas novas na timeline) e sai dos
+    duplicados.
+- **Cada ligação a um contacto ou lead está declarada** (`personal-data/client-references.ts`): um teste lê o modelo do
+  Prisma e falha se aparecer uma coluna nova sem decisão.
+- **Prazos de conservação** (Configurações › Conservação de dados; por omissão nada se apaga): auditoria (mínimo 365
+  dias), conteúdo dos emails (90), links das gravações (30) e leads perdidas sem alterações (30, anonimizadas). A
+  tarefa agendada `privacy.retention` corre às 4:00, por lotes, também com os módulos desligados (é uma obrigação, não
+  uma funcionalidade). Cada passagem com trabalho fica na auditoria com as contagens.
+- **A auditoria deixa de ser estritamente só de acrescentar:** o trigger da E0b continua a recusar UPDATE e DELETE,
+  menos o DELETE da conservação, que declara o limite na transação (`set_config` local) e nunca apaga linhas com menos
+  de 365 dias (o mínimo está no próprio trigger, não só na aplicação). Sem esta exceção não havia prazo para a
+  auditoria, que guarda nomes. Decisão a rever.

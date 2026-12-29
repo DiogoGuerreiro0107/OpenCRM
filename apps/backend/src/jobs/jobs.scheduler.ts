@@ -80,4 +80,9 @@ export class JobsScheduler {
   notificationsPurge() {
     return this.jobs.trigger("notifications.purge");
   }
+
+  @Cron(JOBS["privacy.retention"].cron)
+  privacyRetention() {
+    return this.jobs.trigger("privacy.retention");
+  }
 }

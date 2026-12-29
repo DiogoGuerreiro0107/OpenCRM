@@ -6,6 +6,6 @@ import { MinioService } from "./minio.service";
 @Module({
   controllers: [EmailController],
   providers: [EmailService, MinioService],
-  exports: [EmailService],
+  exports: [EmailService, MinioService],
 })
 export class EmailModule {}
