@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, StreamableFile, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, StreamableFile, UseGuards } from "@nestjs/common";
 import { Role } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { RolesGuard } from "../auth/guards/roles.guard";
 import { OwnDataWrite, WriteArea, WriteRoles } from "../auth/decorators/roles.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { Audit } from "../audit/audit.decorator";
 import { ModuleGuard } from "../modules/module.guard";
 import { RequireModule } from "../modules/require-module.decorator";
 import {
@@ -20,6 +21,8 @@ import {
   LeaveLedgerQueryDto,
   LeaveMapQueryDto,
   LeavePeriodDto,
+  LeaveYearCloseDto,
+  LeaveYearCloseQueryDto,
   NationalHolidaysDto,
   QueryLeaveRequestsDto,
   UpdateLeavePolicyDto,
@@ -27,6 +30,7 @@ import {
 } from "./dto/leave.dto";
 import { LeaveService, LeaveViewer } from "./leave.service";
 import { LeaveSettingsService } from "./leave-settings.service";
+import { LeaveYearService } from "./leave-year.service";
 
 /**
  * Férias e ausências de cada pessoa (Fase 10d1): pedir, cancelar e, para quem está acima na hierarquia, decidir.
@@ -127,6 +131,7 @@ export class LeaveSettingsController {
   constructor(
     private readonly settings: LeaveSettingsService,
     private readonly leave: LeaveService,
+    private readonly year: LeaveYearService,
   ) {}
 
   @Get("types")
@@ -186,5 +191,19 @@ export class LeaveSettingsController {
   @HttpCode(HttpStatus.OK)
   adjust(@CurrentUser() user: LeaveViewer, @Body() dto: AdjustLeaveDto) {
     return this.leave.adjust(user, dto);
+  }
+
+  /** O que o fecho do ano faria (Fase 10d3): só a gestão (os saldos de todos). */
+  @Get("year-close")
+  closePreview(@CurrentUser() user: LeaveViewer, @Query() q: LeaveYearCloseQueryDto) {
+    if (!this.leave.manages(user)) throw new ForbiddenException("Só a gestão das férias fecha o ano");
+    return this.year.closePreview(q.year);
+  }
+
+  @Post("year-close")
+  @HttpCode(HttpStatus.OK)
+  @Audit("leave.year_closed", { target: "leave", recordedByService: true })
+  close(@CurrentUser() user: LeaveViewer, @Body() dto: LeaveYearCloseDto) {
+    return this.year.close(user, dto.year);
   }
 }

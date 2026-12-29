@@ -269,9 +269,9 @@ describe("Férias e ausências (e2e)", () => {
     // Pela ordem: os criados no teste ficaram com 0 (por nome); um tipo novo vai para o fim, mesmo que o nome venha antes.
     await api().post("/leave/types").set("Authorization", p.eva.auth).send({ name: "Acolhimento", unit: "WORKING_DAYS", requiresApproval: true, deductsBalance: false, sensitive: false }).expect(201);
     expect((await api().get("/leave/types").set("Authorization", p.duarte.auth).expect(200)).body.map((t: { name: string }) => t.name)).toEqual(["Doença", "Formação", "Férias", "Luto", "Acolhimento"]);
-    expect((await api().get("/leave/policy").set("Authorization", p.duarte.auth).expect(200)).body).toEqual({ annualDays: 22, allowNegative: false, maxAbsentPerTeam: null });
+    expect((await api().get("/leave/policy").set("Authorization", p.duarte.auth).expect(200)).body).toEqual({ annualDays: 22, allowNegative: false, maxAbsentPerTeam: null, carryOverMaxDays: null, carryOverUntil: "04-30", firstYearDaysPerMonth: 2, firstYearMaxDays: 20 });
     await api().put("/leave/policy").set("Authorization", p.bruno.auth).send({ annualDays: 25, allowNegative: false }).expect(403);
-    expect((await api().put("/leave/policy").set("Authorization", p.eva.auth).send({ annualDays: 24.5, allowNegative: false }).expect(200)).body).toEqual({ annualDays: 24.5, allowNegative: false, maxAbsentPerTeam: null });
+    expect((await api().put("/leave/policy").set("Authorization", p.eva.auth).send({ annualDays: 24.5, allowNegative: false }).expect(200)).body).toEqual({ annualDays: 24.5, allowNegative: false, maxAbsentPerTeam: null, carryOverMaxDays: null, carryOverUntil: "04-30", firstYearDaysPerMonth: 2, firstYearMaxDays: 20 });
     await api().put("/leave/policy").set("Authorization", p.eva.auth).send({ annualDays: 24.3, allowNegative: false }).expect(400);
   });
 

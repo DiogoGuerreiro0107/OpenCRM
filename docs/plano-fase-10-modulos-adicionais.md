@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1 e 10d2 feitos a 2026-12-29). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2 e 10d3 feitos a 2026-12-29). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -1032,3 +1032,117 @@ Feito como planeado, com estes acertos:
 - **O ensaio da migração numa cópia da base de desenvolvimento não foi feito** (como no 10d1).
 - **Fica para o 10d3:** o transporte e a caducidade dos dias, o primeiro ano de trabalho, cancelar os pedidos
   pendentes na saída do colaborador.
+
+## Pacote 10d3 — Férias: fecho do ano (plano, 2026-12-29)
+O saldo continua a ser por ano, um livro de movimentos que não se altera (10d1). O fecho do ano acrescenta
+movimentos: nunca muda os que lá estão.
+
+**As regras legais não ficam fixas em código.** As fontes consultadas discordam no prazo dos dias não gozados (até 30
+de abril do ano seguinte, ou caducam a 1 de janeiro). Por isso tudo é política configurável, com valores por omissão a
+rever contra o Código do Trabalho e o contrato coletivo.
+
+### Política (novos campos)
+- **Máximo de dias transportados** (`carryOverMaxDays`): vazio = todos; 0 = nenhum (o que sobra caduca no fecho).
+  Por omissão, vazio.
+- **Prazo dos dias transportados** (`carryOverUntil`, dia e mês do ano seguinte): vazio = não caducam. Por omissão,
+  30 de abril.
+- **Primeiro ano de trabalho:** dias por mês completo (`firstYearDaysPerMonth`, 2) e máximo (`firstYearMaxDays`, 20).
+
+### Fechar o ano (gestão das férias)
+- **Botão «Fechar o ano AAAA»** no separador dos saldos. Só para um ano que já acabou (em Lisboa).
+- **Antes de confirmar, mostra por pessoa:** o saldo, quanto transporta, quanto caduca, e quem fica por fechar.
+- **Por cada pessoa com saldo positivo**, numa transação com a pessoa fechada (como os pedidos):
+  - no ano fechado, «Transporte para AAAA+1» (`CARRY_OUT`, negativo) e, acima do máximo, «Caducidade» (`EXPIRE`);
+  - no ano seguinte, «Transporte de AAAA» (`CARRY_IN`, positivo), com o prazo guardado no movimento.
+- **Quem tem pedidos pendentes que descontam nesse ano fica por fechar** e vem na resposta: primeiro decide-se o pedido.
+- **Fechar outra vez não duplica:** depois do fecho o saldo é 0. Um acerto feito depois volta a poder transportar-se,
+  sem passar o máximo (conta o que já se transportou).
+- **Um saldo negativo não se transporta:** fica no ano, à vista. Decisão a rever.
+
+### Caducidade dos dias transportados
+- **Os dias transportados gastam-se primeiro:** um gozo que começa até ao prazo come-os antes dos dias do ano.
+- **Tarefa agendada nova, `leave.expire`** (todos os dias, módulo `ferias`):
+  - para cada transporte com o prazo passado e ainda por tratar, lança uma «Caducidade» com o que ficou por gozar;
+  - liga-a ao transporte (um índice único: nunca caduca duas vezes).
+- **Ao pedir e ao aprovar**, um pedido que começa depois do prazo não conta com os dias transportados que vão
+  caducar até lá. A mensagem diz quantos caducam e quando.
+
+### Primeiro ano de trabalho
+- **Data de admissão** (`User.hiredOn`, opcional): a gestão das férias preenche-a no diálogo «Atribuir os dias».
+- **O diálogo propõe os dias:**
+  - a quem entrou nesse ano, os dias por mês completo até ao fim do ano, sem passar o máximo (entrou a 1 de março:
+    10 meses, 20 dias; a 15 de março: 9 meses, 18 dias);
+  - a quem entrou depois desse ano, 0;
+  - aos outros, os da política.
+  - Os dias continuam editáveis.
+- **Fica fora** a regra de só gozar ao fim de 6 meses e o limite de 30 dias no ano seguinte. Decisão a rever.
+
+### Saída do colaborador (10c1)
+- Na saída, **os pedidos pendentes da pessoa e os aprovados que ainda não começaram são cancelados** (os aprovados
+  devolvem os dias).
+- Os que já começaram ficam.
+- A pré-visualização mostra quantos são; a auditoria guarda a contagem. Sem notificações.
+
+### Dados pessoais
+- **A exportação do colaborador leva a data de admissão.** A anonimização mantém-na: é um registo laboral, como os
+  movimentos.
+- **A ligação nova** (`LeaveLedgerEntry.sourceId`) não é uma referência a utilizadores.
+
+### Campos configuráveis
+- O 10d3 não cria registos novos com campos.
+- A data de admissão não entra no dicionário dos campos: é dos utilizadores, que não têm campos configuráveis.
+
+### Saldos
+- **A lista dos saldos ganha** o transportado (entrou e saiu), o que caducou, e o que vai caducar com a data.
+- **Os movimentos novos** aparecem no diálogo dos movimentos: «Transporte de 2026», «Transporte para 2028»,
+  «Caducidade».
+
+### Migração
+- **`LeaveLedgerKind`:** os tipos `CARRY_IN`, `CARRY_OUT` e `EXPIRE`.
+- **`LeaveLedgerEntry`:** as colunas `expiresOn` (só nos `CARRY_IN`) e `sourceId`, com um índice único em `sourceId`.
+- **`LeavePolicy`:** os quatro campos, com CHECKs.
+- **`User.hiredOn`.**
+- **O CHECK dos movimentos é atualizado:**
+  - os sinais por tipo;
+  - `expiresOn` só nos transportes que entram;
+  - `sourceId` só nas caducidades.
+
+### Validação prevista
+- **Unitários:**
+  - os dias do primeiro ano;
+  - os transportes que caducam (os gozos primeiro, a ordem dos prazos, o saldo como teto);
+  - a estrutura das tarefas.
+- **e2e:**
+  - a política nova;
+  - o fecho (a pré-visualização, o transporte, o máximo, os pendentes, o ano que ainda não acabou, fechar duas vezes,
+    o acerto depois);
+  - a caducidade pela tarefa (os gozos antes do prazo, uma vez só);
+  - pedir depois do prazo;
+  - o primeiro ano no diálogo;
+  - a saída do colaborador;
+  - a exportação.
+- **Prova por mutação, browser e Docker.**
+
+### Execução do 10d3 (2026-12-29)
+Feito como planeado, com estes acertos:
+- **A tarefa `leave.expire`** corre todos os dias às 4:30. Um transporte todo gozado não lança nada; volta a ver-se no
+  dia seguinte (é barato).
+- **O saldo é o teto da caducidade** também entre dois transportes do mesmo ano (um segundo fecho depois de um
+  acerto): o que caducou no primeiro já conta para o segundo.
+- **As ausências que não descontam** (formação, doença) não comem os dias transportados, nem os pedidos pendentes
+  desses tipos deixam uma pessoa por fechar.
+- **Na lista dos saldos**, a coluna «Transporte» mostra o saldo do que entrou e saiu (+ do ano anterior, − para o
+  seguinte); por baixo do saldo, «N caducam a DD/MM/AAAA».
+- **Nas Configurações**, o prazo escreve-se DD/MM (guarda-se MM-DD).
+- **Validação:**
+  - unitários 665/665;
+  - e2e completo 830/830 (73 suites), depois o ficheiro do fecho com mais um teste e os das férias (28/28) depois dos
+    últimos acertos;
+  - prova por mutação 51/55: as 4 que sobrevivem são equivalentes (a ordem em que se percorrem os gozos não muda o
+    resultado — confirmado com 200 000 casos ao acaso; o próprio pedido nunca come os transportes que caducam antes
+    dele; duas são só o filtro da consulta, que o serviço volta a fazer);
+  - sem deriva entre o schema e as migrações;
+  - browser: Backoffice (fechar 2025, saldos de 2026), Administrador (tarefa da caducidade, atribuir os dias com a
+    admissão, saída do colaborador, configurações), Técnico (pedido depois do prazo, movimentos);
+  - imagens Docker, auditoria (5 moderadas, já existentes).
+- **O ensaio da migração numa cópia da base de desenvolvimento não foi feito** (como no 10d1 e no 10d2).

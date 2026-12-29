@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LeaveRequest } from "@opencrm/shared-types";
-import { createLeaveRequest, formatLeaveDays, listLeaveTypes, previewLeave, type LeavePeriodInput } from "@/lib/leave-api";
+import { createLeaveRequest, formatDay, formatLeaveDays, listLeaveTypes, previewLeave, type LeavePeriodInput } from "@/lib/leave-api";
 import { useAuth } from "@/lib/AuthContext";
 import { errorMessage } from "@/lib/errors";
 import { useDebounced } from "@/lib/pagination";
@@ -151,6 +151,11 @@ export function LeaveRequestDialog({ onClose, onCreated }: { onClose: () => void
                 <p className="text-muted-foreground">
                   Saldo {formatLeaveDays(p.balance)}
                   {p.pending > 0 && `, ${formatLeaveDays(p.pending)} pendentes`} — disponíveis {formatLeaveDays(p.available)}.
+                </p>
+              )}
+              {p.deductsBalance && p.expiring && (
+                <p className="text-muted-foreground">
+                  {formatLeaveDays(p.expiring.days)} transportados do ano anterior caducam a {formatDay(p.expiring.on)}, antes desta ausência: já não contam.
                 </p>
               )}
               {p.deductsBalance && p.days > p.available && (

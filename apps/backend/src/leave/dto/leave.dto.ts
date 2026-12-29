@@ -158,6 +158,8 @@ export class LeaveLedgerQueryDto extends YearDto {
 }
 
 const DAYS = { maxDecimalPlaces: 1 };
+/** Um dia do ano (MM-DD), como na base (CHECK): sem o 29 de fevereiro, que só existe nos anos bissextos. */
+const MONTH_DAY = /^(01-(0[1-9]|[12][0-9]|3[01])|02-(0[1-9]|1[0-9]|2[0-8])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|(0[3578]|1[02])-(0[1-9]|[12][0-9]|3[01]))$/;
 
 class GrantEntryDto {
   @IsUUID("4", { message: "Pessoa inválida" })
@@ -167,6 +169,12 @@ class GrantEntryDto {
   @Min(0, { message: "Os dias do direito não podem ser negativos" })
   @Max(366, { message: "Os dias do direito não podem passar de 366" })
   days!: number;
+
+  /** A data de admissão (Fase 10d3), guardada na pessoa; `null` apaga-a; sem o campo, fica. */
+  @IsOptional()
+  @IsString()
+  @Matches(DAY, { message: DAY_MESSAGE })
+  hiredOn?: string | null;
 }
 
 export class GrantLeaveDto extends YearDto {
@@ -296,4 +304,33 @@ export class UpdateLeavePolicyDto {
   @Min(1, { message: "O limite de ausências tem de ser pelo menos 1 (vazio = sem limite)" })
   @Max(1000, { message: "O limite de ausências tem no máximo 1000" })
   maxAbsentPerTeam?: number | null;
+
+  /** Fecho do ano (Fase 10d3): o máximo de dias que passam para o ano seguinte; `null` = todos; 0 = nenhum. */
+  @IsOptional()
+  @IsNumber(DAYS, { message: "O máximo transportado tem de ser um número (meios dias: 0,5)" })
+  @Min(0, { message: "O máximo transportado tem de estar entre 0 e 366" })
+  @Max(366, { message: "O máximo transportado tem de estar entre 0 e 366" })
+  carryOverMaxDays?: number | null;
+
+  /** Até quando se gozam os dias transportados, no ano seguinte (MM-DD); `null` = não caducam. */
+  @IsOptional()
+  @IsString()
+  @Matches(MONTH_DAY, { message: "O prazo tem de ser um dia e mês que existam em todos os anos (sem o 29 de fevereiro)" })
+  carryOverUntil?: string | null;
+
+  @IsOptional()
+  @IsNumber(DAYS, { message: "Os dias por mês do primeiro ano têm de ser um número (meios dias: 0,5)" })
+  @Min(0.5, { message: "Os dias por mês do primeiro ano têm de estar entre 0,5 e 31" })
+  @Max(31, { message: "Os dias por mês do primeiro ano têm de estar entre 0,5 e 31" })
+  firstYearDaysPerMonth?: number;
+
+  @IsOptional()
+  @IsNumber(DAYS, { message: "O máximo do primeiro ano tem de ser um número (meios dias: 0,5)" })
+  @Min(0, { message: "O máximo do primeiro ano tem de estar entre 0 e 366" })
+  @Max(366, { message: "O máximo do primeiro ano tem de estar entre 0 e 366" })
+  firstYearMaxDays?: number;
 }
+
+/** Fechar um ano (Fase 10d3). */
+export class LeaveYearCloseDto extends YearDto {}
+export class LeaveYearCloseQueryDto extends YearDto {}

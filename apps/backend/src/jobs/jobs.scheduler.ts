@@ -81,6 +81,11 @@ export class JobsScheduler {
     return this.jobs.trigger("notifications.purge");
   }
 
+  @Cron(JOBS["leave.expire"].cron)
+  leaveExpire() {
+    return this.jobs.trigger("leave.expire");
+  }
+
   @Cron(JOBS["privacy.retention"].cron)
   privacyRetention() {
     return this.jobs.trigger("privacy.retention");

@@ -1802,3 +1802,49 @@ local de trabalho ficam fora dos dois**: pedem uma entidade «local de trabalho�
   todas as ausências; para o mapa legal das férias filtra-se o tipo no Excel. Decisão a rever.
 - **Migração:** `LeavePolicy.maxAbsentPerTeam` (inteiro opcional, CHECK ≥ 1). Sem campos configuráveis novos: o 10d2
   não cria registos novos com campos.
+
+## Fase 10d3: férias — fecho do ano (2026-12-29)
+O saldo continua a ser por ano, num livro de movimentos que não se altera (10d1); o fecho do ano só acrescenta
+movimentos. Plano em `docs/plano-fase-10-modulos-adicionais.md` (Pacote 10d3).
+
+- **As regras legais ficam na política, não no código.** As fontes discordam do prazo dos dias não gozados (até 30 de
+  abril do ano seguinte, ou caducam a 1 de janeiro). Campos novos, com valores por omissão a rever contra o Código do
+  Trabalho e o contrato coletivo:
+  - máximo de dias transportados (vazio = todos, por omissão; 0 = nenhum);
+  - até quando se gozam no ano seguinte (dia e mês; 30 de abril por omissão; vazio = não caducam). O 29 de fevereiro
+    não se aceita (não existe em todos os anos);
+  - primeiro ano: 2 dias por mês completo, até 20.
+- **Fechar o ano** (gestão das férias, separador dos saldos), só para um ano que já acabou em Lisboa:
+  - mostra primeiro, por pessoa, o saldo, o que passa, o que caduca e quem fica por fechar;
+  - por pessoa, numa transação com a pessoa fechada: «Transporte para AAAA+1» e, acima do máximo, «Caducidade» no ano
+    fechado; «Transporte de AAAA» no ano seguinte, com o prazo no próprio movimento (mudar a política depois não muda
+    os prazos já lançados);
+  - quem tem pedidos pendentes que descontam nesse ano fica por fechar (primeiro decide-se o pedido);
+  - fechar outra vez não duplica (o saldo ficou a 0); um acerto feito depois volta a poder passar, sem passar o máximo
+    (conta o que já passou);
+  - um saldo negativo não se transporta nem se desconta no ano seguinte: fica à vista no ano. Decisão a rever.
+  - Fica registado na auditoria («Fecho do ano das férias», com os totais).
+- **Os dias transportados gastam-se primeiro:** um gozo que começa até ao prazo (inclusive) come-os antes dos dias do
+  ano; os de prazo mais curto primeiro. Não há movimentos de «consumo»: a conta faz-se dos pedidos aprovados.
+- **Tarefa agendada nova `leave.expire`** (todos os dias às 4:30, módulo das férias): cada transporte com o prazo
+  passado caduca no que ficou por gozar, sem deixar o saldo abaixo de 0. A caducidade aponta para o transporte (índice
+  único: nunca caduca duas vezes). Um transporte todo gozado não lança nada e volta a ver-se no dia seguinte (é barato).
+- **Ao pedir e ao aprovar**, um pedido que começa depois do prazo não conta com os transportados que caducam antes
+  dele (contam os aprovados e os pendentes, pela mesma ordem). A mensagem diz quantos dias caducam e quando; a
+  pré-visualização do pedido também.
+- **Primeiro ano de trabalho:** data de admissão na pessoa (`User.hiredOn`), preenchida no diálogo «Atribuir os dias»
+  (guarda-se mesmo para quem já tinha o direito do ano). O diálogo propõe os dias por mês completo desde a admissão
+  até ao fim do ano (o mês da admissão conta se entrar no dia 1), sem passar o máximo; quem entrou depois desse ano,
+  0; os outros, os da política. Os dias continuam editáveis. Ficam fora a regra de só gozar ao fim de 6 meses e o
+  limite de 30 dias no ano seguinte. Decisão a rever.
+- **Saída do colaborador (10c1):** cancela os pedidos pendentes e os aprovados que ainda não começaram (estes
+  devolvem os dias), na mesma transação; os que já começaram ficam. A pré-visualização mostra quantos; a auditoria
+  guarda a contagem. Sem notificações (a pessoa está a sair).
+- **Dados pessoais:** a exportação do colaborador leva a data de admissão; a anonimização mantém-na (registo laboral,
+  como os movimentos). A ligação nova entre movimentos não é uma referência a utilizadores.
+- **Campos configuráveis:** o 10d3 não cria registos novos com campos; a data de admissão é dos utilizadores, que não
+  têm campos configuráveis.
+- **Migração:** tipos de movimento `CARRY_OUT`, `CARRY_IN` e `EXPIRE`; colunas `expiresOn` e `sourceId` (índice
+  único) nos movimentos; quatro campos na política; `User.hiredOn`. Os CHECKs dos movimentos passam a cobrir os tipos
+  novos (sinais, `expiresOn` só nos transportes que entram, `sourceId` só nas caducidades). Como os valores novos de um
+  enum não se podem usar na mesma migração, os CHECKs comparam `"kind"::text`.

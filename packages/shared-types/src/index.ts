@@ -224,6 +224,8 @@ export interface OffboardingPreview {
   total: number;
   /** Para onde vão as pessoas que estavam abaixo: o responsável direto de quem sai. */
   reportsMoveTo: { id: string; name: string } | null;
+  /** Os pedidos de ausência que ficam cancelados (Fase 10d3): os pendentes e os aprovados que ainda não começaram. */
+  leaveToCancel: number;
   /** Regras e definições que referem a pessoa (não mudam sozinhas). */
   warnings: { automationRules: Array<{ id: string; name: string }>; modules: Array<{ id: string; label: string }> };
 }
@@ -2183,7 +2185,8 @@ export type AssignedTo = "ME" | "TEAM";
 
 export type LeaveUnit = "WORKING_DAYS" | "CALENDAR_DAYS";
 export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
-export type LeaveLedgerKind = "GRANT" | "ADJUST" | "USE" | "RETURN";
+/** Fecho do ano (Fase 10d3): CARRY_OUT sai do ano fechado, CARRY_IN entra no seguinte, EXPIRE caduca. */
+export type LeaveLedgerKind = "GRANT" | "ADJUST" | "USE" | "RETURN" | "CARRY_OUT" | "CARRY_IN" | "EXPIRE";
 export type LeaveScope = "mine" | "team" | "all";
 
 export interface LeaveType {
@@ -2237,7 +2240,10 @@ export interface LeavePreview {
   requiresApproval: boolean;
   balance: number;
   pending: number;
+  /** Já sem os transportados que caducam antes do pedido. */
   available: number;
+  /** Os dias transportados que caducam antes do pedido (Fase 10d3). */
+  expiring: { days: number; on: string } | null;
   allowNegative: boolean;
 }
 
@@ -2245,11 +2251,39 @@ export interface LeaveBalanceRow {
   user: LeavePerson & { active: boolean };
   /** `null`: ainda sem o direito do ano. */
   granted: number | null;
+  /** Data de admissão (Fase 10d3). */
+  hiredOn: string | null;
+  /** O que o diálogo «Atribuir os dias» propõe: o primeiro ano pela admissão, senão os dias da política. */
+  proposedGrant: number;
   adjusted: number;
   used: number;
+  /** Transportados do ano anterior, passados para o seguinte e caducados (Fase 10d3). */
+  carriedIn: number;
+  carriedOut: number;
+  expired: number;
+  /** Transportados ainda por gozar que vão caducar. */
+  expiring: { days: number; on: string } | null;
   pending: number;
   balance: number;
   available: number;
+}
+
+/** Fecho do ano (Fase 10d3). */
+export interface LeaveYearClosePreview {
+  year: number;
+  canClose: boolean;
+  carryOverMaxDays: number | null;
+  /** Até quando se gozam os transportados (AAAA-MM-DD); `null` = não caducam. */
+  carryOverUntil: string | null;
+  rows: Array<{ user: LeavePerson & { active: boolean }; balance: number; pending: number; carry: number; lapse: number }>;
+}
+
+export interface LeaveYearCloseResult {
+  year: number;
+  closed: number;
+  carried: number;
+  expired: number;
+  skipped: Array<{ id: string; name: string; pending: number }>;
 }
 
 export interface LeaveBalances {
@@ -2263,6 +2297,8 @@ export interface LeaveLedgerEntry {
   kind: LeaveLedgerKind;
   days: number;
   note: string | null;
+  /** Só nos transportes (CARRY_IN): até quando se gozam. */
+  expiresOn: string | null;
   createdBy: LeavePerson | null;
   createdAt: string;
   request: { id: string; startDate: string; endDate: string } | null;
@@ -2280,6 +2316,12 @@ export interface LeavePolicy {
   allowNegative: boolean;
   /** Máximo de pessoas da mesma equipa ausentes no mesmo dia útil, verificado ao aprovar (Fase 10d2); `null` = sem limite. */
   maxAbsentPerTeam: number | null;
+  /** Fecho do ano (Fase 10d3): máximo transportado (`null` = todos; 0 = nenhum) e o prazo no ano seguinte (MM-DD; `null` = não caducam). */
+  carryOverMaxDays: number | null;
+  carryOverUntil: string | null;
+  /** Primeiro ano: dias por mês completo desde a admissão, até ao máximo. */
+  firstYearDaysPerMonth: number;
+  firstYearMaxDays: number;
 }
 
 /** Calendário da equipa (Fase 10d2). */

@@ -42,15 +42,39 @@ function PolicyCard() {
   const [annualDays, setAnnualDays] = useState("");
   const [allowNegative, setAllowNegative] = useState(false);
   const [limit, setLimit] = useState("");
+  // Fecho do ano (Fase 10d3).
+  const [carryMax, setCarryMax] = useState("");
+  const [carryUntil, setCarryUntil] = useState("");
+  const [perMonth, setPerMonth] = useState("");
+  const [firstMax, setFirstMax] = useState("");
   useEffect(() => {
     if (!data) return;
-    setAnnualDays(String(data.annualDays).replace(".", ","));
+    const dec = (n: number) => String(n).replace(".", ",");
+    setAnnualDays(dec(data.annualDays));
     setAllowNegative(data.allowNegative);
     setLimit(data.maxAbsentPerTeam ? String(data.maxAbsentPerTeam) : "");
+    setCarryMax(data.carryOverMaxDays === null ? "" : dec(data.carryOverMaxDays));
+    setCarryUntil(data.carryOverUntil ? data.carryOverUntil.split("-").reverse().join("/") : "");
+    setPerMonth(dec(data.firstYearDaysPerMonth));
+    setFirstMax(dec(data.firstYearMaxDays));
   }, [data]);
+  const num = (s: string) => Number(s.trim().replace(",", "."));
+  /** 30/04 → 04-30 (o servidor valida; um texto que não é DD/MM vai como está e volta com a mensagem). */
+  const monthDay = (s: string) => {
+    const m = /^(\d{1,2})\/(\d{1,2})$/.exec(s.trim());
+    return m ? `${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : s.trim();
+  };
   const save = useMutation({
     mutationFn: () =>
-      updateLeavePolicy({ annualDays: Number(annualDays.replace(",", ".")), allowNegative, maxAbsentPerTeam: limit.trim() ? Number(limit.trim()) : null }),
+      updateLeavePolicy({
+        annualDays: num(annualDays),
+        allowNegative,
+        maxAbsentPerTeam: limit.trim() ? Number(limit.trim()) : null,
+        carryOverMaxDays: carryMax.trim() ? num(carryMax) : null,
+        carryOverUntil: carryUntil.trim() ? monthDay(carryUntil) : null,
+        firstYearDaysPerMonth: num(perMonth),
+        firstYearMaxDays: num(firstMax),
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["leave"] }),
   });
   return (
@@ -85,6 +109,36 @@ function PolicyCard() {
             <span className="text-muted-foreground">
               no mesmo dia útil, entre quem tem o mesmo responsável direto; verifica-se ao aprovar (a doença e o que a gestão regista não são travados)
             </span>
+          </div>
+          <h3 className="pt-2 font-medium">Fecho do ano</h3>
+          <div className="flex items-center gap-3">
+            <Label htmlFor="leave-carry-max" className="w-52 shrink-0">
+              Máximo de dias transportados
+            </Label>
+            <Input id="leave-carry-max" inputMode="decimal" value={carryMax} onChange={(e) => setCarryMax(e.target.value)} className="w-24 text-right" placeholder="todos" />
+            <span className="text-muted-foreground">o que passa do saldo de um ano para o seguinte ao fechar o ano (vazio = todos; 0 = nenhum); o resto caduca</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <Label htmlFor="leave-carry-until" className="w-52 shrink-0">
+              Gozam-se até
+            </Label>
+            <Input id="leave-carry-until" value={carryUntil} onChange={(e) => setCarryUntil(e.target.value)} className="w-24 text-right" placeholder="não caducam" />
+            <span className="text-muted-foreground">dia e mês (DD/MM) do ano seguinte; os transportados que ficarem por gozar caducam no dia seguinte (vazio = não caducam)</span>
+          </div>
+          <h3 className="pt-2 font-medium">Primeiro ano de trabalho</h3>
+          <div className="flex items-center gap-3">
+            <Label htmlFor="leave-first-month" className="w-52 shrink-0">
+              Dias por mês completo
+            </Label>
+            <Input id="leave-first-month" inputMode="decimal" value={perMonth} onChange={(e) => setPerMonth(e.target.value)} className="w-24 text-right" required />
+            <span className="text-muted-foreground">desde a admissão até ao fim do ano (o mês da admissão conta se entrar no dia 1)</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <Label htmlFor="leave-first-max" className="w-52 shrink-0">
+              Máximo no primeiro ano
+            </Label>
+            <Input id="leave-first-max" inputMode="decimal" value={firstMax} onChange={(e) => setFirstMax(e.target.value)} className="w-24 text-right" required />
+            <span className="text-muted-foreground">a proposta ao atribuir os dias a quem tem a data de admissão nesse ano</span>
           </div>
           {save.isError && <p className="text-red-700">{errorMessage(save.error, "Não foi possível guardar.")}</p>}
           {save.isSuccess && <p className="text-green-700">Guardado.</p>}

@@ -93,7 +93,7 @@ describe("Dados pessoais dos colaboradores (e2e)", () => {
     const preview = (await api().get(`/users/${id.carla}/offboarding`).set("Authorization", admin).expect(200)).body;
     expect(preview.items.map((i: { label: string }) => i.label)).toEqual(LABELS);
     expect(preview.items.map((i: { count: number }) => i.count)).toEqual(LABELS.map(() => 1));
-    expect(preview).toMatchObject({ user: { id: id.carla, active: true, anonymized: false }, total: 13, reportsMoveTo: { id: id.bruno, name: "Bruno Chefe" } });
+    expect(preview).toMatchObject({ user: { id: id.carla, active: true, anonymized: false }, total: 13, reportsMoveTo: { id: id.bruno, name: "Bruno Chefe" }, leaveToCancel: 0 });
     expect(preview.warnings).toEqual({ automationRules: [{ id: expect.any(String), name: "Atribui à Carla" }], modules: [{ id: "leads", label: "Leads" }] });
     await api().get(`/users/${id.carla}/offboarding`).set("Authorization", carla).expect(403);
     await api().get(`/users/00000000-0000-0000-0000-000000000000/offboarding`).set("Authorization", admin).expect(404);
@@ -113,7 +113,7 @@ describe("Dados pessoais dos colaboradores (e2e)", () => {
     await prisma().user.update({ where: { id: id.carla }, data: { refreshToken: "sessao" } });
     const timer = await prisma().timeEntry.create({ data: { workItemId: open.task.id, userId: id.carla, startedAt: past, runningUserId: id.carla } });
     const done = (await offboard(id.carla, id.david).expect(200)).body;
-    expect(done.deactivated).toBe(true);
+    expect(done).toMatchObject({ deactivated: true, leaveCancelled: 0 });
     expect(await prisma().timeEntry.findUniqueOrThrow({ where: { id: timer.id } })).toMatchObject({ endedAt: expect.any(Date), runningUserId: null });
     expect(done.moved.map((m: { count: number }) => m.count)).toEqual(LABELS.map(() => 1));
 
@@ -163,7 +163,7 @@ describe("Dados pessoais dos colaboradores (e2e)", () => {
     const eva = (await offboard(id.eva, id.bruno).expect(200)).body;
     expect(eva.deactivated).toBe(false);
     expect((await p.user.findUniqueOrThrow({ where: { id: id.david } })).managerId).toBeNull();
-    expect((await p.auditEvent.findFirstOrThrow({ where: { action: "user.offboarded", targetId: id.eva } })).metadata).toEqual({ reassignToId: id.bruno, deactivated: false, moved: [{ ref: "User.managerId", count: 1 }] });
+    expect((await p.auditEvent.findFirstOrThrow({ where: { action: "user.offboarded", targetId: id.eva } })).metadata).toEqual({ reassignToId: id.bruno, deactivated: false, moved: [{ ref: "User.managerId", count: 1 }], leaveCancelled: 0 });
   });
 
   it("exportação: tudo o que o CRM guarda sobre a pessoa, também o que já fechou", async () => {
@@ -182,7 +182,7 @@ describe("Dados pessoais dos colaboradores (e2e)", () => {
     await api().get(`/users/${id.carla}/personal-data`).set("Authorization", carla).expect(403);
     const data = (await api().get(`/users/${id.carla}/personal-data`).set("Authorization", admin).expect(200)).body;
     expect(data.user).toEqual({
-      id: id.carla, name: "Carla Comercial", email: "comercial@e2e.test", role: "COMERCIAL", active: true, anonymizedAt: null,
+      id: id.carla, name: "Carla Comercial", email: "comercial@e2e.test", role: "COMERCIAL", active: true, anonymizedAt: null, hiredOn: null,
       createdAt: expect.any(String), updatedAt: expect.any(String), manager: { id: id.bruno, name: "Bruno Chefe" },
     });
     expect(Object.keys(data.responsibleFor)).toEqual([

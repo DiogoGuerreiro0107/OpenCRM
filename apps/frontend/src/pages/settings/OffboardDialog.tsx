@@ -59,6 +59,13 @@ export function OffboardDialog({ user, onClose }: { user: ManagedUser; onClose: 
             ) : (
               <p className="text-muted-foreground">Não há trabalho em curso em nome desta pessoa.</p>
             )}
+            {preview.leaveToCancel > 0 && (
+              <p>
+                {preview.leaveToCancel === 1 ? "Fica cancelado " : "Ficam cancelados "}
+                <strong>{preview.leaveToCancel}</strong> {preview.leaveToCancel === 1 ? "pedido de ausência" : "pedidos de ausência"} (pendentes ou aprovados que ainda não começaram); os dias
+                voltam ao saldo.
+              </p>
+            )}
 
             {(rules.length > 0 || modules.length > 0) && (
               <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900" role="note">

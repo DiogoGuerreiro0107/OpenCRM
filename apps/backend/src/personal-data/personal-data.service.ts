@@ -7,6 +7,8 @@ import { UsersService, assertNotAnonymized } from "../users/users.service";
 import { AuditService } from "../audit/audit.service";
 import { MODULE_MANIFESTS } from "../modules/module-manifest";
 import { USER_REFERENCES, UserReference, delegateOf, refKey, referenceWhere } from "./user-references";
+import { lisbonDay } from "../field-rules/field-rules";
+import { cancelLeaveOnExit, countLeaveToCancel } from "../leave/leave-exit";
 
 type Db = Prisma.TransactionClient | PrismaService;
 type Delegate = {
@@ -77,6 +79,8 @@ export class PersonalDataService {
       total: items.reduce((sum, i) => sum + i.count, 0),
       // Quem estava abaixo passa para o responsável direto de quem sai.
       reportsMoveTo: user.manager,
+      // Os pedidos de ausência que ficam cancelados (Fase 10d3): os pendentes e os aprovados que ainda não começaram.
+      leaveToCancel: await countLeaveToCancel(this.prisma, id, lisbonDay(new Date())),
       warnings: await this.warnings(id),
     };
   }
@@ -102,14 +106,19 @@ export class PersonalDataService {
         result.push({ key: refKey(ref), label: ref.label!, count });
       }
       if (user.active) await tx.user.update({ where: { id }, data: { active: false, refreshToken: null } });
-      return result;
+      return { result, leaveCancelled: await cancelLeaveOnExit(tx, id, actingUserId, lisbonDay(new Date())) };
     });
     if (user.active) await this.users.afterDeactivate(id);
 
     // Em lista (não como chaves): a auditoria apaga chaves com nome de segredo, e «ApiKey.createdById» parece um.
-    const metadata = { reassignToId, deactivated: user.active, moved: moved.filter((m) => m.count).map((m) => ({ ref: m.key, count: m.count })) };
+    const metadata = {
+      reassignToId,
+      deactivated: user.active,
+      moved: moved.result.filter((m) => m.count).map((m) => ({ ref: m.key, count: m.count })),
+      leaveCancelled: moved.leaveCancelled,
+    };
     await this.audit.record({ action: "user.offboarded", actorId: actingUserId, targetType: "user", targetId: id, metadata });
-    return { moved, deactivated: user.active };
+    return { moved: moved.result, deactivated: user.active, leaveCancelled: moved.leaveCancelled };
   }
 
   /** Tudo o que o CRM guarda sobre um colaborador, para lhe entregar (direito de acesso). */
@@ -117,7 +126,7 @@ export class PersonalDataService {
     await this.target(id);
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id },
-      select: { id: true, name: true, email: true, role: true, active: true, createdAt: true, updatedAt: true, anonymizedAt: true, manager: { select: { id: true, name: true } } },
+      select: { id: true, name: true, email: true, role: true, active: true, createdAt: true, updatedAt: true, anonymizedAt: true, hiredOn: true, manager: { select: { id: true, name: true } } },
     });
 
     const responsibleFor: Record<string, Array<{ id: string; title: string }>> = {};
