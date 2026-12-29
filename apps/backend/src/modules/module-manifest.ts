@@ -454,7 +454,7 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     dependsOn: [],
     // Precisa de ser configurado (feriados, dias por ano) e guarda dados pessoais dos colaboradores.
     defaultEnabled: false,
-    permissions: ["data:leave:write"],
+    permissions: ["data:leave:write", "jobs:schedule"],
   },
 ];
 

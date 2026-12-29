@@ -89,6 +89,8 @@ model User {
   reports               User[]                @relation("UserManager")
   // Anonimizado (Fase 10c1): nome e email substituídos; irreversível. CHECK na migração: anonimizado ⇒ desativado.
   anonymizedAt          DateTime?
+  // Data de admissão (Fase 10d3): os dias de férias do primeiro ano. Preenche-a a gestão das férias.
+  hiredOn               DateTime?             @db.Date
 
   @@index([managerId])
 }
@@ -2550,6 +2552,11 @@ enum LeaveLedgerKind {
   ADJUST
   USE
   RETURN
+  /// Fecho do ano (Fase 10d3): o saldo que passa para o ano seguinte (sai de um ano, entra no outro).
+  CARRY_OUT
+  CARRY_IN
+  /// Caducidade: o que passa do máximo no fecho, ou o transportado não gozado até ao prazo.
+  EXPIRE
 }
 
 enum HolidayKind {
@@ -2585,13 +2592,20 @@ model Holiday {
 
 /// Política das férias (uma só linha, id "default").
 model LeavePolicy {
-  id               String   @id @default("default")
-  annualDays       Decimal  @default(22) @db.Decimal(5, 1)
-  allowNegative    Boolean  @default(false)
+  id                    String   @id @default("default")
+  annualDays            Decimal  @default(22) @db.Decimal(5, 1)
+  allowNegative         Boolean  @default(false)
   /// Máximo de pessoas da mesma equipa (o mesmo responsável direto) ausentes no mesmo dia útil, verificado ao aprovar
   /// (Fase 10d2). Vazio = sem limite.
-  maxAbsentPerTeam Int?
-  updatedAt        DateTime @updatedAt
+  maxAbsentPerTeam      Int?
+  /// Fecho do ano (Fase 10d3): o máximo de dias que passam para o ano seguinte (vazio = todos; 0 = nenhum) e até quando
+  /// se gozam ("MM-DD" do ano seguinte; vazio = não caducam).
+  carryOverMaxDays      Decimal? @db.Decimal(5, 1)
+  carryOverUntil        String?  @default("04-30")
+  /// Primeiro ano de trabalho: dias por mês completo, até ao máximo.
+  firstYearDaysPerMonth Decimal  @default(2) @db.Decimal(4, 1)
+  firstYearMaxDays      Decimal  @default(20) @db.Decimal(5, 1)
+  updatedAt             DateTime @updatedAt
 }
 
 /// Pedido de ausência. Não se altera: cancela-se e pede-se outro. CHECK na migração (datas, ano, dias, meios-dias).
@@ -2630,19 +2644,25 @@ model LeaveRequest {
 
 /// Movimento do saldo (como o stock: nunca se edita nem se apaga). Índices únicos parciais na migração.
 model LeaveLedgerEntry {
-  id          String          @id @default(uuid())
+  id          String             @id @default(uuid())
   userId      String
-  user        User            @relation("LeaveLedgerUser", fields: [userId], references: [id])
+  user        User               @relation("LeaveLedgerUser", fields: [userId], references: [id])
   year        Int
   kind        LeaveLedgerKind
   /// Com sinal: o gozo é negativo.
-  days        Decimal         @db.Decimal(5, 1)
+  days        Decimal            @db.Decimal(5, 1)
   requestId   String?
-  request     LeaveRequest?   @relation(fields: [requestId], references: [id])
+  request     LeaveRequest?      @relation(fields: [requestId], references: [id])
   note        String?
+  /// Prazo dos dias transportados (só nos `CARRY_IN`, Fase 10d3).
+  expiresOn   DateTime?          @db.Date
+  /// A caducidade de um transporte aponta para ele (um índice único: nunca caduca duas vezes).
+  sourceId    String?            @unique
+  source      LeaveLedgerEntry?  @relation("LeaveLedgerSource", fields: [sourceId], references: [id])
+  expirations LeaveLedgerEntry[] @relation("LeaveLedgerSource")
   createdById String?
-  createdBy   User?           @relation("LeaveLedgerCreatedBy", fields: [createdById], references: [id])
-  createdAt   DateTime        @default(now())
+  createdBy   User?              @relation("LeaveLedgerCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime           @default(now())
 
   @@index([userId, year])
 }

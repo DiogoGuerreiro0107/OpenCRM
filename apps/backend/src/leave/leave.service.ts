@@ -24,6 +24,7 @@ import {
 } from "./dto/leave.dto";
 import { canDecide, countLeaveDays, crowdedDays, dayKey, deciders, notifyTargets, parseDay, PersonLike } from "./leave-rules";
 import { toCsv } from "./leave-csv";
+import { carryRemaining, expiringBefore, firstYearDays, loadCarry } from "./leave-carry";
 import { assertHalfDays, readPolicy } from "./leave-settings.service";
 
 type Tx = Prisma.TransactionClient;
@@ -214,10 +215,22 @@ export class LeaveService {
     return { balance, pending: pendingDays, available: balance - pendingDays };
   }
 
-  private async assertBalance(db: Db, userId: string, year: number, days: number, exceptRequestId?: string) {
-    if ((await readPolicy(db)).allowNegative) return;
+  /**
+   * O disponível para um gozo que começa em `start`: os dias transportados que caducam antes desse dia e ainda estão
+   * por gozar não contam (Fase 10d3).
+   */
+  private async availableFor(db: Db, userId: string, year: number, start: Date, exceptRequestId?: string) {
     const b = await this.balanceOf(db, userId, year, exceptRequestId);
-    if (days > b.available) throw new BadRequestException(`Não há dias suficientes em ${year}: disponíveis ${daysText(b.available)}, pedidos ${daysText(days)}`);
+    const expiring = expiringBefore(await loadCarry(db, userId, year, true, exceptRequestId), dayKey(start));
+    return { ...b, expiring, availableForPeriod: b.available - expiring.days };
+  }
+
+  private async assertBalance(db: Db, userId: string, year: number, days: number, start: Date, exceptRequestId?: string) {
+    if ((await readPolicy(db)).allowNegative) return;
+    const b = await this.availableFor(db, userId, year, start, exceptRequestId);
+    if (days <= b.availableForPeriod) return;
+    const lapse = b.expiring.days > 0 ? ` (${daysText(b.expiring.days)} transportados caducam a ${pt(parseDay(b.expiring.on!)!)}, antes deste pedido)` : "";
+    throw new BadRequestException(`Não há dias suficientes em ${year}: disponíveis ${daysText(b.availableForPeriod)}, pedidos ${daysText(days)}${lapse}`);
   }
 
   /** Para o diálogo: os dias do período e o saldo do ano. */
@@ -226,14 +239,25 @@ export class LeaveService {
     if (userId !== viewer.userId && !this.manages(viewer)) throw new ForbiddenException("Só a gestão das férias regista ausências de outra pessoa");
     const p = await this.period(dto);
     const days = await this.countDays(this.prisma, p);
-    const b = await this.balanceOf(this.prisma, userId, p.year);
-    return { days, year: p.year, deductsBalance: p.type.deductsBalance, requiresApproval: p.type.requiresApproval, ...b, allowNegative: (await readPolicy(this.prisma)).allowNegative };
+    const b = await this.availableFor(this.prisma, userId, p.year, p.start);
+    return {
+      days,
+      year: p.year,
+      deductsBalance: p.type.deductsBalance,
+      requiresApproval: p.type.requiresApproval,
+      balance: b.balance,
+      pending: b.pending,
+      // Os transportados que caducam antes do pedido já não estão disponíveis para ele.
+      available: b.availableForPeriod,
+      expiring: b.expiring.days > 0 ? b.expiring : null,
+      allowNegative: (await readPolicy(this.prisma)).allowNegative,
+    };
   }
 
   // ------------------------------------------------------------------------------------------------- pedir
 
-  /** Fecha a linha da pessoa: as escritas das férias da mesma pessoa passam uma de cada vez. */
-  private async lockUser(tx: Tx, userId: string) {
+  /** Fecha a linha da pessoa: as escritas das férias da mesma pessoa passam uma de cada vez (também o fecho do ano). */
+  async lockUser(tx: Tx, userId: string) {
     const rows = await tx.$queryRaw<Array<{ id: string; name: string; active: boolean }>>`SELECT "id", "name", "active" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
     if (!rows.length) throw new NotFoundException("Utilizador não encontrado");
     return rows[0];
@@ -254,7 +278,7 @@ export class LeaveService {
         select: { startDate: true, endDate: true },
       });
       if (overlap) throw new ConflictException(`Já há um pedido de ${period(overlap)} que se sobrepõe a este`);
-      if (p.type.deductsBalance) await this.assertBalance(tx, userId, p.year, days);
+      if (p.type.deductsBalance) await this.assertBalance(tx, userId, p.year, days, p.start);
       const people = await this.people(tx);
       // Fica logo aprovado: o tipo não precisa de aprovação, é a gestão que o regista, ou não há ninguém que decida.
       const auto = !p.type.requiresApproval || forOther || deciders(people, userId).length === 0;
@@ -332,7 +356,7 @@ export class LeaveService {
         );
       }
       // Entretanto pode ter sido aprovado outro pedido: volta a ver o saldo (sem contar este como pendente).
-      if (decision === "APPROVED" && r.type.deductsBalance) await this.assertBalance(tx, r.userId, r.startDate.getUTCFullYear(), num(r.days), r.id);
+      if (decision === "APPROVED" && r.type.deductsBalance) await this.assertBalance(tx, r.userId, r.startDate.getUTCFullYear(), num(r.days), r.startDate, r.id);
       if (decision === "APPROVED") await this.assertTeamLimit(tx, r);
       const updated = await tx.leaveRequest.update({
         where: { id },
@@ -527,11 +551,12 @@ export class LeaveService {
   async balances(viewer: LeaveViewer, q: LeaveBalancesQueryDto) {
     const year = q.year ?? Number(lisbonDay(new Date()).slice(0, 4));
     const scoped = await this.usersOf(viewer, q.scope ?? "mine");
-    const [users, ledger, pending, policy] = await Promise.all([
+    const byUser = scoped ? { userId: { in: scoped } } : {};
+    const [users, ledger, pending, policy, carryEntries, uses] = await Promise.all([
       this.prisma.user.findMany({
         // Todos: os ativos e os desativados que têm movimentos nesse ano.
         where: scoped ? { id: { in: scoped } } : { OR: [{ active: true }, { leaveLedger: { some: { year } } }] },
-        select: { id: true, name: true, active: true },
+        select: { id: true, name: true, active: true, hiredOn: true },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       }),
       this.prisma.leaveLedgerEntry.groupBy({ by: ["userId", "kind"], where: { year, ...(scoped ? { userId: { in: scoped } } : {}) }, _sum: { days: true } }),
@@ -541,16 +566,37 @@ export class LeaveService {
         _sum: { days: true },
       }),
       readPolicy(this.prisma),
+      // Os transportes do ano e os gozos (aprovados e pendentes) que os comem: o que ainda vai caducar (Fase 10d3).
+      this.prisma.leaveLedgerEntry.findMany({ where: { year, kind: "CARRY_IN", ...byUser }, select: { id: true, userId: true, days: true, expiresOn: true, expirations: { select: { id: true } } } }),
+      this.prisma.leaveRequest.findMany({
+        where: { status: { in: ["APPROVED", "PENDING"] }, startDate: yearRange(year), type: { deductsBalance: true }, ...byUser },
+        select: { userId: true, startDate: true, days: true },
+      }),
     ]);
     const sum = (userId: string, kinds: LeaveLedgerKind[]) => ledger.filter((l) => l.userId === userId && kinds.includes(l.kind)).reduce((t, l) => t + num(l._sum.days), 0);
+    const expiringOf = (userId: string) => {
+      const mine = carryEntries.filter((c) => c.userId === userId);
+      const carries = mine.map((c) => ({ id: c.id, days: num(c.days), expiresOn: c.expiresOn ? dayKey(c.expiresOn) : null }));
+      const left = carryRemaining(carries, uses.filter((x) => x.userId === userId).map((x) => ({ start: dayKey(x.startDate), days: num(x.days) })));
+      const due = carries.filter((c) => c.expiresOn && left.get(c.id)! > 0 && !mine.find((m) => m.id === c.id)!.expirations.length);
+      return due.length ? { days: due.reduce((t, c) => t + left.get(c.id)!, 0), on: due.map((c) => c.expiresOn!).sort()[0] } : null;
+    };
     const rows = users.map((u) => {
-      const balance = sum(u.id, ["GRANT", "ADJUST", "USE", "RETURN"]);
+      const balance = sum(u.id, Object.values(LeaveLedgerKind));
       const pend = num(pending.find((p) => p.userId === u.id)?._sum.days);
+      const firstYear = u.hiredOn ? firstYearDays(u.hiredOn, year, policy.firstYearDaysPerMonth, policy.firstYearMaxDays) : null;
       return {
-        user: u,
+        user: { id: u.id, name: u.name, active: u.active },
+        hiredOn: u.hiredOn ? dayKey(u.hiredOn) : null,
         granted: ledger.some((l) => l.userId === u.id && l.kind === "GRANT") ? sum(u.id, ["GRANT"]) : null,
+        // O que o diálogo «Atribuir os dias» propõe: o primeiro ano pela data de admissão, senão o da política.
+        proposedGrant: firstYear ?? policy.annualDays,
         adjusted: sum(u.id, ["ADJUST"]),
         used: -sum(u.id, ["USE", "RETURN"]),
+        carriedIn: sum(u.id, ["CARRY_IN"]),
+        carriedOut: -sum(u.id, ["CARRY_OUT"]),
+        expired: -sum(u.id, ["EXPIRE"]),
+        expiring: expiringOf(u.id),
         pending: pend,
         balance,
         available: balance - pend,
@@ -563,7 +609,8 @@ export class LeaveService {
     if (!(await this.canSeeUser(viewer, q.userId))) throw new NotFoundException("Pessoa não encontrada");
     const rows = await this.prisma.leaveLedgerEntry.findMany({
       where: { userId: q.userId, year: q.year },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      // Os do fecho do ano nascem na mesma transação: o tipo desempata (transporte antes da caducidade).
+      orderBy: [{ createdAt: "asc" }, { kind: "asc" }, { id: "asc" }],
       include: { createdBy: PERSON, request: { select: { id: true, startDate: true, endDate: true } } },
     });
     return rows.map((e) => ({
@@ -571,6 +618,7 @@ export class LeaveService {
       kind: e.kind,
       days: num(e.days),
       note: e.note,
+      expiresOn: e.expiresOn ? dayKey(e.expiresOn) : null,
       createdBy: e.createdBy,
       createdAt: e.createdAt,
       request: e.request ? { id: e.request.id, startDate: dayKey(e.request.startDate), endDate: dayKey(e.request.endDate) } : null,
@@ -584,6 +632,11 @@ export class LeaveService {
     for (const e of dto.entries) assertHalfDays(e.days);
     const users = await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
     if (users.length !== ids.length) throw new NotFoundException("Utilizador não encontrado");
+    for (const e of dto.entries) if (e.hiredOn && !parseDay(e.hiredOn)) throw new BadRequestException("A data de admissão não existe");
+    // A data de admissão (Fase 10d3) guarda-se na pessoa, também para quem já tinha o direito do ano.
+    for (const e of dto.entries.filter((x) => x.hiredOn !== undefined)) {
+      await this.prisma.user.update({ where: { id: e.userId }, data: { hiredOn: e.hiredOn ? parseDay(e.hiredOn) : null } });
+    }
     const already = new Set((await this.prisma.leaveLedgerEntry.findMany({ where: { year: dto.year, kind: "GRANT", userId: { in: ids } }, select: { userId: true } })).map((e) => e.userId));
     const { count } = await this.prisma.leaveLedgerEntry.createMany({
       data: dto.entries.filter((e) => !already.has(e.userId)).map((e) => ({ userId: e.userId, year: dto.year, kind: "GRANT" as const, days: e.days, createdById: viewer.userId })),

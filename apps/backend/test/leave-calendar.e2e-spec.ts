@@ -64,11 +64,11 @@ describe("Férias: calendário, limite, agenda e mapa (e2e)", () => {
   const JUNE = { from: "2031-06-01", to: "2031-06-30" };
 
   it("a política: o limite é opcional, pelo menos 1, e só muda quando vem no pedido", async () => {
-    expect((await api().get("/leave/policy").set("Authorization", p.carla.auth).expect(200)).body).toEqual({ annualDays: 22, allowNegative: false, maxAbsentPerTeam: null });
+    expect((await api().get("/leave/policy").set("Authorization", p.carla.auth).expect(200)).body).toEqual({ annualDays: 22, allowNegative: false, maxAbsentPerTeam: null, carryOverMaxDays: null, carryOverUntil: "04-30", firstYearDaysPerMonth: 2, firstYearMaxDays: 20 });
     expect((await setLimit(0).expect(400)).body.message).toContain("O limite de ausências tem de ser pelo menos 1 (vazio = sem limite)");
     await setLimit(1.5).expect(400);
     expect((await setLimit(2).expect(200)).body.maxAbsentPerTeam).toBe(2);
-    expect((await api().put("/leave/policy").set("Authorization", p.eva.auth).send({ annualDays: 20, allowNegative: true }).expect(200)).body).toEqual({ annualDays: 20, allowNegative: true, maxAbsentPerTeam: 2 });
+    expect((await api().put("/leave/policy").set("Authorization", p.eva.auth).send({ annualDays: 20, allowNegative: true }).expect(200)).body).toEqual({ annualDays: 20, allowNegative: true, maxAbsentPerTeam: 2, carryOverMaxDays: null, carryOverUntil: "04-30", firstYearDaysPerMonth: 2, firstYearMaxDays: 20 });
     expect((await setLimit(null).expect(200)).body.maxAbsentPerTeam).toBeNull();
     await api().put("/leave/policy").set("Authorization", p.bruno.auth).send({ annualDays: 22, allowNegative: false, maxAbsentPerTeam: 3 }).expect(403);
     // A base de dados também recusa um limite abaixo de 1.

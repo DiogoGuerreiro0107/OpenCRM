@@ -188,6 +188,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: true,
   },
+  "leave.expire": {
+    id: "leave.expire",
+    label: "Caducidade das férias transportadas",
+    description: "Faz caducar os dias de férias transportados do ano anterior que ficaram por gozar até ao prazo da política (Configurações › Férias e ausências).",
+    extension: "ferias",
+    cron: "0 30 4 * * *",
+    scheduleText: "Todos os dias às 4:30",
+    timeoutMs: 10 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: true,
+  },
   "privacy.retention": {
     id: "privacy.retention",
     label: "Prazos de conservação",

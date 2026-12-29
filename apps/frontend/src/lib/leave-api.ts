@@ -1,4 +1,4 @@
-import type { AbsencePeriod, Holiday, LeaveBalances, LeaveCalendar, LeaveLedgerEntry, LeaveOverlaps, LeavePolicy, LeavePreview, LeaveRequest, LeaveScope, LeaveStatus, LeaveType, LeaveUnit, Page } from "@opencrm/shared-types";
+import type { AbsencePeriod, Holiday, LeaveBalances, LeaveCalendar, LeaveLedgerEntry, LeaveOverlaps, LeavePolicy, LeavePreview, LeaveRequest, LeaveScope, LeaveStatus, LeaveType, LeaveUnit, LeaveYearClosePreview, LeaveYearCloseResult, Page } from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
 import { api } from "./api";
 
@@ -24,6 +24,9 @@ export const LEAVE_KIND_LABEL: Record<LeaveLedgerEntry["kind"], string> = {
   ADJUST: "Acerto",
   USE: "Gozo",
   RETURN: "Devolução",
+  CARRY_OUT: "Transporte para o ano seguinte",
+  CARRY_IN: "Transporte do ano anterior",
+  EXPIRE: "Caducidade",
 };
 
 /** 4,5 dias / 1 dia. */
@@ -130,8 +133,19 @@ export async function getLeaveLedger(userId: string, year: number) {
   return data;
 }
 
-export async function grantLeave(year: number, entries: Array<{ userId: string; days: number }>) {
+export async function grantLeave(year: number, entries: Array<{ userId: string; days: number; hiredOn?: string | null }>) {
   const { data } = await api.post<{ granted: number; skipped: Array<{ id: string; name: string }> }>("/leave/balances/grant", { year, entries });
+  return data;
+}
+
+/** Fecho do ano (Fase 10d3). */
+export async function getYearClose(year: number) {
+  const { data } = await api.get<LeaveYearClosePreview>("/leave/year-close", { params: { year } });
+  return data;
+}
+
+export async function closeYear(year: number) {
+  const { data } = await api.post<LeaveYearCloseResult>("/leave/year-close", { year });
   return data;
 }
 
