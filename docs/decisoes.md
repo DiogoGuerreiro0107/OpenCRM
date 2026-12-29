@@ -1886,3 +1886,34 @@ com um jurista antes de produção.
   escreve quem pediu (enquanto pendente) e quem tem a área.
 - **Dados pessoais:** a exportação leva os registos e as correções; na anonimização ficam (registo laboral com prazo
   legal próprio), por isso também ficam fora dos prazos de conservação.
+
+## Fase 10e2: ponto — horários e mapa mensal (2026-12-29)
+
+Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10e2).
+
+- **O saldo de horas é uma conta, nunca guardada:** sai dos registos do 10e1 (o registo legal), do horário e das
+  ausências. Mudar uma regra muda a conta; os registos ficam.
+- **Horários** (área restrita «Ponto: gestão»): fixo (entrada, saída e pausa por dia da semana), flexível (só as horas
+  previstas) e isenção de horário (sem previsto nem saldo). A tolerância (0 a 60 minutos, 5 por omissão) faz contar 0
+  os desvios pequenos de cada dia, para mais ou para menos, e não marca atraso.
+- **Os dias de um horário fixam-se quando é atribuído pela primeira vez:** mudá-los mudaria o saldo passado de todas
+  as pessoas. Para mudar, cria-se outro e atribui-se a partir de uma data. O nome, a tolerância e o estado mudam
+  sempre. Decisão a rever.
+- **Cada pessoa tem um horário a partir de uma data** (o histórico fica). Antes da primeira atribuição não há previsto
+  nem saldo. Tirar uma atribuição é possível (enganos) e fica na auditoria, como atribuir.
+- **O previsto do dia:** o do horário; 0 num feriado ou numa ausência aprovada de qualquer tipo; metade num meio dia.
+  Uma formação fora conta como ausência, não como trabalho (a rever). Os feriados e as ausências só entram com o
+  módulo das férias ligado.
+- **O saldo** conta só nos dias que já acabaram em Lisboa. Um dia com a saída por registar não tem saldo até ser
+  corrigido. Um dia de trabalho sem registos fica «sem registo», com o saldo negativo do previsto. Trabalhar num
+  feriado ou num dia de descanso dá saldo positivo.
+- **Atraso e saída antecipada** só no horário fixo, num dia inteiro de trabalho; são avisos, não mexem no saldo.
+- **Sem banco de horas acumulado** entre meses nem regras de horas extraordinárias: o regime legal pede acordo e regras
+  próprias.
+- **Ausências reservadas** (como a doença) aparecem como «Ausência» a quem não é a própria pessoa nem tem a gestão das
+  férias, como no calendário das férias.
+- **Resumo do mês e mapas em CSV:** quem vê o ponto de outras pessoas (a equipa, ou todas com a área) vê o resumo e
+  exporta-o. Ler o resumo fica na auditoria uma vez por dia e por mês; cada exportação de dados de outras pessoas fica
+  sempre. No CSV o saldo vai em minutos (um número que a folha de cálculo soma).
+- **Os horários são configuração** (como os tipos de ausência): fora do dicionário dos campos.
+- **Dados pessoais:** as atribuições entram na exportação do colaborador e ficam na anonimização, como os registos.

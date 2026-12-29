@@ -181,6 +181,12 @@ export class PersonalDataService {
           select: { replacesEntryId: true, newKind: true, newAt: true, reason: true, status: true, decisionNote: true, decidedAt: true, cancelledAt: true, createdAt: true },
           orderBy: { createdAt: "desc" },
         }),
+        // Fase 10e2: os horários e desde quando.
+        schedules: await this.prisma.timeClockScheduleAssignment.findMany({
+          where: { userId: id },
+          select: { startsOn: true, createdAt: true, schedule: { select: { name: true, kind: true } } },
+          orderBy: { startsOn: "desc" },
+        }),
       },
       audit: {
         byUser: await this.prisma.auditEvent.findMany({

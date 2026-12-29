@@ -19,19 +19,19 @@ enum Role {
 }
 
 model User {
-  id                    String                @id @default(uuid())
-  email                 String                @unique
+  id                    String                        @id @default(uuid())
+  email                 String                        @unique
   name                  String
   passwordHash          String
-  role                  Role                  @default(COMERCIAL)
+  role                  Role                          @default(COMERCIAL)
   // Desativar em vez de eliminar: o utilizador está ligado a negócios, tarefas, leads e à timeline.
-  active                Boolean               @default(true)
+  active                Boolean                       @default(true)
   refreshToken          String?
   // SHA-256 do token enviado por email (nunca o token). Ver docs/plano-e0-api-publica.md.
-  resetTokenHash        String?               @unique
+  resetTokenHash        String?                       @unique
   resetTokenExpiresAt   DateTime?
-  createdAt             DateTime              @default(now())
-  updatedAt             DateTime              @updatedAt
+  createdAt             DateTime                      @default(now())
+  updatedAt             DateTime                      @updatedAt
   timelineEvents        TimelineEvent[]
   deals                 Deal[]
   workItems             WorkItem[]
@@ -41,61 +41,63 @@ model User {
   auditEvents           AuditEvent[]
   apiKeys               ApiKey[]
   webhookSubscriptions  WebhookSubscription[]
-  timeEntries           TimeEntry[]           @relation("TimeEntryUser")
-  editedTimeEntries     TimeEntry[]           @relation("TimeEntryEditor")
+  timeEntries           TimeEntry[]                   @relation("TimeEntryUser")
+  editedTimeEntries     TimeEntry[]                   @relation("TimeEntryEditor")
   ServicePart           ServicePart[]
   StockMovement         StockMovement[]
-  salesOrdersAssigned   SalesOrder[]          @relation("SalesOrderAssignee")
-  salesOrdersCreated    SalesOrder[]          @relation("SalesOrderCreatedBy")
-  purchaseOrdersCreated PurchaseOrder[]       @relation("PurchaseOrderCreatedBy")
-  shipmentsCreated      Shipment[]            @relation("ShipmentCreatedBy")
-  returnsCreated        CustomerReturn[]      @relation("CustomerReturnCreatedBy")
-  rmasCreated           SupplierReturn[]      @relation("SupplierReturnCreatedBy")
+  salesOrdersAssigned   SalesOrder[]                  @relation("SalesOrderAssignee")
+  salesOrdersCreated    SalesOrder[]                  @relation("SalesOrderCreatedBy")
+  purchaseOrdersCreated PurchaseOrder[]               @relation("PurchaseOrderCreatedBy")
+  shipmentsCreated      Shipment[]                    @relation("ShipmentCreatedBy")
+  returnsCreated        CustomerReturn[]              @relation("CustomerReturnCreatedBy")
+  rmasCreated           SupplierReturn[]              @relation("SupplierReturnCreatedBy")
   scheduledJobRuns      ScheduledJobRun[]
-  approvedExtensions    InstalledExtension[]  @relation("InstalledExtensionApprovedBy")
-  billingRequests       BillingRequest[]      @relation("BillingRequestedBy")
-  stockReconciliations  StockReconciliation[] @relation("StockReconciliationRequestedBy")
-  proposalsAssigned     Proposal[]            @relation("ProposalAssignee")
-  proposalsCreated      Proposal[]            @relation("ProposalCreatedBy")
-  equipmentCreated      Equipment[]           @relation("EquipmentCreatedBy")
-  contractsCreated      Contract[]            @relation("ContractCreatedBy")
-  contractsAssigned     Contract[]            @relation("ContractAssignee")
-  meterReadings         MeterReading[]        @relation("MeterReadingCreatedBy")
-  contractPeriodsClosed ContractPeriod[]      @relation("ContractPeriodClosedBy")
-  contractPeriodsBilled ContractPeriod[]      @relation("ContractPeriodInvoicedBy")
-  taskRecurrences       TaskRecurrence[]      @relation("TaskRecurrenceCreatedBy")
-  checklistItemsChecked TaskChecklistItem[]   @relation("TaskChecklistItemCheckedBy")
+  approvedExtensions    InstalledExtension[]          @relation("InstalledExtensionApprovedBy")
+  billingRequests       BillingRequest[]              @relation("BillingRequestedBy")
+  stockReconciliations  StockReconciliation[]         @relation("StockReconciliationRequestedBy")
+  proposalsAssigned     Proposal[]                    @relation("ProposalAssignee")
+  proposalsCreated      Proposal[]                    @relation("ProposalCreatedBy")
+  equipmentCreated      Equipment[]                   @relation("EquipmentCreatedBy")
+  contractsCreated      Contract[]                    @relation("ContractCreatedBy")
+  contractsAssigned     Contract[]                    @relation("ContractAssignee")
+  meterReadings         MeterReading[]                @relation("MeterReadingCreatedBy")
+  contractPeriodsClosed ContractPeriod[]              @relation("ContractPeriodClosedBy")
+  contractPeriodsBilled ContractPeriod[]              @relation("ContractPeriodInvoicedBy")
+  taskRecurrences       TaskRecurrence[]              @relation("TaskRecurrenceCreatedBy")
+  checklistItemsChecked TaskChecklistItem[]           @relation("TaskChecklistItemCheckedBy")
   emailIntakeRules      EmailIntakeRule[]
   emailIntakes          EmailIntake[]
   fieldSettings         FieldSetting[]
   formulaFunctions      FormulaFunction[]
   fieldRuleRuns         FieldRuleRun[]
-  receivablesAssigned   Receivable[]          @relation("ReceivableAssignee")
-  collectionEntries     CollectionEntry[]     @relation("CollectionEntryUser")
-  receivableSyncs       ReceivableSync[]      @relation("ReceivableSyncRequestedBy")
-  approvalsRequested    ApprovalRequest[]     @relation("ApprovalRequestedBy")
-  approvalsDecided      ApprovalRequest[]     @relation("ApprovalDecidedBy")
+  receivablesAssigned   Receivable[]                  @relation("ReceivableAssignee")
+  collectionEntries     CollectionEntry[]             @relation("CollectionEntryUser")
+  receivableSyncs       ReceivableSync[]              @relation("ReceivableSyncRequestedBy")
+  approvalsRequested    ApprovalRequest[]             @relation("ApprovalRequestedBy")
+  approvalsDecided      ApprovalRequest[]             @relation("ApprovalDecidedBy")
   notifications         Notification[]
   notificationSettings  NotificationSetting[]
-  leaveRequests         LeaveRequest[]        @relation("LeaveRequestUser")
-  leaveRequestsCreated  LeaveRequest[]        @relation("LeaveRequestCreatedBy")
-  leaveRequestsDecided  LeaveRequest[]        @relation("LeaveRequestDecidedBy")
-  leaveRequestsCanceled LeaveRequest[]        @relation("LeaveRequestCancelledBy")
-  leaveLedger           LeaveLedgerEntry[]    @relation("LeaveLedgerUser")
-  leaveLedgerCreated    LeaveLedgerEntry[]    @relation("LeaveLedgerCreatedBy")
-  clockEntries          TimeClockEntry[]      @relation("TimeClockEntryUser")
-  clockEntriesCreated   TimeClockEntry[]      @relation("TimeClockEntryCreatedBy")
-  clockCorrections      TimeClockCorrection[] @relation("TimeClockCorrectionUser")
-  clockCorrectionsAsked TimeClockCorrection[] @relation("TimeClockCorrectionRequestedBy")
-  clockCorrectionsDone  TimeClockCorrection[] @relation("TimeClockCorrectionDecidedBy")
+  leaveRequests         LeaveRequest[]                @relation("LeaveRequestUser")
+  leaveRequestsCreated  LeaveRequest[]                @relation("LeaveRequestCreatedBy")
+  leaveRequestsDecided  LeaveRequest[]                @relation("LeaveRequestDecidedBy")
+  leaveRequestsCanceled LeaveRequest[]                @relation("LeaveRequestCancelledBy")
+  leaveLedger           LeaveLedgerEntry[]            @relation("LeaveLedgerUser")
+  leaveLedgerCreated    LeaveLedgerEntry[]            @relation("LeaveLedgerCreatedBy")
+  clockEntries          TimeClockEntry[]              @relation("TimeClockEntryUser")
+  clockEntriesCreated   TimeClockEntry[]              @relation("TimeClockEntryCreatedBy")
+  clockCorrections      TimeClockCorrection[]         @relation("TimeClockCorrectionUser")
+  clockCorrectionsAsked TimeClockCorrection[]         @relation("TimeClockCorrectionRequestedBy")
+  clockCorrectionsDone  TimeClockCorrection[]         @relation("TimeClockCorrectionDecidedBy")
+  clockSchedules        TimeClockScheduleAssignment[] @relation("TimeClockScheduleUser")
+  clockSchedulesSet     TimeClockScheduleAssignment[] @relation("TimeClockScheduleCreatedBy")
   // Responsável direto (Fase 10b1): a equipa de alguém são todos os que estão abaixo dele.
   managerId             String?
-  manager               User?                 @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
-  reports               User[]                @relation("UserManager")
+  manager               User?                         @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports               User[]                        @relation("UserManager")
   // Anonimizado (Fase 10c1): nome e email substituídos; irreversível. CHECK na migração: anonimizado ⇒ desativado.
   anonymizedAt          DateTime?
   // Data de admissão (Fase 10d3): os dias de férias do primeiro ano. Preenche-a a gestão das férias.
-  hiredOn               DateTime?             @db.Date
+  hiredOn               DateTime?                     @db.Date
 
   @@index([managerId])
 }
@@ -2754,4 +2756,60 @@ model TimeClockCorrection {
 
   @@index([userId, status])
   @@index([status, createdAt])
+}
+
+/// Tipo de horário (Fase 10e2).
+enum TimeClockScheduleKind {
+  /// Horas de entrada e saída por dia da semana.
+  FIXED
+  /// Só as horas previstas por dia da semana.
+  FLEXIBLE
+  /// Isenção de horário: sem previsto nem saldo.
+  EXEMPT
+}
+
+/// Um horário de trabalho (Fase 10e2). Os dias fixam-se quando é atribuído pela primeira vez.
+model TimeClockSchedule {
+  id               String                        @id @default(uuid())
+  name             String                        @unique
+  kind             TimeClockScheduleKind
+  /// Minutos para mais ou para menos que contam 0 no saldo do dia (e que não são atraso).
+  toleranceMinutes Int                           @default(5)
+  active           Boolean                       @default(true)
+  createdAt        DateTime                      @default(now())
+  updatedAt        DateTime                      @updatedAt
+  days             TimeClockScheduleDay[]
+  assignments      TimeClockScheduleAssignment[]
+}
+
+/// Um dia da semana de um horário (1 = segunda … 7 = domingo). Um dia que não está no horário é de descanso.
+model TimeClockScheduleDay {
+  id              String            @id @default(uuid())
+  scheduleId      String
+  schedule        TimeClockSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  weekday         Int
+  /// Horário fixo: entrada e saída em minutos desde a meia-noite (hora de Lisboa).
+  startMinute     Int?
+  endMinute       Int?
+  breakMinutes    Int               @default(0)
+  /// O previsto do dia, em minutos (no fixo: saída − entrada − pausa).
+  expectedMinutes Int
+
+  @@unique([scheduleId, weekday])
+}
+
+/// O horário de uma pessoa a partir de uma data (Fase 10e2).
+model TimeClockScheduleAssignment {
+  id          String            @id @default(uuid())
+  userId      String
+  user        User              @relation("TimeClockScheduleUser", fields: [userId], references: [id])
+  scheduleId  String
+  schedule    TimeClockSchedule @relation(fields: [scheduleId], references: [id])
+  startsOn    DateTime          @db.Date
+  createdById String
+  createdBy   User              @relation("TimeClockScheduleCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime          @default(now())
+
+  @@unique([userId, startsOn])
+  @@index([scheduleId])
 }

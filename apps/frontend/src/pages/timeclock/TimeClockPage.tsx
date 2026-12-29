@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ClockCorrectionBadge, ClockCorrectionDetail } from "./ClockCorrectionDialogs";
 import { ClockMonth } from "./ClockMonth";
+import { ClockSummary } from "./ClockSummary";
 
 type Tab = "mine" | "team" | "corrections";
 
@@ -123,20 +124,15 @@ export function TimeClockPage() {
       )}
 
       {tab === "team" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <Select aria-label="Pessoa" value={person} onChange={(e) => setPerson(e.target.value)} className="w-64">
-              <option value="">Escolhe uma pessoa</option>
-              {others.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.active ? "" : " (desativado)"}
-                </option>
-              ))}
-            </Select>
-            <p className="text-xs text-muted-foreground">Ver o ponto de outra pessoa fica registado na auditoria.</p>
-          </div>
-          {person && <ClockMonth key={person} userId={person} month={teamMonth} onMonth={setTeamMonth} onOpenCorrection={setOpen} />}
+        <div className="space-y-6">
+          <ClockSummary month={teamMonth} onMonth={setTeamMonth} selected={person} onSelect={setPerson} />
+          {person && (
+            <div className="space-y-2">
+              <h2 className="text-lg font-semibold">Os dias de {people.data?.find((p) => p.id === person)?.name ?? "…"}</h2>
+              <p className="text-xs text-muted-foreground">Ver o ponto de outra pessoa fica registado na auditoria.</p>
+              <ClockMonth key={person} userId={person} month={teamMonth} onMonth={setTeamMonth} onOpenCorrection={setOpen} />
+            </div>
+          )}
         </div>
       )}
 

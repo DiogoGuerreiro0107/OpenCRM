@@ -1,4 +1,22 @@
-import type { ClockCorrection, ClockCorrectionStatus, ClockDays, ClockKind, ClockPerson, ClockPolicy, ClockPunchKind, ClockScope, ClockState, ClockStatus, Page } from "@opencrm/shared-types";
+import type {
+  ClockCorrection,
+  ClockCorrectionStatus,
+  ClockDays,
+  ClockKind,
+  ClockOccurrence,
+  ClockPerson,
+  ClockPolicy,
+  ClockPunchKind,
+  ClockSchedule,
+  ClockScheduleAssignment,
+  ClockScheduleKind,
+  ClockSchedulePerson,
+  ClockScope,
+  ClockState,
+  ClockStatus,
+  ClockSummaryRow,
+  Page,
+} from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
 import { api } from "./api";
 
@@ -58,6 +76,68 @@ export function formatMinutes(total: number) {
   const m = total % 60;
   if (h === 0) return `${m} min`;
   return `${h} h ${String(m).padStart(2, "0")}`;
+}
+
+/** Um saldo com sinal: «+1 h 05», «−20 min», «0». */
+export function formatBalance(total: number) {
+  if (total === 0) return "0";
+  return `${total > 0 ? "+" : "−"}${formatMinutes(Math.abs(total))}`;
+}
+
+// ------------------------------------------------------------------------------------------------- horários (10e2)
+
+export const SCHEDULE_KIND_LABEL: Record<ClockScheduleKind, string> = {
+  FIXED: "Fixo",
+  FLEXIBLE: "Flexível",
+  EXEMPT: "Isenção de horário",
+};
+
+/** 1 = segunda … 7 = domingo. */
+export const WEEKDAY_LABEL = ["", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
+
+/** Uma ocorrência do dia em texto curto. */
+export function occurrenceLabel(o: ClockOccurrence) {
+  switch (o.kind) {
+    case "HOLIDAY":
+      return `Feriado: ${o.label}`;
+    case "LEAVE":
+      return o.half ? `${o.label} (meio dia)` : o.label;
+    case "NO_RECORD":
+      return "Sem registo";
+    case "MISSING_OUT":
+      return "Saída por registar";
+    case "LATE":
+      return `Atraso de ${o.minutes} min`;
+    case "EARLY_LEAVE":
+      return `Saída antecipada de ${o.minutes} min`;
+  }
+}
+
+/** As ocorrências que pedem atenção (as outras são informação). */
+export const occurrenceWarns = (o: ClockOccurrence) => o.kind === "NO_RECORD" || o.kind === "MISSING_OUT" || o.kind === "LATE" || o.kind === "EARLY_LEAVE";
+
+/** A segunda-feira da semana de um dia AAAA-MM-DD. */
+export function weekStartOf(day: string) {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Um nome para o ficheiro: sem acentos nem espaços. */
+const slug = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[^A-Za-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .toLowerCase();
+
+function saveCsv(data: Blob, filename: string) {
+  const url = URL.createObjectURL(data);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 /** «2027-03-05» → «sex, 05/03». */
@@ -167,4 +247,62 @@ export async function getClockPolicy() {
 export async function updateClockPolicy(policy: ClockPolicy) {
   const { data } = await api.put<ClockPolicy>("/timeclock/policy", policy);
   return data;
+}
+
+// ------------------------------------------------------------------------------------------------- mapa (10e2)
+
+export async function getClockSummary(params: { month: string; search?: string } & PageParams) {
+  const { data } = await api.get<Page<ClockSummaryRow> & { month: string }>("/timeclock/summary", { params });
+  return data;
+}
+
+/** Descarrega o mapa de uma pessoa num mês (CSV). */
+export async function downloadClockMap(month: string, user: { id: string; name: string }) {
+  const { data } = await api.get<Blob>("/timeclock/map.csv", { params: { month, userId: user.id }, responseType: "blob" });
+  saveCsv(data, `ponto-${month}-${slug(user.name)}.csv`);
+}
+
+/** Descarrega o resumo do mês de todas as pessoas visíveis (CSV). */
+export async function downloadClockSummary(month: string) {
+  const { data } = await api.get<Blob>("/timeclock/summary.csv", { params: { month }, responseType: "blob" });
+  saveCsv(data, `ponto-resumo-${month}.csv`);
+}
+
+// ------------------------------------------------------------------------------------------------- horários (10e2)
+
+export interface ClockScheduleInput {
+  name: string;
+  kind: ClockScheduleKind;
+  toleranceMinutes: number;
+  active?: boolean;
+  days: Array<{ weekday: number; start?: string; end?: string; breakMinutes?: number; expectedMinutes?: number }>;
+}
+
+export async function listClockSchedules() {
+  const { data } = await api.get<ClockSchedule[]>("/timeclock/schedules");
+  return data;
+}
+
+export async function saveClockSchedule(id: string | null, input: ClockScheduleInput) {
+  const { data } = id ? await api.put<ClockSchedule>(`/timeclock/schedules/${id}`, input) : await api.post<ClockSchedule>("/timeclock/schedules", input);
+  return data;
+}
+
+export async function listSchedulePeople(params: { search?: string } & PageParams) {
+  const { data } = await api.get<Page<ClockSchedulePerson>>("/timeclock/schedule-people", { params });
+  return data;
+}
+
+export async function getScheduleHistory(userId: string) {
+  const { data } = await api.get<{ user: { id: string; name: string }; items: ClockScheduleAssignment[] }>("/timeclock/schedule-assignments", { params: { userId } });
+  return data;
+}
+
+export async function assignClockSchedule(input: { userId: string; scheduleId: string; startsOn: string }) {
+  const { data } = await api.post("/timeclock/schedule-assignments", input);
+  return data;
+}
+
+export async function unassignClockSchedule(id: string) {
+  await api.delete(`/timeclock/schedule-assignments/${id}`);
 }

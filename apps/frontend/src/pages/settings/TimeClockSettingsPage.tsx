@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SchedulePeopleCard, SchedulesCard } from "./TimeClockSchedulesSettings";
 
-/** Configurações › Ponto (Fase 10e1, área restrita «Ponto: gestão»): a política. */
+/** Configurações › Ponto (área restrita «Ponto: gestão»): a política (10e1), os horários e os horários das pessoas (10e2). */
 export function TimeClockSettingsPage() {
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ["timeclock", "policy"], queryFn: getClockPolicy });
@@ -70,6 +71,8 @@ export function TimeClockSettingsPage() {
           </form>
         </CardContent>
       </Card>
+      <SchedulesCard />
+      <SchedulePeopleCard />
     </div>
   );
 }
