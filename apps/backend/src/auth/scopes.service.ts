@@ -176,7 +176,20 @@ export class ScopesService implements OnModuleInit {
       const row = await this.prisma.leaveRequest.findUnique({ where: { id }, select: { userId: true } });
       return !row || users.includes(row.userId);
     }
+    // Ponto (Fase 10e1): a própria pessoa, quem está acima dela e a área restrita (o Administrador só se a tiver).
+    if (entityType === "TIMECLOCK_CORRECTION") {
+      const users = await this.timeclockUsers(viewer);
+      if (!users) return true;
+      const row = await this.prisma.timeClockCorrection.findUnique({ where: { id }, select: { userId: true } });
+      return !row || users.includes(row.userId);
+    }
     return true;
+  }
+
+  /** As pessoas cujo ponto o utilizador vê (Fase 10e1): a própria e quem está abaixo; `null` = todas (a área restrita). */
+  async timeclockUsers(viewer: Viewer | undefined): Promise<string[] | null> {
+    if (!viewer || this.permissions.canWrite(viewer.role, "timeclock")) return null;
+    return [viewer.userId, ...(await this.team(viewer.userId))];
   }
 
   async assertVisible(viewer: Viewer | undefined, entityType: string, id: string, message = "Registo não encontrado") {

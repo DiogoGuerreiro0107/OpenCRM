@@ -27,6 +27,8 @@ export interface PermissionAreaView {
   roles: Role[];
   defaultRoles: Role[];
   isDefault: boolean;
+  /** Área restrita (Fase 10e1): o Administrador não entra por regra. */
+  restricted: boolean;
 }
 
 /** As áreas em que o PRÓPRIO utilizador pode escrever. */

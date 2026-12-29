@@ -13,6 +13,8 @@ const ACTION_LABELS: Record<string, string> = {
   "retention.updated": "Prazos de conservação alterados",
   "retention.purged": "Prazos de conservação aplicados",
   "leave.year_closed": "Fecho do ano das férias",
+  "timeclock.viewed": "Consulta do ponto de outra pessoa",
+  "timeclock.correction_applied": "Correção do ponto aplicada",
   "auth.password_changed": "Password alterada pelo próprio",
   "auth.password_reset_requested": "Recuperação de password pedida",
   "auth.password_reset": "Password redefinida por recuperação",

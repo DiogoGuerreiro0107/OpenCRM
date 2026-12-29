@@ -52,6 +52,24 @@ export const NOTIFICATION_TYPES = {
     inApp: true,
     email: false,
   },
+  TIMECLOCK_CORRECTION_REQUESTED: {
+    label: "Correções do ponto da minha equipa",
+    description: "Uma correção do ponto pedida por alguém da minha equipa (ou, com a área «Ponto: gestão», por quem não tem responsável), para decidir.",
+    inApp: true,
+    email: false,
+  },
+  TIMECLOCK_CORRECTION_DECIDED: {
+    label: "As minhas correções do ponto",
+    description: "Uma correção minha do ponto aprovada ou recusada, ou o meu ponto corrigido por outra pessoa.",
+    inApp: true,
+    email: false,
+  },
+  TIMECLOCK_MISSING_OUT: {
+    label: "Saídas por registar",
+    description: "Um turno meu ficou sem saída (esqueci-me de a registar): pedir a correção com a hora a que saí.",
+    inApp: true,
+    email: false,
+  },
 } as const satisfies Record<string, NotificationTypeDef>;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
@@ -81,6 +99,8 @@ export function entityLink(entityType: string, id: string, opts: { serviceCase?:
       return "/leads";
     case "LEAVE_REQUEST":
       return `/ferias?abrir=${id}`;
+    case "TIMECLOCK_CORRECTION":
+      return `/ponto?correcao=${id}`;
     default:
       return "/notificacoes";
   }

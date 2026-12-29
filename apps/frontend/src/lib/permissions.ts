@@ -30,6 +30,7 @@ export const WRITE_AREA_NAMES = [
   "priceLists",
   "returns",
   "leave",
+  "timeclock",
 ] as const;
 
 export type WriteArea = (typeof WRITE_AREA_NAMES)[number];

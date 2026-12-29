@@ -113,6 +113,7 @@ describe("dicionário dos campos (Fase F1)", () => {
       CUSTOMER_RETURN: ["motivo", "observacoes"],
       SUPPLIER_RETURN: ["motivo", "rma", "observacoes", "documento_do_fornecedor"],
       LEAVE_REQUEST: ["observacoes", "nota_da_decisao"],
+      TIMECLOCK_CORRECTION: ["motivo", "nota_da_decisao"],
     });
     for (const list of Object.values(refs)) {
       expect(new Set(list).size).toBe(list.length);

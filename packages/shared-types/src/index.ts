@@ -397,7 +397,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN" | "SUPPLIER_RETURN" | "LEAVE_REQUEST";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN" | "SUPPLIER_RETURN" | "LEAVE_REQUEST" | "TIMECLOCK_CORRECTION";
 
 export type CustomFieldType =
   | "TEXT"
@@ -2151,7 +2151,7 @@ export interface SupplierReturn {
 
 // ---------------------------------------------------------------------------------------------- notificações (10a)
 
-export type NotificationType = "TASK_ASSIGNED" | "TASK_REMINDER" | "APPROVAL_REQUESTED" | "APPROVAL_DECIDED" | "AUTOMATION" | "LEAVE_REQUESTED" | "LEAVE_DECIDED";
+export type NotificationType = "TASK_ASSIGNED" | "TASK_REMINDER" | "APPROVAL_REQUESTED" | "APPROVAL_DECIDED" | "AUTOMATION" | "LEAVE_REQUESTED" | "LEAVE_DECIDED" | "TIMECLOCK_CORRECTION_REQUESTED" | "TIMECLOCK_CORRECTION_DECIDED" | "TIMECLOCK_MISSING_OUT";
 
 export interface NotificationItem {
   id: string;
@@ -2359,4 +2359,100 @@ export interface AbsencePeriod {
   endDate: string;
   startHalf: boolean;
   endHalf: boolean;
+}
+
+// ------------------------------------------------------------------------------------------------- ponto (Fase 10e1)
+
+/** Os registos do ponto. `MISSING_OUT`: saída por registar (marca de um turno esquecido, não é uma hora de saída). */
+export type ClockKind = "IN" | "BREAK_START" | "BREAK_END" | "OUT" | "MISSING_OUT";
+export type ClockPunchKind = Exclude<ClockKind, "MISSING_OUT">;
+export type ClockState = "OFF" | "WORKING" | "BREAK";
+export type ClockSource = "WEB" | "CORRECTION" | "SYSTEM";
+export type ClockCorrectionStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type ClockScope = "mine" | "team" | "all";
+
+export interface ClockPolicy {
+  /** Um turno aberto há mais horas é um esquecimento. */
+  maxShiftHours: number;
+  /** Até quantos dias para trás a própria pessoa pede correções; `null` = sem limite. */
+  correctionMaxDays: number | null;
+}
+
+export interface ClockStatus {
+  state: ClockState;
+  /** O último registo do turno aberto. */
+  since: string | null;
+  shiftStart: string | null;
+  /** O turno aberto passou do máximo (só se pode entrar: marca a saída por registar). */
+  forgotten: boolean;
+  today: { day: string; workedMinutes: number; breakMinutes: number };
+  allowed: ClockPunchKind[];
+  /** Há quem possa decidir as minhas correções. */
+  hasDeciders: boolean;
+  policy: ClockPolicy;
+}
+
+export interface ClockEntry {
+  id: string;
+  kind: ClockKind;
+  at: string;
+  source: ClockSource;
+  createdBy: { id: string; name: string } | null;
+  /** Substituído por uma correção aprovada (já não conta). */
+  replacedByCorrectionId: string | null;
+  pendingCorrectionId: string | null;
+}
+
+export interface ClockDay {
+  day: string;
+  firstIn: string | null;
+  lastOut: string | null;
+  workedMinutes: number;
+  breakMinutes: number;
+  shifts: number;
+  open: boolean;
+  missingOut: boolean;
+  pendingCorrections: number;
+  entries: ClockEntry[];
+}
+
+export interface ClockDays {
+  user: { id: string; name: string };
+  from: string;
+  to: string;
+  days: ClockDay[];
+  totalWorkedMinutes: number;
+  pendingCorrections: number;
+  /** Quem lê é a própria pessoa (pede correções). */
+  canRequest: boolean;
+  /** Quem lê decide as correções desta pessoa (corrige diretamente). */
+  canCorrect: boolean;
+}
+
+export interface ClockCorrection {
+  id: string;
+  user: { id: string; name: string };
+  /** Acrescentar, mudar (ou indicar a saída) ou tirar. */
+  form: "ADD" | "CHANGE" | "REMOVE";
+  replacesEntry: { id: string; kind: ClockKind; at: string } | null;
+  newKind: ClockPunchKind | null;
+  newAt: string | null;
+  /** O dia (Lisboa) da hora nova, ou do registo substituído. */
+  day: string;
+  reason: string;
+  status: ClockCorrectionStatus;
+  requestedBy: { id: string; name: string };
+  decidedBy: { id: string; name: string } | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  canDecide: boolean;
+  canCancel: boolean;
+}
+
+export interface ClockPerson {
+  id: string;
+  name: string;
+  active: boolean;
 }

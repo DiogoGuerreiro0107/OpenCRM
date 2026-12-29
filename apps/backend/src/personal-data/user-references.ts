@@ -87,6 +87,10 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "LeaveRequest", field: "decidedById", kind: "AUTHOR" },
   { model: "LeaveRequest", field: "cancelledById", kind: "AUTHOR" },
   { model: "LeaveLedgerEntry", field: "createdById", kind: "AUTHOR" },
+  // Ponto (Fase 10e1): quem registou (a própria pessoa, ou ao aprovar uma correção), pediu e decidiu.
+  { model: "TimeClockEntry", field: "createdById", kind: "AUTHOR" },
+  { model: "TimeClockCorrection", field: "requestedById", kind: "AUTHOR" },
+  { model: "TimeClockCorrection", field: "decidedById", kind: "AUTHOR" },
 
   // Da própria pessoa.
   { model: "TimeEntry", field: "userId", kind: "SELF" },
@@ -97,6 +101,9 @@ export const USER_REFERENCES: UserReference[] = [
   // nome anónimo).
   { model: "LeaveRequest", field: "userId", kind: "SELF" },
   { model: "LeaveLedgerEntry", field: "userId", kind: "SELF" },
+  // Ponto (Fase 10e1): registos laborais com prazo legal próprio, como as férias.
+  { model: "TimeClockEntry", field: "userId", kind: "SELF" },
+  { model: "TimeClockCorrection", field: "userId", kind: "SELF" },
 ];
 
 /** O nome do delegate do Prisma de um modelo (`SalesOrder` → `salesOrder`). */

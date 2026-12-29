@@ -90,6 +90,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // Férias e ausências (Fase 10d1): pedidos, decisões, saldos, tipos, feriados e política (tudo debaixo de «leave»); as
   // ausências aprovadas aparecem na agenda (Fase 10d2).
   leave: ["leave", "agenda"],
+  // Ponto (Fase 10e1): os registos, os dias e as correções (tudo debaixo de «timeclock»).
+  timeclock: ["timeclock"],
   // Equipamentos dos clientes (Fase 9a); a ficha mostra os contratos e as leituras (9b).
   equipment: ["equipment", "timeline", "contracts"],
   // Contratos e contadores (Fase 9b): os períodos dependem das leituras e dos equipamentos do contrato.

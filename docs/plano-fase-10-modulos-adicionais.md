@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2 e 10d3 feitos a 2026-12-29). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3 e 10e1 feitos a 2026-12-29). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -35,7 +35,9 @@ pacote de cada uma.
 | **10d1 — Férias: pedidos, aprovação e saldos** | Tipos de ausência, feriados, saldo como livro de movimentos, pedidos com meio-dia, aprovação pelo responsável, notificações | 10a, 10b, 10c | Alto |
 | **10d2 — Férias: calendário e mapa** | Calendário da equipa, limite de ausências em simultâneo, ausências na agenda, aviso ao marcar trabalho a quem está ausente, mapa anual exportável | 10d1 | Médio |
 | **10d3 — Férias: fecho do ano** | Transporte e caducidade dos dias não gozados, o primeiro ano de trabalho, os pedidos na saída do colaborador | 10d2 | Médio |
-| **10e — Ponto** | Entradas e saídas (pessoal e quiosque com PIN, sem biometria nem localização), correções auditadas, mapa mensal | 10b, 10c, 10d (feriados) | Alto |
+| **10e1 — Ponto: registos e correções** | Entradas, saídas e pausas pelo próprio (hora do servidor), saídas esquecidas marcadas sem inventar horas, correções pedidas e aprovadas pela hierarquia, área restrita que o Administrador não tem por omissão, leituras por terceiros na auditoria | 10b, 10c | Alto |
+| **10e2 — Ponto: horários e mapa mensal** | Horários por pessoa e tolerâncias, saldo de horas por dia, semana e mês, férias e feriados no mapa, mapa mensal exportável | 10e1, 10d | Alto |
+| **10e3 — Ponto: quiosque com PIN** | Quiosque partilhado na loja com PIN individual (bloqueio por tentativas), sem biometria nem localização | 10e1 | Médio |
 | **10f — Chat** | Canais e mensagens diretas, tempo real por sala, anexos | 10a, 10c | Alto |
 | **10g — Mapas e rotas** | Moradas no mapa, rota do dia das visitas; fornecedor público em desenvolvimento e auto-alojado em produção | — | Médio |
 | **10h — Atendimento** | Caixa multicanal dos pedidos de clientes (email primeiro), atribuição e conversão em assistência | 10a | Alto |
@@ -1146,3 +1148,281 @@ Feito como planeado, com estes acertos:
     admissão, saída do colaborador, configurações), Técnico (pedido depois do prazo, movimentos);
   - imagens Docker, auditoria (5 moderadas, já existentes).
 - **O ensaio da migração numa cópia da base de desenvolvimento não foi feito** (como no 10d1 e no 10d2).
+
+---
+
+## Pacote 10e1 — Ponto: registos e correções (plano, 2026-12-29)
+
+O 10e fica dividido em três, como o 10d:
+- **10e1:** o que cada pessoa regista, os esquecimentos e as correções, e quem vê o quê;
+- **10e2:** os horários, o saldo de horas, as férias e os feriados no mapa, e o mapa mensal exportável;
+- **10e3:** o quiosque partilhado com PIN.
+
+> **Aviso legal.** O registo dos tempos de trabalho é uma obrigação do empregador e um dado pessoal do colaborador.
+> O desenho segue a decisão M3:
+> - sem biometria, sem localização, sem fotografias e sem monitorização;
+> - a hora é sempre a do servidor;
+> - nada se apaga.
+>
+> O prazo de conservação e o desenho final validam-se com um jurista antes de produção.
+
+### Módulo e permissões
+- **O módulo:**
+  - `ponto` — «Marcação de ponto»;
+  - opcional e **desligado por omissão**: guarda dados pessoais dos colaboradores.
+- **A primeira área restrita (privacidade acima do papel, §3.2):**
+  - `timeclock` — «Ponto: gestão»;
+  - deixa ver os registos de todos, decidir as correções de qualquer pessoa, corrigir diretamente em nome de outra
+    pessoa e configurar o ponto;
+  - por omissão só o Backoffice. **O Administrador não a tem por omissão** (decisão a rever);
+  - o Administrador pode dar-se a área em Configurações › Permissões. Fica na auditoria, como qualquer alteração de
+    permissões;
+  - as áreas passam a poder ser marcadas `restricted`. Nessas áreas o Administrador não entra por regra: a sua
+    caixa na matriz desbloqueia-se, e é desligada por omissão.
+- **Registar o próprio ponto e pedir correções é de todos os papéis,** incluindo Leitura apenas: são dados da própria
+  pessoa (`@OwnDataWrite`, como nas férias).
+
+### Modelo
+- **`TimeClockEntry`** (o registo):
+  - a pessoa, o tipo e a hora (UTC, sempre a do servidor);
+  - a origem: `WEB` (o próprio), `CORRECTION` (uma correção aprovada) ou `SYSTEM` (as saídas por registar);
+  - quem registou e a correção que o criou;
+  - os tipos:
+    - `IN` (entrada);
+    - `BREAK_START` e `BREAK_END` (pausa e regresso);
+    - `OUT` (saída);
+    - `MISSING_OUT` (saída por registar: marca um turno esquecido, sem hora de saída);
+  - **nunca se altera nem se apaga** (trigger na base de dados, como os movimentos das férias);
+  - **CHECK:**
+    - a origem `CORRECTION` tem a correção, e as outras não a têm;
+    - `MISSING_OUT` é sempre da origem `SYSTEM`, e a origem `SYSTEM` só regista `MISSING_OUT`.
+- **`TimeClockCorrection`** (a correção):
+  - a pessoa;
+  - o registo que substitui (opcional);
+  - o tipo e a hora novos (opcionais, os dois ou nenhum);
+  - o motivo (obrigatório);
+  - o estado: pendente, aprovada, recusada ou cancelada;
+  - quem pediu, quem decidiu (e quando, com a nota), e quando foi cancelada;
+  - **três formas:**
+    - **acrescentar** um registo em falta: só o tipo e a hora novos;
+    - **mudar** um registo (a hora ou o tipo), ou **indicar a saída** de um turno esquecido: o registo e o tipo e a
+      hora novos;
+    - **tirar** um registo feito por engano: só o registo;
+  - **CHECK:**
+    - tem um registo a substituir ou um tipo novo;
+    - o tipo novo nunca é `MISSING_OUT`;
+  - **índice único parcial:** um registo tem no máximo uma correção pendente ou aprovada.
+- **Os registos que contam** são os que nenhuma correção aprovada substituiu. Aprovar cria o registo novo (origem
+  `CORRECTION`), e o original fica, marcado como substituído.
+- **`TimeClockPolicy`** (uma linha):
+  - **`maxShiftHours`** (por omissão 16; de 4 a 24): um turno aberto há mais tempo é um esquecimento;
+  - **`correctionMaxDays`** (por omissão 31; vazio = sem limite): até quantos dias para trás a própria pessoa pede
+    correções. A hierarquia e a área `timeclock` não têm limite.
+
+### A sequência (regras puras)
+- **Os estados:**
+  - fora → `IN` → a trabalhar;
+  - a trabalhar → `BREAK_START` → em pausa;
+  - em pausa → `BREAK_END` → a trabalhar;
+  - a trabalhar ou em pausa → `OUT` (ou `MISSING_OUT`) → fora.
+- **Qualquer outra passagem é recusada,** com uma mensagem que diz o estado (ex.: «Já tens uma entrada às 08:58»).
+- **Dois registos da mesma pessoa no mesmo minuto** recusam-se.
+- **O dia de um turno** é o dia em Lisboa da entrada: um turno da noite conta no dia em que começou.
+- **Um turno com saída** não passa de `maxShiftHours`.
+
+### Registar (o próprio)
+- `POST /timeclock/punch` com o tipo; a hora é a do servidor.
+- **Fecha a linha da pessoa** (`SELECT … FOR UPDATE`): dois toques ao mesmo tempo não passam os dois.
+- **Um turno aberto há mais de `maxShiftHours` é um esquecimento:**
+  - uma `IN` marca primeiro a saída por registar desse turno (`MISSING_OUT`) e depois entra;
+  - a marca fica no fim do tempo máximo do turno, ou logo a seguir ao último registo dele: é só uma marca, não uma
+    hora de saída (não conta tempo);
+  - as outras recusam-se: «O turno de DD/MM ficou sem saída: pede uma correção».
+
+### Saídas esquecidas (tarefa agendada)
+- **`timeclock.close-forgotten`:** de hora a hora (aos 10 minutos).
+- **O que faz:**
+  - marca `MISSING_OUT` nos turnos abertos há mais de `maxShiftHours` (com a mesma hora da marca);
+  - **nunca inventa uma hora de saída;**
+  - avisa a pessoa (notificação).
+- **Resumo:**
+  - «N saída(s) por registar»;
+  - sem nada a marcar: «Nada a marcar» (passagem sem trabalho, sem registo).
+
+### Os dias (o que se mostra)
+- **Por dia** (o dia da entrada):
+  - a primeira entrada e a última saída;
+  - o tempo trabalhado e as pausas;
+  - os registos, incluindo os substituídos (riscados, com a correção);
+  - o estado:
+    - completo;
+    - em curso (conta até agora);
+    - com saída por registar;
+    - com correções pendentes.
+- **Um troço que acaba numa saída por registar não conta** (a hora não se sabe) até alguém a corrigir.
+- **Os períodos:** no máximo 62 dias por pedido.
+
+### Correções
+- **Pedir:**
+  - quem: a própria pessoa (dentro de `correctionMaxDays`, nunca para o futuro);
+  - a hora nova escreve-se em hora de Lisboa:
+    - uma hora que não existe na mudança da hora (ex.: 01:30 do último domingo de março) recusa-se;
+    - uma hora que existe duas vezes (o último domingo de outubro) é a primeira (a de verão);
+  - **a sequência que ficaria tem de ser válida** (as mesmas regras). Também se valida outra vez ao aprovar: entretanto
+    pode ter mudado;
+  - uma saída por registar só se corrige com a hora da saída (não se tira);
+  - fica pendente e avisa quem decide.
+- **Quem decide:**
+  - quem está acima na hierarquia (direto ou indireto) e quem tem a área `timeclock`;
+  - **nunca o próprio, e o Administrador só se tiver a área** (privacidade acima do papel);
+  - sem ninguém que possa decidir, a correção fica pendente. A página avisa: «Ninguém pode decidir as tuas correções:
+    o Administrador tem de dar a área «Ponto: gestão» a alguém». **Não se aprova sozinha,** ao contrário das férias:
+    seria a própria pessoa a mexer no seu registo. Decisão a rever.
+- **Quem é avisado:**
+  - o responsável direto, se estiver ativo;
+  - senão, quem tem a área `timeclock` (ativos, sem o próprio).
+- **Aprovar:**
+  - volta a validar;
+  - cria o registo novo (se houver) e substitui o antigo (se houver).
+- **Recusar** pede uma nota.
+- **Cancelar:** quem pediu, enquanto estiver pendente.
+- **Corrigir em nome de outra pessoa** (quem pode decidir as correções dela):
+  - fica logo aprovada;
+  - avisa a pessoa.
+- **Na auditoria:** `timeclock.correction_applied` sempre que uma correção passa a contar (aprovada ou direta), com a
+  pessoa e a forma.
+
+### Quem vê o quê
+- **Cada pessoa:** os seus registos e correções.
+- **Quem tem pessoas abaixo:** os da equipa (diretos e indiretos).
+- **Quem tem a área `timeclock`:** os de todos.
+- **O Administrador:** como qualquer outra pessoa (os seus e os da sua equipa), salvo se se der a área.
+- **Uma correção que não se vê dá 404.**
+- **Ver os registos de outra pessoa fica na auditoria** (`timeclock.viewed`, com a pessoa e o período):
+  - no máximo uma vez por pessoa vista, por quem vê e por dia;
+  - pedir uma correção, ou decidi-la, não conta como leitura detalhada.
+
+### Notificações (catálogo da 10a)
+- **`TIMECLOCK_CORRECTION_REQUESTED`** — «Correções do ponto da minha equipa»: uma correção pedida para decidir.
+- **`TIMECLOCK_CORRECTION_DECIDED`** — «As minhas correções do ponto»: outra pessoa aprovou ou recusou uma correção
+  minha, ou corrigiu o meu ponto.
+- **`TIMECLOCK_MISSING_OUT`** — «Saídas por registar»: o meu turno ficou sem saída.
+- **As ligações:** `/ponto?correcao=<id>` e `/ponto?dia=<AAAA-MM-DD>`.
+
+### Campos configuráveis (Fase F)
+- **No dicionário dos campos:** a correção (`TIMECLOCK_CORRECTION`), com o motivo e a nota da decisão. As regras dos
+  campos aplicam-se nas gravações.
+- **Campos personalizados nas correções:**
+  - escreve quem pediu, enquanto estiver pendente, e quem tem a área `timeclock`;
+  - leem as mesmas pessoas que veem a correção.
+
+### Dados pessoais (10c)
+- **Referências a utilizadores:**
+  - a pessoa do registo e da correção: `SELF`;
+  - quem registou, pediu e decidiu: `AUTHOR`.
+- **Exportação de um colaborador:** leva os registos e as correções.
+- **Anonimização:**
+  - os registos e as correções ficam, com o nome anónimo: são registos laborais com prazo legal próprio;
+  - por isso também ficam fora dos prazos de conservação do 10c2.
+- **Na saída de um colaborador:**
+  - as correções pendentes dele ficam: são sobre o passado e ainda se decidem;
+  - um turno aberto fecha-se pela tarefa agendada, como qualquer outro.
+
+### API (módulo `ponto`)
+- **O próprio:**
+  - `GET /timeclock/status`: o estado, desde quando, o trabalhado hoje e o que pode registar a seguir;
+  - `POST /timeclock/punch`.
+- **Os dias e as pessoas:**
+  - `GET /timeclock/days?userId=&from=&to=`;
+  - `GET /timeclock/people`: as pessoas que quem lê pode ver.
+- **Correções:**
+  - `GET /timeclock/corrections`: `scope=mine|team|all`, `status`, `userId` e o cursor;
+  - `GET /timeclock/corrections/to-decide`;
+  - `GET /timeclock/corrections/:id`;
+  - `POST /timeclock/corrections`;
+  - `POST /timeclock/corrections/:id/approve`, `/reject` e `/cancel`.
+- **Configuração** (área `timeclock`): `GET` e `PUT /timeclock/policy`.
+
+### Interface
+- **Menu «Ponto»:**
+  - **«O meu ponto»:**
+    - o estado (fora / a trabalhar desde HH:MM / em pausa desde HH:MM), o trabalhado hoje e os botões do que se pode
+      registar a seguir;
+    - os dias do mês: entrada, saída, pausas, trabalhado e estado; ao abrir um dia, os registos;
+    - «Pedir correção» num registo (mudar, tirar, indicar a saída) e num dia (acrescentar);
+    - as minhas correções;
+  - **«Equipa»** (só para quem tem equipa ou a área):
+    - primeiro, as correções que a pessoa pode decidir, com «Aprovar» e «Recusar» (com nota);
+    - depois, uma pessoa e o mês (com o aviso de que a consulta fica registada) e as correções com filtros;
+    - «Corrigir» em nome da pessoa.
+- **Configurações › Ponto** (área `timeclock`): a política.
+- **Configurações › Permissões:**
+  - a área restrita mostra «Restrita»;
+  - a caixa do Administrador desbloqueia-se nessa área.
+
+### Fora do 10e1
+- **Para o 10e2:**
+  - os horários, as tolerâncias e o saldo de horas;
+  - as férias, as ausências e os feriados no mapa;
+  - o mapa mensal exportável (CSV).
+- **Para o 10e3:** o quiosque com PIN.
+- **Fora da v1:** a localização no registo (desligada até haver validação jurídica) e o processamento salarial.
+
+### Migração
+- **Tabelas novas:**
+  - `TimeClockPolicy` (com a linha por omissão);
+  - `TimeClockEntry` (com o trigger que impede alterar e apagar);
+  - `TimeClockCorrection`.
+- **Enumerações, CHECK e índices únicos parciais.**
+- Nada muda nas tabelas existentes.
+
+### Validação prevista
+- **Unitários:**
+  - a sequência (todas as passagens, o mesmo minuto, o turno longo);
+  - os dias (pausas, turno da noite, em curso, saída por registar, substituídos);
+  - aplicar uma correção à sequência;
+  - a hora de Lisboa (a mudança da hora nos dois sentidos);
+  - quem decide e quem é avisado;
+  - a área restrita (o Administrador fora por omissão, a caixa desbloqueada);
+  - o catálogo das notificações, das tarefas, das referências a utilizadores e a cobertura dos controllers.
+- **e2e:**
+  - registar (a sequência, os toques ao mesmo tempo, o turno esquecido na entrada seguinte);
+  - a tarefa agendada;
+  - as três formas de correção (pedir, aprovar, recusar, cancelar, validar outra vez ao aprovar, o limite de dias);
+  - quem decide (o responsável, a área, o Administrador sem a área recusado, o próprio recusado);
+  - corrigir em nome de outra pessoa;
+  - quem vê (o próprio, a equipa, a área, o Administrador sem a área, o 404) e a auditoria das leituras (uma por
+    dia);
+  - os campos personalizados e as regras;
+  - as notificações;
+  - o módulo desligado (404);
+  - a exportação do colaborador;
+  - o trigger, os CHECK e os índices únicos.
+- **Prova por mutação, browser e Docker.**
+
+### Execução do 10e1 (2026-12-29)
+Feito como planeado, com estes acertos:
+- **A página** tem três separadores: «O meu ponto», «A minha equipa» (ou «As pessoas», para quem tem a área; só aparece
+  a quem vê outras pessoas) e «Correções» (as minhas, as da equipa e, com a área, todas). As correções a decidir ficam
+  num quadro acima dos separadores, à vista em qualquer um.
+- **O limite de dias para trás verifica-se antes da sequência:** quem pede uma correção antiga recebe a mensagem do
+  limite, e não um erro de sequência. Conta o dia novo e o dia do registo corrigido.
+- **A descrição de uma correção** à saída por registar não mostra a hora da marca (não é uma hora de saída).
+- **Ler a política** (duas regras, sem dados pessoais) é de todos; alterá-la é da área.
+- **Um turno esquecido ainda por marcar** (a tarefa corre de hora a hora) conta como «em curso» até ser marcado; o
+  aviso no estado diz que passou do tempo máximo.
+- **Validação:**
+  - unitários 676/676;
+  - e2e completo 845/846 (74 suites): o que falhou era a lista das áreas por omissão do Backoffice, que não tinha a
+    área nova; atualizada, o ficheiro das permissões passou (8/8);
+  - prova por mutação 78/79: a que sobrevive é equivalente (a tarefa só marca turnos esquecidos; sem essa
+    verificação a marca ficaria no futuro e já não se grava). Três que sobreviviam na primeira passagem ganharam
+    testes: o fecho da linha da pessoa (provado com uma transação que a segura), um registo tirado deixar de contar
+    no estado, e a saída por registar não se registar à mão;
+  - sem deriva entre o schema e as migrações;
+  - browser: Técnico (os dias, a saída por registar, pedir a correção), Comercial com equipa (o turno esquecido,
+    aprovar, os dias da equipa com o registo substituído riscado), Administrador sem a área (só a sua cadeia, sem
+    Configurações › Ponto, a caixa «Restrita» desbloqueada nas permissões), Backoffice (a política com os limites,
+    recusar com nota, corrigir em nome da pessoa, o aviso de que ninguém decide as suas correções);
+  - imagens Docker, auditoria (5 moderadas, já existentes).
+- **O ensaio da migração numa cópia da base de desenvolvimento não foi feito** (como no 10d1, 10d2 e 10d3).

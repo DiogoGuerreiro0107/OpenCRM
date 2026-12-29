@@ -169,6 +169,19 @@ export class PersonalDataService {
           orderBy: [{ year: "desc" }, { createdAt: "asc" }],
         }),
       },
+      // Ponto (Fase 10e1), também com o módulo desligado: os registos (com os substituídos) e as correções.
+      timeclock: {
+        entries: await this.prisma.timeClockEntry.findMany({
+          where: { userId: id },
+          select: { id: true, kind: true, at: true, source: true, createdAt: true },
+          orderBy: [{ at: "desc" }, { id: "asc" }],
+        }),
+        corrections: await this.prisma.timeClockCorrection.findMany({
+          where: { userId: id },
+          select: { replacesEntryId: true, newKind: true, newAt: true, reason: true, status: true, decisionNote: true, decidedAt: true, cancelledAt: true, createdAt: true },
+          orderBy: { createdAt: "desc" },
+        }),
+      },
       audit: {
         byUser: await this.prisma.auditEvent.findMany({
           where: { actorId: id },

@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias" | "ponto";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -455,6 +455,16 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     // Precisa de ser configurado (feriados, dias por ano) e guarda dados pessoais dos colaboradores.
     defaultEnabled: false,
     permissions: ["data:leave:write", "jobs:schedule"],
+  },
+  {
+    id: "ponto",
+    label: "Marcação de ponto",
+    description:
+      "Entradas, saídas e pausas de cada pessoa com a hora do servidor (sem biometria nem localização), as saídas esquecidas marcadas sem inventar horas e as correções pedidas e aprovadas pela hierarquia. Os registos nunca se apagam.",
+    dependsOn: [],
+    // Guarda dados pessoais dos colaboradores (e tem regras legais a validar): liga-se quando for preciso.
+    defaultEnabled: false,
+    permissions: ["data:timeclock:write", "jobs:schedule"],
   },
 ];
 
