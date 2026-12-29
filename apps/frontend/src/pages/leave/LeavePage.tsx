@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { LeaveRequest, LeaveScope, LeaveStatus } from "@opencrm/shared-types";
-import { LEAVE_STATUS_LABEL, formatLeaveDays, formatLeavePeriod, getLeaveBalances, getLeaveRequest, listLeaveRequests, listLeaveToDecide } from "@/lib/leave-api";
+import { LEAVE_STATUS_LABEL, downloadLeaveMap, formatLeaveDays, formatLeavePeriod, getLeaveBalances, getLeaveRequest, listLeaveRequests, listLeaveToDecide } from "@/lib/leave-api";
+import { errorMessage } from "@/lib/errors";
 import { LoadMore, usePagedList } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -10,13 +11,14 @@ import { Select } from "@/components/ui/select";
 import { LeaveDetailDialog } from "./LeaveDetailDialog";
 import { LeaveRequestDialog } from "./LeaveRequestDialog";
 import { LeaveBalancesTab } from "./LeaveBalancesTab";
+import { LeaveCalendarTab } from "./LeaveCalendarTab";
 import { LeaveStatusBadge, LeaveTypeLabel, currentYear, useManagesLeave, yearOptions } from "./leave-ui";
 
-type Tab = LeaveScope | "balances";
+type Tab = LeaveScope | "calendar" | "balances";
 
 /**
  * Página «Férias» (Fase 10d1): os meus pedidos e o meu saldo, os da equipa (quem está abaixo de mim), todos (a gestão
- * das férias) e os saldos. O que espera a minha decisão aparece em cima.
+ * das férias), o calendário da equipa e o mapa anual (Fase 10d2) e os saldos. O que espera a minha decisão aparece em cima.
  */
 export function LeavePage() {
   const manages = useManagesLeave();
@@ -25,6 +27,8 @@ export function LeavePage() {
   const [status, setStatus] = useState<"" | LeaveStatus>("");
   const [open, setOpen] = useState<LeaveRequest | null>(null);
   const [asking, setAsking] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   // `?abrir=<id>` (a ligação das notificações): abre o pedido e tira o parâmetro do endereço.
   const [params, setParams] = useSearchParams();
@@ -42,14 +46,28 @@ export function LeavePage() {
 
   const toDecide = useQuery({ queryKey: ["leave", "to-decide"], queryFn: listLeaveToDecide });
   const mineBalance = useQuery({ queryKey: ["leave", "balances", year, "mine"], queryFn: () => getLeaveBalances(year, "mine"), enabled: tab === "mine" });
-  const scope = tab === "balances" ? "mine" : tab;
+  const listing = tab === "mine" || tab === "team" || tab === "all";
+  const scope: LeaveScope = listing ? tab : "mine";
   const filters = { scope, year, ...(status ? { status } : {}) };
-  const list = usePagedList(["leave", "requests", filters], (cursor) => listLeaveRequests({ ...filters, cursor }), { enabled: tab !== "balances" });
+  const list = usePagedList(["leave", "requests", filters], (cursor) => listLeaveRequests({ ...filters, cursor }), { enabled: listing });
+  const openById = (id: string) => getLeaveRequest(id).then(setOpen, () => undefined);
+  const exportMap = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      await downloadLeaveMap(year, scope);
+    } catch (err) {
+      setExportError(errorMessage(err, "Não foi possível exportar o mapa."));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const tabs: Array<{ value: Tab; label: string }> = [
     { value: "mine", label: "As minhas" },
     { value: "team", label: "Da minha equipa" },
     ...(manages ? [{ value: "all" as Tab, label: "Todas" }] : []),
+    { value: "calendar", label: "Calendário" },
     { value: "balances", label: "Saldos" },
   ];
   const me = mineBalance.data?.rows[0];
@@ -94,34 +112,44 @@ export function LeavePage() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Select aria-label="Ano" value={String(year)} onChange={(e) => setYear(Number(e.target.value))} className="w-28">
-          {yearOptions().map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </Select>
-        {tab !== "balances" && (
-          <Select aria-label="Estado" value={status} onChange={(e) => setStatus(e.target.value as "" | LeaveStatus)} className="w-44">
-            <option value="">Todos os estados</option>
-            {(Object.keys(LEAVE_STATUS_LABEL) as LeaveStatus[]).map((s) => (
-              <option key={s} value={s}>
-                {LEAVE_STATUS_LABEL[s]}
+      {tab === "calendar" ? (
+        <LeaveCalendarTab manages={manages} onOpen={openById} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Select aria-label="Ano" value={String(year)} onChange={(e) => setYear(Number(e.target.value))} className="w-28">
+            {yearOptions().map((y) => (
+              <option key={y} value={y}>
+                {y}
               </option>
             ))}
           </Select>
-        )}
-        {tab === "mine" && me && (
-          <p className="text-sm">
-            Férias de {year}: saldo <strong>{formatLeaveDays(me.balance)}</strong>
-            {me.pending > 0 && `, ${formatLeaveDays(me.pending)} pendentes`} — disponíveis <strong>{formatLeaveDays(me.available)}</strong>
-            {me.granted === null && <span className="text-muted-foreground"> (os dias do ano ainda não foram atribuídos)</span>}
-          </p>
-        )}
-      </div>
+          {listing && (
+            <Select aria-label="Estado" value={status} onChange={(e) => setStatus(e.target.value as "" | LeaveStatus)} className="w-44">
+              <option value="">Todos os estados</option>
+              {(Object.keys(LEAVE_STATUS_LABEL) as LeaveStatus[]).map((s) => (
+                <option key={s} value={s}>
+                  {LEAVE_STATUS_LABEL[s]}
+                </option>
+              ))}
+            </Select>
+          )}
+          {tab === "mine" && me && (
+            <p className="text-sm">
+              Férias de {year}: saldo <strong>{formatLeaveDays(me.balance)}</strong>
+              {me.pending > 0 && `, ${formatLeaveDays(me.pending)} pendentes`} — disponíveis <strong>{formatLeaveDays(me.available)}</strong>
+              {me.granted === null && <span className="text-muted-foreground"> (os dias do ano ainda não foram atribuídos)</span>}
+            </p>
+          )}
+          {listing && (
+            <Button variant="outline" size="sm" className="ml-auto" disabled={exporting} onClick={exportMap} title="Uma linha por ausência aprovada do ano (CSV para o Excel)">
+              Exportar o mapa de {year}
+            </Button>
+          )}
+          {exportError && <p className="w-full text-sm text-red-700">{exportError}</p>}
+        </div>
+      )}
 
-      {tab === "balances" ? (
+      {tab === "calendar" ? null : tab === "balances" ? (
         <LeaveBalancesTab year={year} />
       ) : (
         <>

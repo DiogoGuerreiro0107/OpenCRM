@@ -41,13 +41,16 @@ function PolicyCard() {
   const { data } = useQuery({ queryKey: ["leave", "policy"], queryFn: getLeavePolicy });
   const [annualDays, setAnnualDays] = useState("");
   const [allowNegative, setAllowNegative] = useState(false);
+  const [limit, setLimit] = useState("");
   useEffect(() => {
     if (!data) return;
     setAnnualDays(String(data.annualDays).replace(".", ","));
     setAllowNegative(data.allowNegative);
+    setLimit(data.maxAbsentPerTeam ? String(data.maxAbsentPerTeam) : "");
   }, [data]);
   const save = useMutation({
-    mutationFn: () => updateLeavePolicy({ annualDays: Number(annualDays.replace(",", ".")), allowNegative }),
+    mutationFn: () =>
+      updateLeavePolicy({ annualDays: Number(annualDays.replace(",", ".")), allowNegative, maxAbsentPerTeam: limit.trim() ? Number(limit.trim()) : null }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["leave"] }),
   });
   return (
@@ -74,6 +77,15 @@ function PolicyCard() {
             <input type="checkbox" checked={allowNegative} onChange={(e) => setAllowNegative(e.target.checked)} />
             Permitir pedir mais dias do que o saldo (fica negativo)
           </label>
+          <div className="flex items-center gap-3">
+            <Label htmlFor="leave-limit" className="w-52 shrink-0">
+              Máximo de ausentes por equipa
+            </Label>
+            <Input id="leave-limit" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} className="w-24 text-right" placeholder="sem limite" />
+            <span className="text-muted-foreground">
+              no mesmo dia útil, entre quem tem o mesmo responsável direto; verifica-se ao aprovar (a doença e o que a gestão regista não são travados)
+            </span>
+          </div>
           {save.isError && <p className="text-red-700">{errorMessage(save.error, "Não foi possível guardar.")}</p>}
           {save.isSuccess && <p className="text-green-700">Guardado.</p>}
           <Button type="submit" disabled={save.isPending || !data}>

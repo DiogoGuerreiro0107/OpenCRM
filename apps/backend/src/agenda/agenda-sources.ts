@@ -45,6 +45,11 @@ export interface AgendaQuery {
   taskAssignees: string[] | null;
   /** «As minhas» / «Da minha equipa» nas leads (só as com responsável); `null` = sem filtro. */
   mine: string[] | null;
+  /**
+   * Férias (Fase 10d2): as pessoas cujas ausências quem lê vê (`null` = todas, a gestão), quem lê e se é a gestão
+   * (os tipos reservados mostram-se como «Ausência» a quem não é a pessoa nem a gestão).
+   */
+  leave: { users: string[] | null; viewerId: string | null; manages: boolean };
 }
 
 export interface AgendaSource {
@@ -149,6 +154,54 @@ export const AGENDA_SOURCES = {
         assignee: l.responsavel,
       }));
       return { entries, countsByDay: countsOf(rows) };
+    },
+  },
+  /** Ausências aprovadas (Fase 10d2): uma entrada de dia inteiro por cada dia do período. */
+  LEAVE: {
+    label: "Ausências",
+    module: "ferias",
+    filtersByType: false,
+    fetch: async (prisma, q) => {
+      const assignee = q.assigneeId ? Prisma.sql`AND r."userId" = ${q.assigneeId}` : Prisma.empty;
+      const scope = inAssignees(`r."userId"`, q.leave.users);
+      const mine = inAssignees(`r."userId"`, q.mine);
+      const rows = await prisma.$queryRaw<Ranked[]>`
+        SELECT id, day, n FROM (
+          SELECT r.id, to_char(g.d, 'YYYY-MM-DD') AS day,
+            row_number() OVER (PARTITION BY g.d ORDER BY u.name, r.id) AS rn,
+            count(*) OVER (PARTITION BY g.d) AS n
+          FROM "LeaveRequest" r
+          JOIN "User" u ON u.id = r."userId"
+          CROSS JOIN LATERAL generate_series(GREATEST(r."startDate", ${q.fromDay}::date), LEAST(r."endDate", ${q.toDay}::date), interval '1 day') AS g(d)
+          WHERE r.status = 'APPROVED' AND r."startDate" <= ${q.toDay}::date AND r."endDate" >= ${q.fromDay}::date ${assignee} ${scope} ${mine}
+        ) x
+        WHERE rn <= ${q.perDay}`;
+      const requests = await prisma.leaveRequest.findMany({
+        where: { id: { in: [...new Set(rows.map((r) => r.id))] } },
+        select: { id: true, userId: true, user: { select: { id: true, name: true } }, type: { select: { name: true, sensitive: true } } },
+      });
+      const byId = new Map(requests.map((r) => [r.id, r]));
+      const entries = rows.map((row): AgendaEntry => {
+        const r = byId.get(row.id)!;
+        const hidden = r.type.sensitive && r.userId !== q.leave.viewerId && !q.leave.manages;
+        return {
+          source: "LEAVE",
+          id: r.id,
+          title: `${hidden ? "Ausência" : r.type.name}: ${r.user.name}`,
+          day: row.day,
+          start: `${row.day}T00:00:00.000Z`,
+          end: null,
+          kind: "date",
+          closed: false,
+          cancelled: false,
+          type: null,
+          assignee: r.user,
+        };
+      });
+      // A contagem é por dia: as linhas trazem-na (`n`), uma vez por dia basta.
+      const counts: Record<string, number> = {};
+      for (const row of rows) counts[row.day] = Number(row.n);
+      return { entries, countsByDay: counts };
     },
   },
 } satisfies Record<string, AgendaSource>;

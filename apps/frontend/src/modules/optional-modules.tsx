@@ -191,6 +191,8 @@ export const leaveModule: FrontendModule = {
     { path: "/ferias", page: lazy(() => import("@/pages/leave/LeavePage").then((m) => ({ default: m.LeavePage }))) },
     { path: "/configuracoes/ferias", writeArea: "leave", page: lazy(() => import("@/pages/settings/LeaveSettingsPage").then((m) => ({ default: m.LeaveSettingsPage }))) },
   ],
+  // As ausências aprovadas na agenda (Fase 10d2).
+  agendaSources: [{ id: "LEAVE", label: "Ausências", open: lazy(() => import("@/pages/agenda/openers").then((m) => ({ default: m.LeaveOpener }))) }],
 };
 
 /**

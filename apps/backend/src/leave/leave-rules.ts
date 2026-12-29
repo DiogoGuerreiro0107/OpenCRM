@@ -132,3 +132,50 @@ export function notifyTargets(people: readonly PersonLike[], requesterId: string
   if (manager?.active && manager.id !== requesterId) return [manager.id];
   return people.filter((p) => p.active && p.role === "ADMINISTRADOR" && p.id !== requesterId).map((p) => p.id);
 }
+
+// ------------------------------------------------------------------------------------------------- limite por equipa
+
+export interface AbsenceSpan {
+  userId: string;
+  start: Date;
+  end: Date;
+}
+
+export interface CrowdedDay {
+  day: string;
+  /** O responsável direto da equipa. */
+  managerId: string;
+  userIds: string[];
+}
+
+/**
+ * Os dias úteis em que uma equipa (quem tem o mesmo responsável direto) tem mais de `limit` pessoas ausentes (Fase
+ * 10d2). Quem não tem responsável não entra em nenhuma equipa. `range` corta os períodos (ex.: o mês do calendário).
+ */
+export function crowdedDays(
+  spans: readonly AbsenceSpan[],
+  managerOf: ReadonlyMap<string, string | null>,
+  limit: number,
+  holidays: ReadonlySet<string>,
+  range?: { from: Date; to: Date },
+): CrowdedDay[] {
+  const byKey = new Map<string, { day: string; managerId: string; users: Set<string> }>();
+  for (const s of spans) {
+    const managerId = managerOf.get(s.userId);
+    if (!managerId) continue;
+    const start = range && s.start < range.from ? range.from : s.start;
+    const end = range && s.end > range.to ? range.to : s.end;
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+      if (!counts(d, "WORKING_DAYS", holidays)) continue;
+      const day = dayKey(d);
+      const key = `${day}|${managerId}`;
+      const entry = byKey.get(key) ?? { day, managerId, users: new Set<string>() };
+      entry.users.add(s.userId);
+      byKey.set(key, entry);
+    }
+  }
+  return [...byKey.values()]
+    .filter((e) => e.users.size > limit)
+    .map((e) => ({ day: e.day, managerId: e.managerId, userIds: [...e.users].sort() }))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.managerId.localeCompare(b.managerId));
+}

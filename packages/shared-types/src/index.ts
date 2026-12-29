@@ -837,7 +837,7 @@ export interface MenuSettings {
 }
 
 /** Fontes da agenda (Fase 2d). Cada módulo pode acrescentar a sua (backend: src/agenda/agenda-sources.ts). */
-export type AgendaSourceId = "WORK_ITEM" | "LEAD_NEXT_ACTION";
+export type AgendaSourceId = "WORK_ITEM" | "LEAD_NEXT_ACTION" | "LEAVE";
 
 export interface AgendaEntry {
   source: AgendaSourceId;
@@ -2278,4 +2278,43 @@ export interface Holiday {
 export interface LeavePolicy {
   annualDays: number;
   allowNegative: boolean;
+  /** Máximo de pessoas da mesma equipa ausentes no mesmo dia útil, verificado ao aprovar (Fase 10d2); `null` = sem limite. */
+  maxAbsentPerTeam: number | null;
+}
+
+/** Calendário da equipa (Fase 10d2). */
+export interface LeaveCalendar {
+  from: string;
+  to: string;
+  people: Array<{ id: string; name: string; managerId: string | null }>;
+  holidays: Array<{ date: string; name: string }>;
+  absences: Array<{
+    id: string;
+    userId: string;
+    /** `null`: um tipo reservado que quem lê não vê (aparece como «Ausência»). */
+    type: { name: string; color: string } | null;
+    startDate: string;
+    endDate: string;
+    startHalf: boolean;
+    endHalf: boolean;
+    days: number;
+    status: "PENDING" | "APPROVED";
+  }>;
+  limit: number | null;
+  /** Dias úteis em que uma equipa (o mesmo responsável direto) passa o limite. */
+  crowded: Array<{ day: string; managerId: string; userIds: string[] }>;
+}
+
+/** Colegas da mesma equipa ausentes no período de um pedido (Fase 10d2). */
+export interface LeaveOverlaps {
+  limit: number | null;
+  items: LeaveRequest[];
+}
+
+/** Um período aprovado de ausência, sem o tipo (o aviso ao marcar trabalho, Fase 10d2). */
+export interface AbsencePeriod {
+  startDate: string;
+  endDate: string;
+  startHalf: boolean;
+  endHalf: boolean;
 }

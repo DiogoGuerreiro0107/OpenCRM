@@ -121,6 +121,37 @@ export class LeaveBalancesQueryDto {
   year?: number;
 }
 
+/** Calendário da equipa (Fase 10d2): no máximo `LEAVE_CALENDAR_MAX_DAYS` dias. */
+export const LEAVE_CALENDAR_MAX_DAYS = 62;
+
+class DayRangeDto {
+  @IsString()
+  @Matches(DAY, { message: DAY_MESSAGE })
+  from!: string;
+
+  @IsString()
+  @Matches(DAY, { message: DAY_MESSAGE })
+  to!: string;
+}
+
+export class LeaveCalendarQueryDto extends DayRangeDto {
+  @IsOptional()
+  @IsIn(LEAVE_SCOPES, { message: "Âmbito inválido" })
+  scope?: LeaveScope;
+}
+
+/** As ausências aprovadas de uma pessoa num intervalo (o aviso ao marcar trabalho, Fase 10d2). */
+export class LeaveAbsentQueryDto extends DayRangeDto {
+  @IsUUID("4", { message: "Pessoa inválida" })
+  userId!: string;
+}
+
+export class LeaveMapQueryDto extends YearDto {
+  @IsOptional()
+  @IsIn(LEAVE_SCOPES, { message: "Âmbito inválido" })
+  scope?: LeaveScope;
+}
+
 export class LeaveLedgerQueryDto extends YearDto {
   @IsUUID("4", { message: "Pessoa inválida" })
   userId!: string;
@@ -258,4 +289,11 @@ export class UpdateLeavePolicyDto {
 
   @IsBoolean()
   allowNegative!: boolean;
+
+  /** Máximo de pessoas da mesma equipa ausentes no mesmo dia (Fase 10d2); `null` = sem limite; sem o campo, fica. */
+  @IsOptional()
+  @IsInt({ message: "O limite de ausências tem de ser um número inteiro" })
+  @Min(1, { message: "O limite de ausências tem de ser pelo menos 1 (vazio = sem limite)" })
+  @Max(1000, { message: "O limite de ausências tem no máximo 1000" })
+  maxAbsentPerTeam?: number | null;
 }

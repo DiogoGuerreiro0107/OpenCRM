@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LeaveRequest } from "@opencrm/shared-types";
-import { decideLeaveRequest, formatLeaveDays, formatLeavePeriod } from "@/lib/leave-api";
+import { decideLeaveRequest, formatLeaveDays, formatLeavePeriod, getLeaveOverlaps } from "@/lib/leave-api";
 import { useAuth } from "@/lib/AuthContext";
 import { useCanWrite } from "@/lib/useCanWrite";
 import { errorMessage } from "@/lib/errors";
@@ -38,6 +38,9 @@ export function LeaveDetailDialog({ request, onClose }: { request: LeaveRequest;
     },
   });
   const r = current;
+  // Os colegas da mesma equipa ausentes no mesmo período (Fase 10d2): ajuda quem decide.
+  const open = r.status === "PENDING" || r.status === "APPROVED";
+  const overlaps = useQuery({ queryKey: ["leave", "overlaps", r.id], queryFn: () => getLeaveOverlaps(r.id), enabled: open });
   // Os campos personalizados escreve-os quem pediu (enquanto está pendente) e a gestão (entity-registry.ts no backend).
   const canWriteFields = dailyWork && (manages || (r.user.id === user?.id && r.status === "PENDING"));
   const fieldsNotice = dailyWork && r.user.id === user?.id && r.status !== "PENDING" ? "O pedido já não está pendente: só a gestão das férias altera estes campos." : undefined;
@@ -105,6 +108,31 @@ export function LeaveDetailDialog({ request, onClose }: { request: LeaveRequest;
             </>
           )}
         </dl>
+
+        {open && overlaps.data && (overlaps.data.items.length > 0 || (r.canDecide && overlaps.data.limit)) && (
+          <section className="space-y-1 rounded-md border border-border bg-muted/30 p-3" aria-label="Colegas ausentes no mesmo período">
+            <h3 className="font-medium">Na mesma equipa, no mesmo período</h3>
+            {overlaps.data.items.length === 0 ? (
+              <p className="text-muted-foreground">Ninguém.</p>
+            ) : (
+              <ul className="space-y-1">
+                {overlaps.data.items.map((o) => (
+                  <li key={o.id} className="flex flex-wrap items-center gap-x-2">
+                    <strong>{o.user.name}</strong>
+                    <LeaveTypeLabel type={o.type} />
+                    <span>{formatLeavePeriod(o)}</span>
+                    {o.status === "PENDING" && <span className="text-muted-foreground">(pendente)</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {overlaps.data.limit && (
+              <p className="text-xs text-muted-foreground">
+                Limite: {overlaps.data.limit} {overlaps.data.limit === 1 ? "pessoa ausente" : "pessoas ausentes"} da mesma equipa ao mesmo tempo (só contam as aprovadas, nos dias úteis).
+              </p>
+            )}
+          </section>
+        )}
 
         {action ? (
           <form

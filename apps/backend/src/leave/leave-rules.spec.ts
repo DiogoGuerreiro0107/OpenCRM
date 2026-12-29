@@ -1,4 +1,4 @@
-import { canDecide, chainAbove, countLeaveDays, deciders, easterSunday, nationalHolidays, notifyTargets, parseDay, PersonLike } from "./leave-rules";
+import { canDecide, chainAbove, countLeaveDays, crowdedDays, deciders, easterSunday, nationalHolidays, notifyTargets, parseDay, PersonLike } from "./leave-rules";
 
 const d = (s: string) => parseDay(s)!;
 const count = (start: string, end: string, extra: Partial<Parameters<typeof countLeaveDays>[0]> = {}) =>
@@ -95,5 +95,34 @@ describe("quem decide", () => {
     expect(notifyTargets(people, "duarte")).toEqual(["carla"]);
     expect(notifyTargets(people, "eva")).toEqual(["ana"]);
     expect(notifyTargets(people.map((p) => (p.id === "carla" ? { ...p, active: false } : p)), "duarte")).toEqual(["ana"]);
+  });
+});
+
+describe("crowdedDays (limite por equipa, 10d2)", () => {
+  // 2031-06-09 é segunda-feira; 14 e 15 são fim de semana.
+  const managers = new Map<string, string | null>([["a", "m"], ["b", "m"], ["c", "m"], ["x", "n"], ["solo", null]]);
+  const span = (userId: string, start: string, end: string) => ({ userId, start: d(start), end: d(end) });
+
+  it("marca só os dias úteis em que a equipa passa o limite", () => {
+    const spans = [span("a", "2031-06-09", "2031-06-13"), span("b", "2031-06-11", "2031-06-16"), span("x", "2031-06-11", "2031-06-11")];
+    expect(crowdedDays(spans, managers, 2, new Set())).toEqual([]);
+    expect(crowdedDays(spans, managers, 1, new Set())).toEqual([
+      { day: "2031-06-11", managerId: "m", userIds: ["a", "b"] },
+      { day: "2031-06-12", managerId: "m", userIds: ["a", "b"] },
+      { day: "2031-06-13", managerId: "m", userIds: ["a", "b"] },
+    ]);
+  });
+
+  it("os feriados não contam, quem não tem responsável não entra, e a mesma pessoa conta uma vez", () => {
+    const spans = [span("a", "2031-06-11", "2031-06-12"), span("a", "2031-06-12", "2031-06-12"), span("b", "2031-06-11", "2031-06-12"), span("solo", "2031-06-11", "2031-06-12")];
+    expect(crowdedDays(spans, managers, 1, new Set(["2031-06-11"])).map((c) => c.day)).toEqual(["2031-06-12"]);
+    expect(crowdedDays(spans, managers, 2, new Set())).toEqual([]);
+  });
+
+  it("corta pelo intervalo pedido", () => {
+    const spans = [span("a", "2031-06-09", "2031-06-13"), span("b", "2031-06-09", "2031-06-13"), span("c", "2031-06-09", "2031-06-09")];
+    expect(crowdedDays(spans, managers, 1, new Set(), { from: d("2031-06-12"), to: d("2031-06-20") }).map((c) => c.day)).toEqual(["2031-06-12", "2031-06-13"]);
+    expect(crowdedDays(spans, managers, 1, new Set(), { from: d("2031-06-01"), to: d("2031-06-10") }).map((c) => c.day)).toEqual(["2031-06-09", "2031-06-10"]);
+    expect(crowdedDays(spans, managers, 2, new Set())).toEqual([{ day: "2031-06-09", managerId: "m", userIds: ["a", "b", "c"] }]);
   });
 });

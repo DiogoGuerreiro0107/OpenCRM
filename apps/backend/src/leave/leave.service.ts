@@ -12,13 +12,18 @@ import {
   AdjustLeaveDto,
   CreateLeaveRequestDto,
   GrantLeaveDto,
+  LEAVE_CALENDAR_MAX_DAYS,
+  LeaveAbsentQueryDto,
   LeaveBalancesQueryDto,
+  LeaveCalendarQueryDto,
   LeaveLedgerQueryDto,
+  LeaveMapQueryDto,
   LeavePeriodDto,
   LeaveScope,
   QueryLeaveRequestsDto,
 } from "./dto/leave.dto";
-import { canDecide, countLeaveDays, dayKey, deciders, notifyTargets, parseDay, PersonLike } from "./leave-rules";
+import { canDecide, countLeaveDays, crowdedDays, dayKey, deciders, notifyTargets, parseDay, PersonLike } from "./leave-rules";
+import { toCsv } from "./leave-csv";
 import { assertHalfDays, readPolicy } from "./leave-settings.service";
 
 type Tx = Prisma.TransactionClient;
@@ -328,6 +333,7 @@ export class LeaveService {
       }
       // Entretanto pode ter sido aprovado outro pedido: volta a ver o saldo (sem contar este como pendente).
       if (decision === "APPROVED" && r.type.deductsBalance) await this.assertBalance(tx, r.userId, r.startDate.getUTCFullYear(), num(r.days), r.id);
+      if (decision === "APPROVED") await this.assertTeamLimit(tx, r);
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: { status: decision, decidedById: viewer.userId, decidedAt: new Date(), decisionNote: note ?? null },
@@ -363,8 +369,157 @@ export class LeaveService {
     return this.findOne(viewer, id);
   }
 
+  /**
+   * O limite de ausências em simultâneo (Fase 10d2): aprovar não pode pôr mais de `maxAbsentPerTeam` pessoas da mesma
+   * equipa (o mesmo responsável direto) ausentes num dia útil. Fecha a equipa (aprovações simultâneas esperam em fila).
+   */
+  private async assertTeamLimit(tx: Tx, r: { id: string; userId: string; startDate: Date; endDate: Date }) {
+    const limit = (await readPolicy(tx)).maxAbsentPerTeam;
+    if (!limit) return;
+    const person = await tx.user.findUnique({ where: { id: r.userId }, select: { managerId: true } });
+    if (!person?.managerId) return;
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`leave.team:${person.managerId}`}, 0))`;
+    const others = await tx.leaveRequest.findMany({
+      where: {
+        status: "APPROVED",
+        id: { not: r.id },
+        user: { managerId: person.managerId, active: true },
+        startDate: { lte: r.endDate },
+        endDate: { gte: r.startDate },
+      },
+      select: { userId: true, startDate: true, endDate: true, user: PERSON },
+    });
+    const holidays = await tx.holiday.findMany({ where: { date: { gte: r.startDate, lte: r.endDate } }, select: { date: true } });
+    const managerOf = new Map<string, string | null>([[r.userId, person.managerId], ...others.map((o) => [o.userId, person.managerId] as [string, string])]);
+    const spans = [{ userId: r.userId, start: r.startDate, end: r.endDate }, ...others.map((o) => ({ userId: o.userId, start: o.startDate, end: o.endDate }))];
+    const crowded = crowdedDays(spans, managerOf, limit, new Set(holidays.map((h) => dayKey(h.date))), { from: r.startDate, to: r.endDate })[0];
+    if (!crowded) return;
+    const names = [...new Set(others.filter((o) => crowded.userIds.includes(o.userId)).map((o) => o.user.name))].sort((a, b) => a.localeCompare(b, "pt"));
+    throw new BadRequestException(
+      `A ${pt(parseDay(crowded.day)!)} já ${names.length === 1 ? "está ausente" : "estão ausentes"} ${names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}` : names[0]} da mesma equipa: o limite é de ${limit} ${limit === 1 ? "pessoa ausente" : "pessoas ausentes"} ao mesmo tempo`,
+    );
+  }
+
   private notify(type: NotificationType, userIds: string[], r: { id: string }, title: string, body: string, actorId: string) {
     return this.notifications.notify({ userIds, type, title, body, link: entityLink(LEAVE_ENTITY, r.id), entityType: LEAVE_ENTITY, entityId: r.id, actorId });
+  }
+
+  // ------------------------------------------------------------------------------------------------- calendário e mapa
+
+  /** As pessoas do calendário: só eu, eu e a minha equipa, ou todas (a gestão). Só as ativas. */
+  private async calendarUsers(viewer: LeaveViewer, scope: LeaveScope): Promise<string[] | null> {
+    if (scope === "mine") return [viewer.userId];
+    if (scope === "team") return [viewer.userId, ...(await this.scopes.team(viewer.userId))];
+    return this.usersOf(viewer, "all");
+  }
+
+  /** O nome do tipo que quem lê pode ver (os reservados aparecem como «Ausência»). */
+  private typeFor(viewer: LeaveViewer, manages: boolean, r: { userId: string; type: { name: string; color: string; sensitive: boolean } }) {
+    return r.type.sensitive && r.userId !== viewer.userId && !manages ? null : { name: r.type.name, color: r.type.color };
+  }
+
+  /** Calendário da equipa (Fase 10d2): quem, os feriados, as ausências pendentes e aprovadas, e os dias acima do limite. */
+  async calendar(viewer: LeaveViewer, q: LeaveCalendarQueryDto) {
+    const from = parseDay(q.from);
+    const to = parseDay(q.to);
+    if (!from || !to) throw new BadRequestException("A data não existe");
+    const span = (to.getTime() - from.getTime()) / 86_400_000;
+    if (span < 0 || span >= LEAVE_CALENDAR_MAX_DAYS) throw new BadRequestException(`O calendário mostra entre 1 e ${LEAVE_CALENDAR_MAX_DAYS} dias`);
+    const scoped = await this.calendarUsers(viewer, q.scope ?? "team");
+    const manages = this.manages(viewer);
+    const [people, holidays, requests, policy] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { active: true, ...(scoped ? { id: { in: scoped } } : {}) },
+        select: { id: true, name: true, managerId: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      }),
+      this.prisma.holiday.findMany({ where: { date: { gte: from, lte: to } }, orderBy: { date: "asc" }, select: { date: true, name: true } }),
+      this.prisma.leaveRequest.findMany({
+        where: { status: { in: ["PENDING", "APPROVED"] }, startDate: { lte: to }, endDate: { gte: from }, user: { active: true }, ...(scoped ? { userId: { in: scoped } } : {}) },
+        orderBy: [{ startDate: "asc" }, { user: { name: "asc" } }, { id: "asc" }],
+        select: { id: true, userId: true, startDate: true, endDate: true, startHalf: true, endHalf: true, status: true, days: true, type: { select: { name: true, color: true, sensitive: true } } },
+      }),
+      readPolicy(this.prisma),
+    ]);
+    const holidaySet = new Set(holidays.map((h) => dayKey(h.date)));
+    const managerOf = new Map(people.map((p) => [p.id, p.managerId]));
+    const approved = requests.filter((r) => r.status === "APPROVED").map((r) => ({ userId: r.userId, start: r.startDate, end: r.endDate }));
+    return {
+      from: q.from,
+      to: q.to,
+      people,
+      holidays: holidays.map((h) => ({ date: dayKey(h.date), name: h.name })),
+      absences: requests.map((r) => ({
+        id: r.id,
+        userId: r.userId,
+        type: this.typeFor(viewer, manages, r),
+        startDate: dayKey(r.startDate),
+        endDate: dayKey(r.endDate),
+        startHalf: r.startHalf,
+        endHalf: r.endHalf,
+        days: num(r.days),
+        status: r.status,
+      })),
+      limit: policy.maxAbsentPerTeam,
+      crowded: policy.maxAbsentPerTeam ? crowdedDays(approved, managerOf, policy.maxAbsentPerTeam, holidaySet, { from, to }) : [],
+    };
+  }
+
+  /** No detalhe de um pedido: os colegas da mesma equipa ausentes (ou com pedido) no mesmo período, que quem lê vê. */
+  async overlaps(viewer: LeaveViewer, id: string) {
+    const r = await this.prisma.leaveRequest.findUnique({ where: { id }, select: { userId: true, startDate: true, endDate: true, user: { select: { managerId: true } } } });
+    if (!r || !(await this.canSeeUser(viewer, r.userId))) throw new NotFoundException("Pedido não encontrado");
+    const limit = (await readPolicy(this.prisma)).maxAbsentPerTeam;
+    if (!r.user.managerId) return { limit, items: [] };
+    const visible = this.manages(viewer) ? null : [viewer.userId, ...(await this.scopes.team(viewer.userId))];
+    const rows = await this.prisma.leaveRequest.findMany({
+      where: {
+        id: { not: id },
+        userId: visible ? { in: visible.filter((u) => u !== r.userId) } : { not: r.userId },
+        user: { managerId: r.user.managerId, active: true },
+        status: { in: ["PENDING", "APPROVED"] },
+        startDate: { lte: r.endDate },
+        endDate: { gte: r.startDate },
+      },
+      orderBy: [{ startDate: "asc" }, { id: "asc" }],
+      take: 100,
+      include: INCLUDE,
+    });
+    return { limit, items: await this.views(viewer, rows) };
+  }
+
+  /**
+   * As ausências aprovadas de uma pessoa num intervalo, sem o tipo nem as observações (Fase 10d2): quem marca trabalho
+   * tem de saber se a pessoa está ausente, mas não porquê. Responde a qualquer utilizador.
+   */
+  async absent(q: LeaveAbsentQueryDto) {
+    const from = parseDay(q.from);
+    const to = parseDay(q.to);
+    if (!from || !to) throw new BadRequestException("A data não existe");
+    if (to < from || to.getTime() - from.getTime() > 366 * 86_400_000) throw new BadRequestException("O intervalo tem de ter entre 1 e 367 dias");
+    const rows = await this.prisma.leaveRequest.findMany({
+      where: { userId: q.userId, status: "APPROVED", startDate: { lte: to }, endDate: { gte: from } },
+      orderBy: { startDate: "asc" },
+      select: { startDate: true, endDate: true, startHalf: true, endHalf: true },
+    });
+    return rows.map((r) => ({ startDate: dayKey(r.startDate), endDate: dayKey(r.endDate), startHalf: r.startHalf, endHalf: r.endHalf }));
+  }
+
+  /** O mapa anual (CSV): uma linha por ausência aprovada desse ano, do âmbito pedido. */
+  async map(viewer: LeaveViewer, q: LeaveMapQueryDto) {
+    const users = await this.usersOf(viewer, q.scope ?? "mine");
+    const manages = this.manages(viewer);
+    const rows = await this.prisma.leaveRequest.findMany({
+      where: { status: "APPROVED", startDate: yearRange(q.year), ...(users ? { userId: { in: users } } : {}) },
+      orderBy: [{ user: { name: "asc" } }, { userId: "asc" }, { startDate: "asc" }, { id: "asc" }],
+      select: { userId: true, startDate: true, endDate: true, startHalf: true, endHalf: true, days: true, user: PERSON, type: { select: { name: true, color: true, sensitive: true } } },
+    });
+    const days = (n: number) => new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 1, useGrouping: false }).format(n);
+    const half = (r: { startHalf: boolean; endHalf: boolean }) => [r.startHalf ? "começa à tarde" : null, r.endHalf ? "acaba ao meio-dia" : null].filter(Boolean).join(", ");
+    return toCsv(
+      ["Pessoa", "Tipo", "Primeiro dia", "Último dia", "Meio dia", "Dias"],
+      rows.map((r) => [r.user.name, this.typeFor(viewer, manages, r)?.name ?? "Ausência", pt(r.startDate), pt(r.endDate), half(r) || null, days(num(r.days))]),
+    );
   }
 
   // ------------------------------------------------------------------------------------------------- saldos
