@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { UserPicker } from "@/components/pickers";
+import { CompanyPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 
 /** O chat (Fase 10f1): criar canais e mensagens diretas, procurar canais, editar e gerir as pessoas. */
@@ -54,19 +54,68 @@ function PeoplePicker({ id, value, onChange, max }: { id: string; value: Array<{
 
 const refreshChat = (queryClient: ReturnType<typeof useQueryClient>) => queryClient.invalidateQueries({ queryKey: ["chat"] });
 
-export function NewChannelDialog({ onClose }: { onClose: () => void }) {
+/** O registo do CRM a que o canal fica ligado (Fase 10f2): uma empresa ou um negócio. */
+export interface ChannelLinkChoice {
+  companyId: string | null;
+  dealId: string | null;
+  /** O nome do registo (para mostrar sem o pedir). */
+  label: string | null;
+}
+
+/**
+ * A ligação ao CRM no diálogo do canal: a empresa escolhe-se aqui (com pesquisa); um negócio só se liga a partir da
+ * sua ficha (cartão «Conversas»), e aqui pode desligar-se.
+ */
+function LinkField({ value, onChange, fixed }: { value: ChannelLinkChoice; onChange: (v: ChannelLinkChoice) => void; fixed?: boolean }) {
+  if (value.dealId || fixed) {
+    return (
+      <div className="flex items-center gap-2 text-sm">
+        <span>
+          {value.dealId ? "Negócio" : "Empresa"}: <strong>{value.label ?? "(sem acesso)"}</strong>
+        </span>
+        {!fixed && (
+          <Button type="button" size="sm" variant="outline" onClick={() => onChange({ companyId: null, dealId: null, label: null })}>
+            Desligar
+          </Button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <CompanyPicker
+      id="channel-company"
+      value={value.companyId ?? ""}
+      selectedLabel={value.label}
+      emptyLabel="Sem empresa"
+      aria-label="Empresa ligada"
+      onChange={(companyId, item) => onChange({ companyId: companyId || null, dealId: null, label: item?.name ?? null })}
+    />
+  );
+}
+
+export function NewChannelDialog({ onClose, link: initialLink, onCreated }: { onClose: () => void; link?: ChannelLinkChoice; onCreated?: (id: string) => void }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [kind, setKind] = useState<"PUBLIC" | "PRIVATE">("PUBLIC");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [people, setPeople] = useState<Array<{ id: string; name: string }>>([]);
+  const [link, setLink] = useState<ChannelLinkChoice>(initialLink ?? { companyId: null, dealId: null, label: null });
   const save = useMutation({
-    mutationFn: () => createChannel({ kind, name, description: description.trim() || null, memberIds: people.map((p) => p.id) }),
+    mutationFn: () =>
+      createChannel({
+        kind,
+        name,
+        description: description.trim() || null,
+        memberIds: people.map((p) => p.id),
+        ...(link.companyId ? { companyId: link.companyId } : {}),
+        ...(link.dealId ? { dealId: link.dealId } : {}),
+      }),
     onSuccess: (created) => {
       void refreshChat(queryClient);
       onClose();
-      navigate(`/chat/${created.id}`);
+      if (onCreated) onCreated(created.id);
+      else navigate(`/chat/${created.id}`);
     },
   });
   return (
@@ -107,6 +156,10 @@ export function NewChannelDialog({ onClose }: { onClose: () => void }) {
         <div className="space-y-1">
           <Label htmlFor="channel-people">Pessoas (além de ti)</Label>
           <PeoplePicker id="channel-people" value={people} onChange={setPeople} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="channel-company">Ligado a (opcional)</Label>
+          <LinkField value={link} onChange={setLink} fixed={!!initialLink} />
         </div>
         {save.isError && (
           <p className="text-sm text-red-700" role="alert">
@@ -244,8 +297,16 @@ export function EditChannelDialog({ conversation, onClose }: { conversation: Cha
   const queryClient = useQueryClient();
   const [name, setName] = useState(conversation.name ?? "");
   const [description, setDescription] = useState(conversation.description ?? "");
+  const original: ChannelLinkChoice = {
+    companyId: conversation.link?.type === "COMPANY" ? conversation.link.id : null,
+    dealId: conversation.link?.type === "DEAL" ? (conversation.link.id ?? "?") : null,
+    label: conversation.link?.name ?? null,
+  };
+  const [link, setLink] = useState<ChannelLinkChoice>(original);
+  const linkChanged = link.companyId !== original.companyId || link.dealId !== original.dealId;
   const save = useMutation({
-    mutationFn: () => updateChannel(conversation.id, { name, description: description.trim() || null }),
+    // A ligação só vai no pedido quando muda (quem não vê o negócio ligado pode mudar o nome sem a perder).
+    mutationFn: () => updateChannel(conversation.id, { name, description: description.trim() || null, ...(linkChanged ? { companyId: link.companyId, dealId: link.dealId } : {}) }),
     onSuccess: () => {
       void refreshChat(queryClient);
       onClose();
@@ -270,6 +331,10 @@ export function EditChannelDialog({ conversation, onClose }: { conversation: Cha
         <div className="space-y-1">
           <Label htmlFor="edit-channel-description">Descrição</Label>
           <Textarea id="edit-channel-description" value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} className="min-h-[60px]" />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="channel-company">Ligado a</Label>
+          <LinkField value={link} onChange={setLink} />
         </div>
         {save.isError && (
           <p className="text-sm text-red-700" role="alert">

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
 import { Role } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { RolesGuard } from "../auth/guards/roles.guard";
@@ -6,8 +6,9 @@ import { OwnDataWrite, WriteRoles } from "../auth/decorators/roles.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ModuleGuard } from "../modules/module.guard";
 import { RequireModule } from "../modules/require-module.decorator";
-import { AddMembersDto, ChatSearchQueryDto, CreateChannelDto, DirectDto, EditMessageDto, MessagesQueryDto, ReadDto, SendMessageDto, UpdateChannelDto } from "./dto/chat.dto";
-import { ChatService, ChatViewer } from "./chat.service";
+import { AddMembersDto, ChatSearchQueryDto, CreateChannelDto, DirectDto, EditMessageDto, LinkedQueryDto, MessagesQueryDto, ReadDto, SendMessageDto, UpdateChannelDto } from "./dto/chat.dto";
+import { ChatService, ChatViewer, UploadedChatFile } from "./chat.service";
+import { ChatUploadInterceptor } from "./chat-upload.interceptor";
 
 /**
  * O chat (Fase 10f1, docs/plano-fase-10-modulos-adicionais.md). Todos os papéis escrevem (também Leitura apenas:
@@ -44,6 +45,30 @@ export class ChatController {
   @Post("conversations/:id/messages")
   send(@CurrentUser() user: ChatViewer, @Param("id", ParseUUIDPipe) id: string, @Body() dto: SendMessageDto) {
     return this.chat.send(user, id, dto);
+  }
+
+  /** Carregar um anexo (Fase 10f2): fica por enviar até entrar numa mensagem. */
+  @Post("conversations/:id/attachments")
+  @UseInterceptors(ChatUploadInterceptor)
+  upload(@CurrentUser() user: ChatViewer, @Param("id", ParseUUIDPipe) id: string, @UploadedFile() file: UploadedChatFile | undefined) {
+    return this.chat.upload(user, id, file);
+  }
+
+  @Delete("attachments/:id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async discardAttachment(@CurrentUser() user: ChatViewer, @Param("id", ParseUUIDPipe) id: string) {
+    await this.chat.discardAttachment(user, id);
+  }
+
+  @Get("attachments/:id/url")
+  attachmentUrl(@CurrentUser() user: ChatViewer, @Param("id", ParseUUIDPipe) id: string) {
+    return this.chat.attachmentUrl(user, id);
+  }
+
+  /** O cartão «Conversas» nas fichas da empresa e do negócio (Fase 10f2). */
+  @Get("linked")
+  linked(@CurrentUser() user: ChatViewer, @Query() q: LinkedQueryDto) {
+    return this.chat.linked(user, q);
   }
 
   @Post("conversations/:id/read")

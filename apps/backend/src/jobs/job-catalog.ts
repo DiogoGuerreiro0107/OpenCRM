@@ -210,6 +210,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: false,
   },
+  "chat.attachments-cleanup": {
+    id: "chat.attachments-cleanup",
+    label: "Limpeza dos anexos do chat",
+    description: "Apaga os ficheiros carregados no chat que ficaram por enviar há mais de 24 horas (a mensagem nunca chegou a sair).",
+    extension: "chat",
+    cron: "0 20 * * * *",
+    scheduleText: "De hora a hora, aos 20 minutos",
+    timeoutMs: 10 * MIN,
+    pauseAfterFailures: 3,
+    recordIdleRuns: false,
+  },
   "privacy.retention": {
     id: "privacy.retention",
     label: "Prazos de conservação",

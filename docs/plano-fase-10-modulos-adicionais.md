@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3 e 10f1 feitos a 2026-12-30). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1 e 10f2 feitos a 2026-12-30). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -2035,6 +2035,171 @@ entram no 10f2, para não encher o sino com cada mensagem.
     - procurar canais sem acentos e entrar;
     - o separador «Canais do chat» em Campos;
     - a moldura: o menu com a sua barra, as páginas a deslocar-se na área principal;
+  - Docker: as imagens do backend e do frontend constroem; `pnpm audit`: 5 moderadas (as de antes).
+- **Não feito:** o ensaio da migração numa cópia da base de desenvolvimento (o modo automático não deixa criar a
+  cópia).
+
+---
+
+## Pacote 10f2 — Chat: anexos, menções e ligação ao CRM (plano, 2026-12-30)
+
+### Anexos
+- **Enviar um ficheiro:**
+  - primeiro carrega-se (`POST /chat/conversations/:id/attachments`, um ficheiro por pedido), depois envia-se a
+    mensagem com os ids (`attachmentIds`). Assim o envio repetido (o mesmo `clientMessageId`) não volta a carregar
+    nada;
+  - só quem pode escrever na conversa carrega;
+  - até 25 MB por ficheiro e 10 por mensagem;
+  - uma mensagem com anexos pode não ter texto;
+  - um anexo só entra numa mensagem de quem o carregou, na mesma conversa, e uma vez.
+- **Os carregados e não enviados:**
+  - quem os carregou pode tirá-los antes de enviar;
+  - a tarefa agendada «Limpeza dos anexos do chat» apaga os que ficaram por enviar há mais de 24 horas.
+- **Descarregar:**
+  - só os membros da conversa (a regra M5: nem o Administrador nem a moderação);
+  - por um link assinado do MinIO, válido 5 minutos, sempre como descarga (o browser não abre o ficheiro na página);
+  - as imagens (PNG, JPEG, GIF, WebP; não SVG) aparecem em miniatura na conversa.
+- **Apagar a mensagem** (pela própria pessoa ou pela moderação) apaga também os anexos, da base de dados e do MinIO.
+- **Onde ficam:** no mesmo bucket do MinIO, com o prefixo `chat/<conversa>/`.
+- **Sem o MinIO:** carregar responde 503 («Não foi possível guardar o ficheiro»); o resto do chat continua.
+
+### Menções
+- **Na caixa de escrita:** `@` abre a lista dos membros da conversa (com pesquisa). Escolher alguém escreve `@Nome` e
+  junta a pessoa às menções (`mentionIds`).
+- **O servidor só guarda uma menção** quando a pessoa:
+  - é membro da conversa;
+  - não é quem escreve;
+  - aparece no texto como `@Nome`.
+  As outras ignora, sem erro (a pessoa pode ter apagado o nome antes de enviar).
+- **Mencionar quem não está na conversa não avisa ninguém** (mesmo nos canais públicos): para chamar alguém,
+  acrescenta-se ao canal ou a pessoa entra. Decisão a rever.
+- **Na conversa:** as menções aparecem destacadas, e as minhas com mais força.
+- **Editar a mensagem:** só as pessoas mencionadas de novo recebem o aviso; as que saíram do texto deixam de contar.
+
+### Notificações
+- **Dois tipos novos**, na aplicação por omissão e sem email:
+  - **«Menções no chat»** (`CHAT_MENTION`): «Bruno mencionou-te em #Geral»;
+  - **«Mensagens diretas»** (`CHAT_DIRECT`): «Mensagem direta de Bruno». Só a primeira por ler: enquanto a
+    conversa tiver mensagens por ler, as seguintes não avisam outra vez.
+- **Sem o texto da mensagem:** a notificação diz quem e onde, mas não o que se escreveu. O conteúdo fica só no chat:
+  não sai por email e o prazo de conservação (10f3) não tem cópias para procurar.
+- **Ler a conversa até ao fim** marca como lidas as notificações do chat dessa conversa.
+- **Numa direta com uma menção**, a pessoa recebe um só aviso (o da direta, se for a primeira por ler).
+
+### Ligação ao CRM
+- **Um canal (público ou privado) pode ficar ligado a uma empresa ou a um negócio** (um só registo). As diretas não
+  se ligam.
+- **Quem liga:** quem cria o canal ou quem o gere, em «Editar». Tem de ver o registo; os negócios seguem o âmbito de
+  leitura (10b1).
+- **O cabeçalho da conversa** mostra o registo ligado, com a ligação para a ficha. Para quem não vê o registo, mostra
+  só «Negócio (sem acesso)».
+- **Cartão «Conversas» nas fichas da empresa e do negócio:**
+  - os canais ligados que a pessoa encontra: os públicos e os privados de que é membro (os outros privados não
+    aparecem);
+  - com as não lidas e «Entrar» nos públicos;
+  - «Novo canal» já com o registo ligado;
+  - em páginas.
+- **Apagar o registo** desliga os canais, que ficam como estavam.
+
+### Dados pessoais e auditoria
+- **Referências a utilizadores:**
+  - quem carregou o anexo: `AUTHOR`;
+  - a pessoa mencionada: `SELF`.
+- **Exportação de um colaborador:** os anexos das suas mensagens (nome, tamanho, data), sem o conteúdo.
+- **Anonimização:**
+  - as menções da pessoa apagam-se;
+  - os anexos ficam, como as mensagens;
+  - o `@Nome` escrito pelos outros fica no texto deles, como noutros textos livres do CRM.
+- **Auditoria:**
+  - a ligação ao registo entra no registo de alterar o canal;
+  - apagar pela moderação regista também quantos anexos foram.
+
+### API (novo)
+- **Anexos:**
+  - `POST /chat/conversations/:id/attachments` (multipart, campo `file`);
+  - `DELETE /chat/attachments/:id` (um meu, por enviar);
+  - `GET /chat/attachments/:id/url`.
+- **Mensagens:**
+  - `POST /chat/conversations/:id/messages` aceita `attachmentIds` e `mentionIds`;
+  - `PUT /chat/messages/:id` aceita `mentionIds`.
+- **Canais:** `POST /chat/channels` e `PUT /chat/channels/:id` aceitam `companyId` ou `dealId`.
+- **Cartão:** `GET /chat/linked?companyId=` ou `?dealId=` (em páginas).
+
+### Migração
+- **Tabelas:**
+  - `ChatAttachment` (a mensagem pode ficar vazia enquanto não se envia; quem carregou, a conversa, nome, tipo,
+    tamanho, chave);
+  - `ChatMention` (mensagem e pessoa).
+- **Colunas** `companyId` e `dealId` no canal (`ON DELETE SET NULL`).
+- **CHECK:**
+  - no máximo uma ligação, e nunca nas diretas;
+  - a mensagem por apagar já pode não ter texto (os anexos verificam-se ao gravar); a apagada continua sem texto;
+  - o tamanho do anexo é positivo.
+
+### Fora do 10f2
+- Avisar quem não está na conversa, `@todos`, reações, respostas em fio e pesquisa no texto.
+- Pré-visualizar PDFs e outros ficheiros que não sejam imagens.
+- Abrir o negócio a partir da conversa (os negócios só têm o quadro dos funis: a ligação abre os funis).
+- Presença, «a escrever…» e conservação (10f3).
+
+### Validação prevista
+- **Unitários:**
+  - as menções que contam;
+  - quem recebe o aviso da direta;
+  - as imagens com miniatura;
+  - a ligação (uma só, nunca nas diretas).
+- **e2e** (o MinIO falso, em memória):
+  - carregar, enviar, descarregar e apagar, só pelos membros;
+  - os limites (tamanho, número, de outra pessoa, de outra conversa, já enviado);
+  - a limpeza dos não enviados;
+  - as menções e as notificações (só uma da direta enquanto estiver por ler; ler marca-as);
+  - a ligação: o âmbito dos negócios, o cartão sem os privados dos outros, apagar o registo;
+  - os dados pessoais e os CHECK.
+- **Prova por mutação** nas regras e no serviço.
+- **Browser:**
+  - um ficheiro e uma imagem (com o MinIO local);
+  - `@` com a lista e a notificação no sino;
+  - o cartão na ficha da empresa e no negócio.
+- **Docker e auditoria das dependências.**
+
+### Execução do 10f2
+
+- **Feito como planeado:**
+  - os anexos: até 10 por mensagem, 25 MB cada, no MinIO com o prefixo `chat/`; só os membros os abrem, por um link
+    temporário que força a descarga com o nome original; as imagens (PNG, JPEG, GIF, WebP) com miniatura;
+  - os anexos carregados e nunca enviados apagam-se ao fim de 24 h (tarefa agendada «chat.attachments-cleanup», de
+    hora a hora);
+  - uma mensagem pode ser só anexos; apagá-la apaga os anexos e os ficheiros;
+  - as menções com `@` (lista dos membros, setas, Enter ou Tab); editar acrescenta ou tira menções e só avisa as
+    novas;
+  - as notificações «Menções no chat» e «Mensagens diretas» (na aplicação, não por email, sem o texto da mensagem);
+    ler a conversa até ao fim marca-as como lidas;
+  - os canais ligados a uma empresa ou a um negócio (um só, nunca nas diretas); o cartão «Conversas» nas fichas, sem
+    os canais privados de que a pessoa não é membro; o negócio que a pessoa não vê aparece como «Negócio (sem
+    acesso)»;
+  - os dados pessoais (os anexos na exportação; as menções saem na anonimização) e a junção de empresas duplicadas.
+- **Ajustes durante a execução:**
+  - a lista das menções voltava a abrir depois de escolher alguém (o texto ainda acabava em `@Nome `), e Enter
+    escolhia outra vez em vez de enviar. Agora um `@...` acabado num espaço não abre a lista;
+  - o link das miniaturas ficou fora das queries `["chat", …]`: as invalidações do tempo real voltavam a pedi-lo depois
+    de a mensagem ser apagada (404 inofensivo na consola);
+  - o teste da junção de duplicados passou a criar um canal ligado à empresa (a tabela nova aponta para empresas).
+- **Validação:**
+  - unitários 711/711 (mais um caso do nome do ficheiro depois da prova por mutação); e2e 868/868: na corrida
+    completa passaram 867; o da junção de duplicados passou depois de contar o canal ligado (repetido à parte com os
+    do chat, 15/15);
+  - a base de testes igual ao schema;
+  - prova por mutação: 90 de 91 apanhadas; a que resta (`<=` → `<` no corte do nome com 255 caracteres) dá o mesmo
+    resultado (equivalente);
+  - browser:
+    - `@ti` abre a lista com o Tiago; Enter escolhe, outro Enter envia; a menção destacada (a âmbar para quem é
+      mencionado);
+    - uma imagem e um ficheiro com acento no nome, com o progresso; a miniatura; o link devolve
+      `Content-Disposition: attachment` com o nome em UTF-8; «2 anexos» na lista das conversas;
+    - a notificação «… mencionou-te em #Geral» no sino do Tiago; abri-la leva à conversa e deixa-a lida;
+    - o cartão «Conversas» na empresa e no negócio; «Novo canal» a partir de cada um, com a ligação fixa; o Tiago
+      não vê o canal privado do Carlos ligado à mesma empresa;
+    - uma mensagem só com uma imagem, apagada sem erros;
   - Docker: as imagens do backend e do frontend constroem; `pnpm audit`: 5 moderadas (as de antes).
 - **Não feito:** o ensaio da migração numa cópia da base de desenvolvimento (o modo automático não deixa criar a
   cópia).

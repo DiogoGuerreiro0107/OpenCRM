@@ -470,11 +470,12 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     id: "chat",
     label: "Chat",
     description:
-      "Conversa interna entre colaboradores: canais públicos e privados e mensagens diretas, com as não lidas e a atualização ao vivo. Ninguém lê uma conversa de que não é membro, nem o Administrador; a moderação só chega aos canais públicos.",
+      "Conversa interna entre colaboradores: canais públicos e privados e mensagens diretas, com as não lidas e a atualização ao vivo, anexos, menções e canais ligados às empresas e aos negócios. Ninguém lê uma conversa de que não é membro, nem o Administrador; a moderação só chega aos canais públicos.",
     dependsOn: [],
     // Guarda as conversas dos colaboradores: liga-se quando for preciso.
     defaultEnabled: false,
-    permissions: ["data:chat:write"],
+    // Fase 10f2: a limpeza dos anexos por enviar.
+    permissions: ["data:chat:write", "jobs:schedule"],
   },
 ];
 

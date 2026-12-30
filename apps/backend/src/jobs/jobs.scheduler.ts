@@ -91,6 +91,11 @@ export class JobsScheduler {
     return this.jobs.trigger("timeclock.close-forgotten");
   }
 
+  @Cron(JOBS["chat.attachments-cleanup"].cron)
+  chatAttachmentsCleanup() {
+    return this.jobs.trigger("chat.attachments-cleanup");
+  }
+
   @Cron(JOBS["privacy.retention"].cron)
   privacyRetention() {
     return this.jobs.trigger("privacy.retention");

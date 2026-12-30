@@ -1,4 +1,4 @@
-import type { ChatConversation, ChatMemberRow, ChatMessage, ChatMessagesPage, ChatPublicChannel, Page } from "@opencrm/shared-types";
+import type { ChatAttachment, ChatConversation, ChatMemberRow, ChatMessage, ChatMessagesPage, ChatPublicChannel, Page } from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
 import { api } from "./api";
 
@@ -8,6 +8,16 @@ import { api } from "./api";
  */
 
 export const MESSAGE_MAX_LENGTH = 4000;
+/** Anexos (Fase 10f2): até 25 MB cada, 10 por mensagem. */
+export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
+export const ATTACHMENTS_PER_MESSAGE = 10;
+
+/** «512 B», «12,3 KB», «4,5 MB». */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} KB`;
+  return `${(bytes / (1024 * 1024)).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} MB`;
+}
 
 /** O nome de uma conversa: o do canal ou, nas diretas, as outras pessoas. */
 export function conversationName(c: Pick<ChatConversation, "name" | "people">): string {
@@ -36,13 +46,46 @@ export async function listMessages(id: string, params: { before?: number; after?
   return data;
 }
 
-export async function sendMessage(id: string, body: string, clientMessageId: string) {
-  const { data } = await api.post<ChatMessage>(`/chat/conversations/${id}/messages`, { body, clientMessageId });
+export interface OutgoingMessage {
+  body: string;
+  clientMessageId: string;
+  attachmentIds: string[];
+  mentionIds: string[];
+}
+
+export async function sendMessage(id: string, message: OutgoingMessage) {
+  const { data } = await api.post<ChatMessage>(`/chat/conversations/${id}/messages`, message);
   return data;
 }
 
-export async function editMessage(id: string, body: string) {
-  const { data } = await api.put<ChatMessage>(`/chat/messages/${id}`, { body });
+export async function editMessage(id: string, body: string, mentionIds: string[] = []) {
+  const { data } = await api.put<ChatMessage>(`/chat/messages/${id}`, { body, mentionIds });
+  return data;
+}
+
+/** Carregar um ficheiro (fica por enviar até entrar numa mensagem). */
+export async function uploadAttachment(conversationId: string, file: File, onProgress?: (fraction: number) => void) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post<ChatAttachment>(`/chat/conversations/${conversationId}/attachments`, form, {
+    onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+  });
+  return data;
+}
+
+export async function discardAttachment(id: string) {
+  await api.delete(`/chat/attachments/${id}`);
+}
+
+/** O link de descarga (5 minutos). */
+export async function attachmentUrl(id: string) {
+  const { data } = await api.get<ChatAttachment & { url: string }>(`/chat/attachments/${id}/url`);
+  return data.url;
+}
+
+/** O cartão «Conversas» nas fichas: os canais ligados à empresa ou ao negócio. */
+export async function listLinked(params: ({ companyId: string } | { dealId: string }) & PageParams) {
+  const { data } = await api.get<Page<ChatConversation>>("/chat/linked", { params });
   return data;
 }
 
@@ -68,6 +111,9 @@ export async function browseChannels(params: { search?: string } & PageParams) {
 export interface ChannelInput {
   name: string;
   description: string | null;
+  /** A ligação ao CRM (Fase 10f2). Ao alterar, sem os dois fica como está; `null` desliga. */
+  companyId?: string | null;
+  dealId?: string | null;
 }
 
 export async function createChannel(input: ChannelInput & { kind: "PUBLIC" | "PRIVATE"; memberIds: string[] }) {

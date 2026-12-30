@@ -111,6 +111,8 @@ describe("Duplicados (e2e)", () => {
       await prisma().contract.create({ data: { title: "Contrato", startDate: new Date("2026-01-01"), companyId: id } });
       await prisma().receivable.create({ data: { provider: "simulado", externalId: "r1", documentNumber: "FT 1", dueDate: new Date(), total: 10, openAmount: 10, companyId: id } });
       await prisma().supplierReturn.create({ data: { supplierId: id, reason: "Avariado" } });
+      // Fase 10f2: um canal do chat ligado à empresa.
+      await prisma().chatChannel.create({ data: { kind: "PUBLIC", name: "Canal da empresa", createdById: adminId, companyId: id } });
       const before = await pointing("companies", id);
       expect(Object.values(before).every((n) => n > 0)).toBe(true);
 

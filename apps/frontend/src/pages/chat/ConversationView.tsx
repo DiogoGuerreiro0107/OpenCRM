@@ -1,15 +1,16 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Hash, Lock, Users } from "lucide-react";
-import type { ChatConversation, ChatMessage } from "@opencrm/shared-types";
-import { MESSAGE_MAX_LENGTH, archiveChannel, conversationName, deleteMessage, editMessage, getConversation, joinChannel, leaveChannel, listMessages, markRead, sendMessage } from "@/lib/chat-api";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeft, Building2, Handshake, Hash, Lock, Paperclip, Users } from "lucide-react";
+import type { ChatAttachment, ChatConversation, ChatMessage } from "@opencrm/shared-types";
+import { archiveChannel, conversationName, deleteMessage, editMessage, getConversation, joinChannel, leaveChannel, listMessages, markRead, sendMessage } from "@/lib/chat-api";
 import { errorMessage } from "@/lib/errors";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { EditChannelDialog, MembersDialog } from "./ChatDialogs";
+import { Composer, MentionTextarea, mentionsStillIn, type ComposedMessage, type Mention } from "./ChatComposer";
+import { MessageAttachments, MessageText } from "./ChatMessageParts";
 
 const LISBON = "Europe/Lisbon";
 const dayKey = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: LISBON });
@@ -26,30 +27,13 @@ function dayLabel(iso: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const URL_PATTERN = /(https?:\/\/[^\s<>"]+)/g;
-
-/** O texto como foi escrito (quebras de linha incluídas), com as ligações a abrir noutro separador. */
-function MessageText({ body }: { body: string }) {
-  const parts = body.split(URL_PATTERN);
-  return (
-    <p className="whitespace-pre-wrap break-words">
-      {parts.map((part, i) =>
-        i % 2 === 1 ? (
-          <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="text-primary underline">
-            {part}
-          </a>
-        ) : (
-          <Fragment key={i}>{part}</Fragment>
-        ),
-      )}
-    </p>
-  );
-}
-
 /** Uma mensagem que ainda não chegou ao servidor. */
 interface Pending {
   clientMessageId: string;
   body: string;
+  attachments: ChatAttachment[];
+  mentionIds: string[];
+  mentions: Mention[];
   failed: boolean;
 }
 
@@ -60,11 +44,13 @@ function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]) {
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
 }
 
-function MessageItem({ message, onChanged }: { message: ChatMessage; onChanged: () => void }) {
+function MessageItem({ message, myId, onChanged }: { message: ChatMessage; myId?: string; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.body);
+  const [mentions, setMentions] = useState<Mention[]>(message.mentions);
+  const canSave = draft.trim().length > 0 || message.attachments.length > 0;
   const save = useMutation({
-    mutationFn: () => editMessage(message.id, draft),
+    mutationFn: () => editMessage(message.id, draft, mentionsStillIn(draft, mentions)),
     onSuccess: () => {
       setEditing(false);
       onChanged();
@@ -84,24 +70,26 @@ function MessageItem({ message, onChanged }: { message: ChatMessage; onChanged: 
           save.mutate();
         }}
       >
-        <Textarea
+        <MentionTextarea
+          conversationId={message.channelId}
           value={draft}
-          maxLength={MESSAGE_MAX_LENGTH}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={setDraft}
+          mentions={mentions}
+          onMentionsChange={setMentions}
           aria-label="Editar a mensagem"
           className="min-h-[60px]"
           autoFocus
           onKeyDown={(e) => {
             if (e.key === "Escape") setEditing(false);
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              save.mutate();
+              if (canSave) save.mutate();
             }
           }}
         />
         {save.isError && <p className="text-sm text-red-700">{errorMessage(save.error, "Não foi possível guardar.")}</p>}
         <div className="flex gap-2">
-          <Button type="submit" size="sm" disabled={save.isPending || !draft.trim()}>
+          <Button type="submit" size="sm" disabled={save.isPending || !canSave}>
             Guardar
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => setEditing(false)}>
@@ -113,7 +101,8 @@ function MessageItem({ message, onChanged }: { message: ChatMessage; onChanged: 
   }
   return (
     <div className="group">
-      <MessageText body={message.body} />
+      <MessageText body={message.body} mentions={message.mentions} myId={myId} />
+      <MessageAttachments items={message.attachments} />
       {(message.can.edit || message.can.delete) && (
         <div className="mt-1 flex gap-3 text-xs text-muted-foreground opacity-70 group-hover:opacity-100">
           {message.can.edit && (
@@ -122,6 +111,7 @@ function MessageItem({ message, onChanged }: { message: ChatMessage; onChanged: 
               className="hover:text-foreground hover:underline"
               onClick={() => {
                 setDraft(message.body);
+                setMentions(message.mentions);
                 save.reset();
                 setEditing(true);
               }}
@@ -135,7 +125,7 @@ function MessageItem({ message, onChanged }: { message: ChatMessage; onChanged: 
               className="hover:text-foreground hover:underline"
               disabled={remove.isPending}
               onClick={() => {
-                if (window.confirm("Apagar esta mensagem? No lugar fica «Mensagem apagada».")) remove.mutate();
+                if (window.confirm(`Apagar esta mensagem${message.attachments.length ? " e os anexos" : ""}? No lugar fica «Mensagem apagada».`)) remove.mutate();
               }}
             >
               Apagar
@@ -145,6 +135,28 @@ function MessageItem({ message, onChanged }: { message: ChatMessage; onChanged: 
       )}
       {remove.isError && <p className="text-xs text-red-700">{errorMessage(remove.error, "Não foi possível apagar.")}</p>}
     </div>
+  );
+}
+
+/** O registo do CRM ligado ao canal (Fase 10f2). Os negócios só têm o quadro dos funis. */
+function LinkLine({ link }: { link: ChatConversation["link"] }) {
+  if (!link) return null;
+  const Icon = link.type === "COMPANY" ? Building2 : Handshake;
+  const noun = link.type === "COMPANY" ? "Empresa" : "Negócio";
+  return (
+    <p className="flex items-center gap-1 text-sm text-muted-foreground">
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+      {link.id ? (
+        <>
+          {noun}:{" "}
+          <Link to={link.type === "COMPANY" ? `/empresas/${link.id}` : "/funis"} className="text-primary hover:underline">
+            {link.name}
+          </Link>
+        </>
+      ) : (
+        `${noun} (sem acesso)`
+      )}
+    </p>
   );
 }
 
@@ -207,6 +219,7 @@ function Header({ conversation, onBack }: { conversation: ChatConversation; onBa
         )}
       </div>
       {conversation.description && <p className="text-sm text-muted-foreground">{conversation.description}</p>}
+      <LinkLine link={conversation.link} />
       {conversation.archivedAt && <p className="text-sm text-amber-900">Arquivado: só de leitura.</p>}
       {error && <p className="text-sm text-red-700">{errorMessage(error, "Não foi possível.")}</p>}
       {dialog === "members" && <MembersDialog conversation={conversation} onClose={() => setDialog(null)} />}
@@ -243,7 +256,6 @@ export function ConversationView({ id, onBack }: { id: string; onBack: () => voi
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [pending, setPending] = useState<Pending[]>([]);
-  const [draft, setDraft] = useState("");
   /** A última lida quando se abriu (a linha «Novas mensagens» fica até se mudar de conversa). */
   const [unreadFrom, setUnreadFrom] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -314,7 +326,7 @@ export function ConversationView({ id, onBack }: { id: string; onBack: () => voi
 
   const deliver = async (item: Pending) => {
     try {
-      const sent = await sendMessage(id, item.body, item.clientMessageId);
+      const sent = await sendMessage(id, { body: item.body, clientMessageId: item.clientMessageId, attachmentIds: item.attachments.map((a) => a.id), mentionIds: item.mentionIds });
       setMessages((current) => mergeMessages(current, [sent]));
       setPending((list) => list.filter((p) => p.clientMessageId !== item.clientMessageId));
       markedSeq.current = Math.max(markedSeq.current, sent.seq);
@@ -327,12 +339,9 @@ export function ConversationView({ id, onBack }: { id: string; onBack: () => voi
     }
   };
 
-  const submit = () => {
-    const body = draft.trim();
-    if (!body) return;
-    const item: Pending = { clientMessageId: crypto.randomUUID(), body, failed: false };
+  const submit = (message: ComposedMessage) => {
+    const item: Pending = { clientMessageId: crypto.randomUUID(), ...message, failed: false };
     setPending((list) => [...list, item]);
-    setDraft("");
     atBottom.current = true;
     void deliver(item).catch(() => undefined);
   };
@@ -422,7 +431,7 @@ export function ConversationView({ id, onBack }: { id: string; onBack: () => voi
                       </p>
                     )}
                     {sameAuthor && m.editedAt && !m.deleted && <span className="float-right text-xs text-muted-foreground">(editada)</span>}
-                    <MessageItem message={m} onChanged={refreshMessages} />
+                    <MessageItem message={m} myId={user?.id} onChanged={refreshMessages} />
                   </article>
                 </Fragment>
               );
@@ -434,7 +443,17 @@ export function ConversationView({ id, onBack }: { id: string; onBack: () => voi
                   <span className={cn("text-xs", p.failed ? "text-red-700" : "text-muted-foreground")}>{p.failed ? "Não enviada" : "a enviar…"}</span>
                 </p>
                 <div className={cn(!p.failed && "opacity-60")}>
-                  <MessageText body={p.body} />
+                  <MessageText body={p.body} mentions={p.mentions.map((m) => ({ ...m, active: true }))} myId={user?.id} />
+                  {p.attachments.length > 0 && (
+                    <ul className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground" aria-label="Anexos">
+                      {p.attachments.map((a) => (
+                        <li key={a.id} className="flex items-center gap-1 rounded-md border border-border px-2 py-1">
+                          <Paperclip className="h-3 w-3" aria-hidden />
+                          {a.filename}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
                 {p.failed && (
                   <div className="mt-1 flex gap-3 text-xs">
@@ -457,38 +476,7 @@ export function ConversationView({ id, onBack }: { id: string; onBack: () => voi
             ))}
           </div>
           {c.can.post ? (
-            <form
-              className="border-t border-border p-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                submit();
-              }}
-            >
-              <div className="flex items-end gap-2">
-                <Textarea
-                  value={draft}
-                  maxLength={MESSAGE_MAX_LENGTH}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      submit();
-                    }
-                  }}
-                  placeholder={`Escrever para ${conversationName(c)}`}
-                  aria-label="Escrever uma mensagem"
-                  className="min-h-[44px] flex-1 resize-none"
-                  rows={2}
-                />
-                <Button type="submit" disabled={!draft.trim()}>
-                  Enviar
-                </Button>
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Enter envia; Shift+Enter muda de linha.
-                {draft.length > MESSAGE_MAX_LENGTH - 200 && ` ${draft.length}/${MESSAGE_MAX_LENGTH} caracteres.`}
-              </p>
-            </form>
+            <Composer conversationId={id} placeholder={`Escrever para ${conversationName(c)}`} onSend={submit} />
           ) : (
             <p className="border-t border-border p-3 text-sm text-muted-foreground">{c.archivedAt ? "Esta conversa está arquivada: já não se escreve aqui." : "Não podes escrever nesta conversa."}</p>
           )}

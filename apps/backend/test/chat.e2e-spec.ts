@@ -412,7 +412,7 @@ describe("Chat: conversas e mensagens (e2e)", () => {
     await q(`UPDATE "ChatChannel" SET "name" = 'Nome' WHERE "id" = '${dm.id}'`);
     await q(`UPDATE "ChatChannel" SET "archivedAt" = now() WHERE "id" = '${dm.id}'`);
     await q(`UPDATE "ChatChannel" SET "name" = '  ' WHERE "id" = '${sala.id}'`);
-    await q(`UPDATE "ChatMessage" SET "body" = '' WHERE "deletedAt" IS NULL`);
+    // (Desde o 10f2 uma mensagem por apagar pode não ter texto, se tiver anexos: verifica-o o serviço.)
     await q(`UPDATE "ChatMessage" SET "deletedAt" = now() WHERE "deletedAt" IS NULL`);
     await q(`UPDATE "ChatMessage" SET "deletedById" = '${p.bruno.id}' WHERE "deletedAt" IS NULL`);
     await q(`UPDATE "ChatMember" SET "lastReadSeq" = -1`);

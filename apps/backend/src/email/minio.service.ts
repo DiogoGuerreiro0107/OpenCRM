@@ -40,8 +40,9 @@ export class MinioService implements OnModuleInit {
     }
   }
 
-  async getDownloadUrl(storageKey: string) {
-    const command = new GetObjectCommand({ Bucket: this.bucket, Key: storageKey });
+  /** Link de descarga (5 minutos). `disposition` força o cabeçalho da resposta (o chat descarrega sempre como ficheiro). */
+  async getDownloadUrl(storageKey: string, disposition?: string) {
+    const command = new GetObjectCommand({ Bucket: this.bucket, Key: storageKey, ...(disposition ? { ResponseContentDisposition: disposition } : {}) });
     return getSignedUrl(this.presignClient, command, { expiresIn: 300 });
   }
 

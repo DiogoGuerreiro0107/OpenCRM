@@ -99,6 +99,8 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "ChatChannel", field: "createdById", kind: "AUTHOR" },
   { model: "ChatMessage", field: "authorId", kind: "AUTHOR" },
   { model: "ChatMessage", field: "deletedById", kind: "AUTHOR" },
+  // Fase 10f2: os anexos ficam, como as mensagens.
+  { model: "ChatAttachment", field: "uploaderId", kind: "AUTHOR" },
 
   // Da própria pessoa.
   { model: "TimeEntry", field: "userId", kind: "SELF" },
@@ -119,6 +121,8 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "TimeClockKioskMember", field: "userId", kind: "SELF" },
   // Chat (Fase 10f1): na anonimização a pessoa sai das conversas (a gestão de um canal passa a quem lá está há mais tempo).
   { model: "ChatMember", field: "userId", kind: "SELF" },
+  // Fase 10f2: as menções da pessoa apagam-se na anonimização (o `@Nome` no texto dos outros fica).
+  { model: "ChatMention", field: "userId", kind: "SELF" },
 ];
 
 /** O nome do delegate do Prisma de um modelo (`SalesOrder` → `salesOrder`). */

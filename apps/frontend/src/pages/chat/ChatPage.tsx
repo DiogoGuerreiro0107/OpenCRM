@@ -23,7 +23,9 @@ function whenShort(iso: string) {
 function ConversationRow({ c, myId }: { c: ChatConversation; myId: string | undefined }) {
   const Icon = c.kind === "PUBLIC" ? Hash : c.kind === "PRIVATE" ? Lock : Users;
   const last = c.lastMessage;
-  const preview = last ? `${last.author.id === myId ? "Tu" : last.author.name.split(" ")[0]}: ${last.deleted ? "mensagem apagada" : last.preview}` : c.kind === "DIRECT" ? "Ainda sem mensagens" : (c.description ?? "Ainda sem mensagens");
+  const attached = last && !last.deleted && last.attachments ? (last.attachments === 1 ? "1 anexo" : `${last.attachments} anexos`) : "";
+  const text = last ? (last.deleted ? "mensagem apagada" : [last.preview, attached].filter(Boolean).join(" · ")) : "";
+  const preview = last ? `${last.author.id === myId ? "Tu" : last.author.name.split(" ")[0]}: ${text}` : c.kind === "DIRECT" ? "Ainda sem mensagens" : (c.description ?? "Ainda sem mensagens");
   const label = `${conversationName(c)}${c.unread ? `, ${c.unread} por ler` : ""}`;
   return (
     <NavLink
