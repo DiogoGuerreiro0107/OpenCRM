@@ -1,7 +1,8 @@
 import { lazy } from "react";
-import { BadgeCheck, BadgePercent, Clock, FileSignature, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, BadgePercent, Clock, FileSignature, MessagesSquare, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
+import { ChatUnreadBadge } from "@/pages/chat/ChatUnreadBadge";
 
 /**
  * Contribuições dos módulos opcionais atuais (Fase 2c). Cada módulo novo (assistências, encomendas, férias...)
@@ -208,6 +209,19 @@ export const timeclockModule: FrontendModule = {
   routes: [
     { path: "/ponto", page: lazy(() => import("@/pages/timeclock/TimeClockPage").then((m) => ({ default: m.TimeClockPage }))) },
     { path: "/configuracoes/ponto", writeArea: "timeclock", page: lazy(() => import("@/pages/settings/TimeClockSettingsPage").then((m) => ({ default: m.TimeClockSettingsPage }))) },
+  ],
+};
+
+/** A mesma página para a lista e para a conversa aberta: mudar de conversa não a volta a montar. */
+const ChatPage = lazy(() => import("@/pages/chat/ChatPage").then((m) => ({ default: m.ChatPage })));
+
+/** O chat (Fase 10f1): a página das conversas, com as não lidas no menu. */
+export const chatModule: FrontendModule = {
+  id: "chat",
+  nav: [{ id: "chat:page", label: "Chat", icon: MessagesSquare, to: "/chat", section: "main", order: 34, badge: ChatUnreadBadge }],
+  routes: [
+    { path: "/chat", page: ChatPage },
+    { path: "/chat/:id", page: ChatPage },
   ],
 };
 

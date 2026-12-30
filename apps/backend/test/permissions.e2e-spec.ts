@@ -42,7 +42,7 @@ describe("Permissões configuráveis (e2e)", () => {
         // `priceLists` (Fase 9i): listas de preços, como o catálogo. `returns` (Fase 9j1): devoluções de clientes.
         // `leave` (Fase 10d1): a gestão das férias (pedir as próprias não precisa de área).
         // `timeclock` (Fase 10e1): área restrita do ponto, só o Backoffice; o Administrador não a tem por omissão.
-        ADMINISTRADOR: ["approvals", "companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals", "equipment", "contracts", "collections", "priceLists", "returns", "leave"],
+        ADMINISTRADOR: ["approvals", "companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "proposals", "equipment", "contracts", "collections", "priceLists", "returns", "leave", "chat"],
         COMERCIAL: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "orders", "proposals", "equipment", "contracts"],
         TECNICO: ["dailyWork", "makeCall", "equipment"],
         BACKOFFICE: ["companies", "contacts", "leads", "deals", "dailyWork", "sendEmail", "makeCall", "emailTemplates", "catalog", "stock", "orders", "purchases", "billing", "equipment", "contracts", "collections", "priceLists", "returns", "leave", "timeclock"],

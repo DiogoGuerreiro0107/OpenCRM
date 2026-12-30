@@ -165,6 +165,10 @@ export const FIELD_DICTIONARY: Record<CustomFieldEntityType, BaseField[]> = {
   LEAVE_REQUEST: fields("LeaveRequest", [long("note", "Observações"), long("decisionNote", "Nota da decisão")]),
   // Correções do ponto (Fase 10e1): o que se escreve; o tipo e a hora validam-se contra a sequência dos registos.
   TIMECLOCK_CORRECTION: fields("TimeClockCorrection", [long("reason", "Motivo", required), long("decisionNote", "Nota da decisão")]),
+  // Canais do chat (Fase 10f1): o nome e a descrição. As mensagens ficam de fora: são texto livre de quem escreve (uma
+  // regra como as iniciais maiúsculas mudaria o que alguém disse).
+  // O nome é obrigatório ao gravar um canal (a coluna é opcional por causa das diretas, que não o têm).
+  CHAT_CHANNEL: fields("ChatChannel", [text("name", "Nome"), long("description", "Descrição")]),
 };
 
 /** Tipo de registo de cada modelo do dicionário (para o middleware). */

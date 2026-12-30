@@ -9,6 +9,7 @@ import { MODULE_MANIFESTS } from "../modules/module-manifest";
 import { USER_REFERENCES, UserReference, delegateOf, refKey, referenceWhere } from "./user-references";
 import { lisbonDay } from "../field-rules/field-rules";
 import { cancelLeaveOnExit, countLeaveToCancel } from "../leave/leave-exit";
+import { leaveAllConversations } from "../chat/chat-membership";
 
 type Db = Prisma.TransactionClient | PrismaService;
 type Delegate = {
@@ -191,6 +192,9 @@ export class PersonalDataService {
         pin: await this.prisma.timeClockPin.findUnique({ where: { userId: id }, select: { setAt: true, failedAttempts: true, lockedUntil: true, blockedAt: true } }),
         kiosks: (await this.prisma.timeClockKioskMember.findMany({ where: { userId: id }, select: { kiosk: { select: { name: true } } } })).map((m) => m.kiosk.name).sort(),
       },
+      // Chat (Fase 10f1), também com o módulo desligado: as conversas onde está e as mensagens que escreveu (as dos
+      // outros não: são dados de outras pessoas). Nas diretas, o nome da conversa são as outras pessoas.
+      chat: await this.chatExport(id),
       audit: {
         byUser: await this.prisma.auditEvent.findMany({
           where: { actorId: id },
@@ -206,6 +210,31 @@ export class PersonalDataService {
     };
     await this.audit.record({ action: "user.personal_data_exported", actorId: actingUserId, targetType: "user", targetId: id });
     return data;
+  }
+
+  private async chatExport(userId: string) {
+    const conversationName = (c: { kind: string; name: string | null; members: Array<{ userId: string; user: { name: string } }> }) =>
+      c.name ??
+      c.members
+        .filter((m) => m.userId !== userId)
+        .map((m) => m.user.name)
+        .sort((a, b) => a.localeCompare(b, "pt"))
+        .join(", ");
+    const channelSelect = { kind: true, name: true, members: { select: { userId: true, user: { select: { name: true } } } } } as const;
+    const memberships = await this.prisma.chatMember.findMany({
+      where: { userId },
+      select: { role: true, joinedAt: true, channel: { select: channelSelect } },
+      orderBy: { joinedAt: "asc" },
+    });
+    const messages = await this.prisma.chatMessage.findMany({
+      where: { authorId: userId },
+      select: { body: true, createdAt: true, editedAt: true, deletedAt: true, channel: { select: channelSelect } },
+      orderBy: { seq: "asc" },
+    });
+    return {
+      conversations: memberships.map((m) => ({ kind: m.channel.kind, name: conversationName(m.channel), role: m.role, joinedAt: m.joinedAt })),
+      messages: messages.map((m) => ({ conversation: conversationName(m.channel), kind: m.channel.kind, at: m.createdAt, editedAt: m.editedAt, deleted: !!m.deletedAt, body: m.deletedAt ? null : m.body })),
+    };
   }
 
   /**
@@ -244,6 +273,8 @@ export class PersonalDataService {
       // Fase 10e3: o PIN do quiosque apaga-se e a pessoa sai dos quiosques (os registos ficam, com o quiosque).
       await tx.timeClockPin.deleteMany({ where: { userId: id } });
       await tx.timeClockKioskMember.deleteMany({ where: { userId: id } });
+      // Fase 10f1: sai das conversas (as mensagens ficam, com o nome anónimo).
+      await leaveAllConversations(tx, id);
       return updated;
     });
     await this.audit.record({ action: "user.anonymized", actorId: actingUserId, targetType: "user", targetId: id });

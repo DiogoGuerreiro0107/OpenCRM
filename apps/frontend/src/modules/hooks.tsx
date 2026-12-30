@@ -38,7 +38,7 @@ const TYPE_ITEMS_ORDER = 31;
 export function useMainMenuItems(): MenuItem[] {
   const canSee = useCanSee();
   const { data: types = [] } = useQuery({ queryKey: ["work-item-types", "all"], queryFn: () => listWorkItemTypes() });
-  const fromModules = NAV_CONTRIBUTIONS.filter((n) => n.section === "main" && canSee(n)).map((n) => ({ order: n.order, item: { id: n.id, label: n.label, icon: n.icon, to: n.to } }));
+  const fromModules = NAV_CONTRIBUTIONS.filter((n) => n.section === "main" && canSee(n)).map((n) => ({ order: n.order, item: { id: n.id, label: n.label, icon: n.icon, to: n.to, badge: n.badge } }));
   const fromTypes = types
     .filter((t) => t.showInMenu && t.active)
     .map((t, i) => ({ order: TYPE_ITEMS_ORDER + i / 1000, item: { id: `work-item-type:${t.id}`, label: t.name, icon: workItemIcon(t.icon), to: `/tarefas/tipo/${encodeURIComponent(t.id)}` } }));

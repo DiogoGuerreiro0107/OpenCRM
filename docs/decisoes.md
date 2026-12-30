@@ -1960,3 +1960,50 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10e3).
   - a exportação do colaborador leva o estado do PIN (nunca o resumo), os quiosques onde está e o quiosque de cada
     registo;
   - a anonimização apaga o PIN e tira a pessoa dos quiosques.
+
+## Fase 10f1: chat — conversas e mensagens (2026-12-30)
+
+Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f1).
+
+- **O que é:** o chat interno (módulo `chat`, desligado por omissão), com três tipos de conversa:
+  - canais públicos, que qualquer pessoa encontra e onde entra;
+  - canais privados, onde só se entra a convite;
+  - mensagens diretas, entre 2 e 8 pessoas.
+- **Ninguém lê uma conversa de que não é membro, nem o Administrador (decisão M5).**
+  - Nos canais públicos, a área «Chat: moderação» (o Administrador por omissão; não é restrita) edita o canal, arquiva-o e
+    apaga mensagens, ficando na auditoria.
+  - Os canais privados e as mensagens diretas não têm moderação: só os membros os veem.
+- **Todos os papéis conversam,** incluindo «Leitura apenas»: escrever no chat não altera dados do CRM.
+- **As mensagens diretas:**
+  - identificam-se pelas pessoas (os ids por ordem), por isso as mesmas pessoas abrem sempre a mesma conversa;
+  - não têm nome, gestão, saída nem arquivo.
+- **Os canais:**
+  - quem cria um canal gere-o; ao sair a última pessoa que o gere, passa a gerir o membro mais antigo;
+  - sem ninguém, o canal arquiva-se;
+  - um canal arquivado fica só de leitura e não se apaga (os nomes são únicos, também entre os arquivados).
+- **As mensagens:**
+  - até 4000 caracteres, com o texto tal como foi escrito (só se tiram os espaços das pontas);
+  - quem escreveu edita e apaga as suas; apagar deixa «Mensagem apagada» no lugar (o texto deixa de se guardar);
+  - cada envio tem um identificador escolhido por quem envia, e repeti-lo não duplica a mensagem.
+- **A ordem e as não lidas:**
+  - cada mensagem tem um número sequencial;
+  - enviar fecha a linha da conversa, para os números de uma conversa nunca saírem fora de ordem;
+  - cada membro guarda a última que leu: as não lidas são as dos outros depois dessa;
+  - enviar marca como lido até à própria mensagem;
+  - a marca nunca anda para trás.
+- **O tempo real:**
+  - o servidor avisa só os membros de cada conversa (na sala de cada pessoa), sem o conteúdo, e o navegador pede-o;
+  - o chat fica fora do aviso geral das alterações, que ia para toda a gente.
+- **Os canais entram no dicionário dos campos** (nome e descrição) e aceitam campos personalizados.
+  - Leem-nos os que veem o canal; escrevem-nos quem o gere e, nos públicos, a moderação.
+  - As mensagens não entram, porque são texto livre de cada pessoa.
+- **Sem notificações no 10f1:** as menções e os avisos ficam para o 10f2. Decisão a rever.
+- **Dados pessoais:**
+  - a exportação leva as conversas da pessoa e as suas mensagens;
+  - a anonimização tira a pessoa das conversas (com a passagem da gestão);
+  - as mensagens ficam, com o nome anónimo, porque fazem parte das conversas dos outros.
+- **A moldura da aplicação passa a ter a altura do ecrã** (mudança fora do chat, feita por causa dele):
+  - o menu lateral desloca-se por dentro e fica sempre à vista;
+  - cada página desloca-se na área principal, e não na janela;
+  - o chat ocupa o ecrã inteiro, com a caixa de escrever sempre à vista;
+  - as duas páginas que voltavam ao topo pela janela (duplicados e importação) passam a usar `scrollToTop()`.

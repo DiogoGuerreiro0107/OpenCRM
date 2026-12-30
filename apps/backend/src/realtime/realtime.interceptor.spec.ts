@@ -24,6 +24,11 @@ describe("resourceOf", () => {
   it.each(["/auth/login", "/auth/change-password", "/auth/refresh", "/", "", "/api/v1", "/api/v1/"])("%j não é um recurso do CRM", (url) => {
     expect(resourceOf(url)).toBeNull();
   });
+
+  // Fase 10f1: o chat avisa só os membros de cada conversa (pelo serviço), nunca toda a gente.
+  it.each(["/chat/conversations/abc/messages", "/chat/channels", "/chat/messages/abc"])("%j avisa só os membros (não vai a todos)", (url) => {
+    expect(resourceOf(url)).toBeNull();
+  });
 });
 
 describe("RealtimeInterceptor", () => {

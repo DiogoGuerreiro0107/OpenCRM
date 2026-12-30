@@ -1,3 +1,4 @@
+import { scrollToTop } from "@/lib/utils";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -153,7 +154,7 @@ export function DuplicatesPage() {
             setMerging(null);
             setDone(`Juntado em «${name}»${r.linked.length ? `: passaram para lá ${r.linked.join(", ")}` : ""}.`);
             for (const key of AFTER_MERGE) queryClient.invalidateQueries({ queryKey: [key] });
-            window.scrollTo({ top: 0 });
+            scrollToTop();
           }}
         />
       )}

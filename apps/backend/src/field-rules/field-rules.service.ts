@@ -136,6 +136,7 @@ const RECORD_LABEL: Record<CustomFieldEntityType, { model: Prisma.ModelName; tex
   SUPPLIER_RETURN: { model: "SupplierReturn", text: ["reason"], number: "number", prefix: "DF" },
   LEAVE_REQUEST: { model: "LeaveRequest", text: ["note"] },
   TIMECLOCK_CORRECTION: { model: "TimeClockCorrection", text: ["reason"] },
+  CHAT_CHANNEL: { model: "ChatChannel", text: ["name"] },
 };
 
 /**

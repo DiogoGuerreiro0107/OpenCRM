@@ -111,7 +111,8 @@ describe("cobertura de permissões nos controllers", () => {
   it("@OwnDataWrite só nos controllers dos dados pessoais (lista fechada)", () => {
     // Fase 10d1: pedir e cancelar as próprias ausências (e decidir as da equipa, que o serviço confirma).
     // Fase 10e1: registar o próprio ponto e pedir correções (e decidir as da equipa, que o serviço confirma).
-    const OWN_DATA_CONTROLLERS = ["LeaveController", "NotificationsController", "TimeClockController"];
+    // Fase 10f1: conversar no chat (o serviço decide quem lê, escreve, gere e modera cada conversa).
+    const OWN_DATA_CONTROLLERS = ["ChatController", "LeaveController", "NotificationsController", "TimeClockController"];
     expect([...new Set(routes.filter((r) => r.ownData).map((r) => r.controller))].sort()).toEqual(OWN_DATA_CONTROLLERS);
   });
 
@@ -234,6 +235,8 @@ describe("predefinições das permissões (Fase 0d)", () => {
       leave: ["ADMINISTRADOR", "BACKOFFICE"],
       // Área nova e restrita (Fase 10e1): sem o Administrador.
       timeclock: ["BACKOFFICE"],
+      // Área nova (Fase 10f1): a moderação dos canais públicos do chat.
+      chat: ["ADMINISTRADOR"],
     });
   });
 });

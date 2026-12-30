@@ -1,9 +1,9 @@
 import { coreModule } from "./core";
-import { approvalsModule, leaveModule, timeclockModule, priceListsModule, returnsModule, supplierReturnsModule, automationsModule, billingModule, checklistsModule, collectionsModule, contractsModule, dealsModule, emailIntakeModule, emailModule, equipmentModule, leadsModule, ordersModule, productsModule, proposalsModule, purchasesModule, recurrencesModule, servicesModule, slaModule, zadarmaModule } from "./optional-modules";
+import { approvalsModule, chatModule, leaveModule, timeclockModule, priceListsModule, returnsModule, supplierReturnsModule, automationsModule, billingModule, checklistsModule, collectionsModule, contractsModule, dealsModule, emailIntakeModule, emailModule, equipmentModule, leadsModule, ordersModule, productsModule, proposalsModule, purchasesModule, recurrencesModule, servicesModule, slaModule, zadarmaModule } from "./optional-modules";
 import type { AgendaSourceContribution, FrontendModule, NavContribution, RecordEntity, RecordPanelContribution, RouteContribution } from "./types";
 
 /** Todos os módulos do frontend. Um módulo novo junta-se aqui. */
-export const FRONTEND_MODULES: FrontendModule[] = [coreModule, recurrencesModule, checklistsModule, leadsModule, dealsModule, emailModule, emailIntakeModule, servicesModule, equipmentModule, contractsModule, slaModule, productsModule, proposalsModule, ordersModule, returnsModule, approvalsModule, priceListsModule, purchasesModule, supplierReturnsModule, billingModule, collectionsModule, leaveModule, timeclockModule, zadarmaModule, automationsModule];
+export const FRONTEND_MODULES: FrontendModule[] = [coreModule, recurrencesModule, checklistsModule, leadsModule, dealsModule, emailModule, emailIntakeModule, servicesModule, equipmentModule, contractsModule, slaModule, productsModule, proposalsModule, ordersModule, returnsModule, approvalsModule, priceListsModule, purchasesModule, supplierReturnsModule, billingModule, collectionsModule, leaveModule, timeclockModule, chatModule, zadarmaModule, automationsModule];
 
 /** As contribuições herdam o módulo que as declara (o núcleo não tem), salvo se indicarem outro. */
 function withModule<T extends { module?: FrontendModule["id"] }>(mod: FrontendModule, items: T[] | undefined) {

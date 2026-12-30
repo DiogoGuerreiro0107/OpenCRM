@@ -1,3 +1,4 @@
+import { scrollToTop } from "@/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -83,7 +84,7 @@ export function ImportPage() {
     mutationFn: () => runImport(current!.entity, file!, true, config ?? undefined),
     onSuccess: (r) => {
       setDone(r);
-      window.scrollTo({ top: 0 });
+      scrollToTop();
       for (const key of QUERY_KEYS[current!.entity]) queryClient.invalidateQueries({ queryKey: [key] });
     },
     onError: (err) => {

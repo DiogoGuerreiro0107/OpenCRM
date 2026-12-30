@@ -159,6 +159,21 @@ export const CUSTOM_FIELD_ENTITIES = {
       return (await prisma.timeClockCorrection.count({ where: { id, requestedById: viewer.userId, status: "PENDING" } })) > 0;
     },
   },
+  /**
+   * Canais do chat (Fase 10f1). Veem-nos quem vê o canal (num privado, só os membros: `ScopesService`); escrevem quem
+   * gere o canal e, nos públicos, a moderação (área `chat`). As mensagens diretas não têm campos.
+   */
+  CHAT_CHANNEL: {
+    label: "Canais do chat",
+    module: "chat",
+    writeArea: "chat",
+    exists: async (prisma, id) => (await prisma.chatChannel.count({ where: { id, kind: { not: "DIRECT" } } })) > 0,
+    canWrite: async (prisma, viewer, id, canWriteArea) => {
+      const channel = await prisma.chatChannel.findUnique({ where: { id }, select: { kind: true, archivedAt: true, members: { where: { userId: viewer.userId }, select: { role: true } } } });
+      if (!channel || channel.kind === "DIRECT" || channel.archivedAt) return false;
+      return channel.members[0]?.role === "MANAGER" || (channel.kind === "PUBLIC" && canWriteArea("chat"));
+    },
+  },
 } satisfies Record<string, CustomFieldEntity>;
 
 export type CustomFieldEntityType = keyof typeof CUSTOM_FIELD_ENTITIES;

@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { MenuEntry } from "@opencrm/shared-types";
 
@@ -11,6 +12,8 @@ export interface MenuItem {
   label: string;
   icon: LucideIcon;
   to: string;
+  /** Um número ao lado do nome (ex.: as não lidas do chat). */
+  badge?: ComponentType;
 }
 
 export interface MenuSection {
