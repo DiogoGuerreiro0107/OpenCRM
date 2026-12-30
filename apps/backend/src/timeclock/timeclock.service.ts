@@ -10,6 +10,10 @@ import { NotificationType, entityLink } from "../notifications/notification-type
 import { lockedTransaction } from "../common/locked-transaction";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { CLOCK_DAYS_MAX, ClockDaysQueryDto, ClockScope, CreateCorrectionDto, PunchKind, QueryCorrectionsDto, UpdateClockPolicyDto } from "./dto/timeclock.dto";
+import { ClockMapQueryDto, ClockMonthQueryDto, ClockSummaryQueryDto } from "./dto/timeclock-schedule.dto";
+import { toCsv } from "../leave/leave-csv";
+import { occurrenceText, planDays, planTotals, scheduleOn, weekdayOf } from "./timeclock-plan";
+import { TimeClockSchedulesService } from "./timeclock-schedules.service";
 import {
   allowedNext,
   applyCorrection,
@@ -24,6 +28,7 @@ import {
   lisbonDayOf,
   lisbonDayStart,
   lisbonShort,
+  lisbonTimeOf,
   lisbonToUtc,
   nextDay,
   nextState,
@@ -65,6 +70,19 @@ export async function readClockPolicy(db: Db) {
   return row ? { maxShiftHours: row.maxShiftHours, correctionMaxDays: row.correctionMaxDays } : { ...DEFAULT_CLOCK_POLICY };
 }
 
+/** O primeiro e o último dia de um mês AAAA-MM. */
+export function monthRange(month: string): { from: string; to: string } {
+  const [y, m] = month.split("-").map(Number);
+  return { from: `${month}-01`, to: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) };
+}
+
+const WEEKDAYS = ["", "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
+const hm = (minutes: number | null) => (minutes === null ? null : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`);
+const BY_NAME: KeyField[] = [
+  { field: "name", dir: "asc", kind: "string" },
+  { field: "id", dir: "asc", kind: "string" },
+];
+
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const minusDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -88,6 +106,7 @@ export class TimeClockService {
     private readonly scopes: ScopesService,
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
+    private readonly schedules: TimeClockSchedulesService,
     jobs: JobsService,
   ) {
     jobs.handle("timeclock.close-forgotten", () => this.closeForgotten());
@@ -241,9 +260,31 @@ export class TimeClockService {
     if (!lisbonToUtc(q.from, "12:00") || !lisbonToUtc(q.to, "12:00")) throw new BadRequestException("A data não existe");
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true } });
     if (!user || !(await this.canSeeUser(viewer, userId))) throw new NotFoundException("Pessoa não encontrada");
+    const built = await this.buildDays(viewer, userId, q.from, q.to);
+    await this.recordView(viewer, userId, q.from, q.to);
+    const people = await this.people();
+    return {
+      user,
+      from: q.from,
+      to: q.to,
+      ...built,
+      canRequest: userId === viewer.userId,
+      canCorrect: canDecideClock(people, userId, { id: viewer.userId, role: viewer.role }, this.areaRoles()),
+    };
+  }
+
+  /**
+   * Os dias de uma pessoa (sem verificar quem lê nem registar a leitura): os registos de cada dia (os substituídos
+   * também, riscados) e, desde a Fase 10e2, o horário, o previsto, o saldo e as ocorrências de cada dia.
+   */
+  private async buildDays(viewer: ClockViewer, userId: string, from: string, to: string) {
     const policy = await readClockPolicy(this.prisma);
     const now = new Date();
-    const { all, summaries } = await this.daysOf(this.prisma, userId, q.from, q.to, policy.maxShiftHours, now);
+    const today = lisbonDayOf(now);
+    const { all, summaries } = await this.daysOf(this.prisma, userId, from, to, policy.maxShiftHours, now);
+    const ctx = await this.schedules.planContext(this.prisma, viewer, [userId], from, to);
+    const assignments = ctx.assignments.get(userId)!;
+    const planned = planDays({ from, to, today, assignments, holidays: ctx.holidays, leave: ctx.leave.get(userId)!, summaries });
     const pending = await this.prisma.timeClockCorrection.findMany({
       where: { userId, status: "PENDING" },
       select: { id: true, replacesEntryId: true, newAt: true },
@@ -262,36 +303,41 @@ export class TimeClockService {
         pendingCorrectionId: open?.id ?? null,
       };
     };
-    const days = summaries.map((d) => {
-      const ids = new Set(d.entryIds);
+    const days = planned.map((p) => {
+      const d = p.summary;
+      const ids = new Set(d?.entryIds ?? []);
       // Os substituídos mostram-se no dia em que estavam (riscados).
-      const replaced = all.filter((e) => !ids.has(e.id) && e.corrections.some((c) => c.status === "APPROVED") && lisbonDayOf(e.at) === d.day);
-      const entries = [...d.entryIds.map((id) => byId.get(id)!), ...replaced].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
-      const pendingHere = pending.filter((p) => (p.replacesEntryId && ids.has(p.replacesEntryId)) || (p.newAt && lisbonDayOf(p.newAt) === d.day)).length;
+      const replaced = all.filter((e) => !ids.has(e.id) && e.corrections.some((c) => c.status === "APPROVED") && lisbonDayOf(e.at) === p.day);
+      const entries = [...(d?.entryIds ?? []).map((id) => byId.get(id)!), ...replaced].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
+      const pendingHere = pending.filter((x) => (x.replacesEntryId && ids.has(x.replacesEntryId)) || (x.newAt && lisbonDayOf(x.newAt) === p.day)).length;
       return {
-        day: d.day,
-        firstIn: d.firstIn,
-        lastOut: d.lastOut,
-        workedMinutes: d.workedMinutes,
-        breakMinutes: d.breakMinutes,
-        shifts: d.shifts,
-        open: d.open,
-        missingOut: d.missingOut,
+        day: p.day,
+        firstIn: d?.firstIn ?? null,
+        lastOut: d?.lastOut ?? null,
+        workedMinutes: p.workedMinutes,
+        breakMinutes: d?.breakMinutes ?? 0,
+        shifts: d?.shifts ?? 0,
+        open: d?.open ?? false,
+        missingOut: d?.missingOut ?? false,
         pendingCorrections: pendingHere,
         entries: entries.map(entryView),
+        schedule: p.schedule,
+        expectedMinutes: p.expectedMinutes,
+        balanceMinutes: p.balanceMinutes,
+        occurrences: p.occurrences,
       };
     });
-    await this.recordView(viewer, userId, q.from, q.to);
-    const people = await this.people();
+    const totals = planTotals(planned);
+    const current = scheduleOn(assignments, today < to ? today : to);
     return {
-      user,
-      from: q.from,
-      to: q.to,
       days,
-      totalWorkedMinutes: days.reduce((s, d) => s + d.workedMinutes, 0),
+      totalWorkedMinutes: totals.workedMinutes,
+      totalExpectedMinutes: totals.expectedMinutes,
+      totalBalanceMinutes: totals.balanceMinutes,
+      noRecordDays: totals.noRecordDays,
+      missingOutDays: totals.missingOutDays,
+      schedule: current ? { id: current.id, name: current.name, kind: current.kind } : null,
       pendingCorrections: pending.length,
-      canRequest: userId === viewer.userId,
-      canCorrect: canDecideClock(people, userId, { id: viewer.userId, role: viewer.role }, this.areaRoles()),
     };
   }
 
@@ -314,6 +360,96 @@ export class TimeClockService {
       orderBy: [{ active: "desc" }, { name: "asc" }],
     });
     return rows.sort((a, b) => Number(b.id === viewer.userId) - Number(a.id === viewer.userId));
+  }
+
+  // ------------------------------------------------------------------------------------------------- o mapa (10e2)
+
+  /** As pessoas que quem lê pode ver no mapa (`null` = todas, com a área). */
+  private async visibleIds(viewer: ClockViewer): Promise<string[] | null> {
+    return this.manages(viewer) ? null : [viewer.userId, ...(await this.scopes.team(viewer.userId))];
+  }
+
+  private async summaryRows(viewer: ClockViewer, users: Array<{ id: string; name: string; active: boolean }>, month: string) {
+    const { from, to } = monthRange(month);
+    const rows = [];
+    for (const u of users) {
+      const b = await this.buildDays(viewer, u.id, from, to);
+      rows.push({
+        user: u,
+        schedule: b.schedule,
+        expectedMinutes: b.totalExpectedMinutes,
+        workedMinutes: b.totalWorkedMinutes,
+        balanceMinutes: b.totalBalanceMinutes,
+        noRecordDays: b.noRecordDays,
+        missingOutDays: b.missingOutDays,
+        pendingCorrections: b.pendingCorrections,
+      });
+    }
+    return rows;
+  }
+
+  /** O resumo de um mês: uma linha por pessoa visível (paginado, com pesquisa pelo nome). */
+  async summary(viewer: ClockViewer, q: ClockSummaryQueryDto) {
+    const ids = await this.visibleIds(viewer);
+    const parts: Prisma.UserWhereInput[] = [];
+    if (ids) parts.push({ id: { in: ids } });
+    if (q.search) parts.push({ name: { contains: q.search, mode: "insensitive" } });
+    const page = await readPage(BY_NAME, q, (after, take) =>
+      this.prisma.user.findMany({ where: { AND: after ? [...parts, after] : parts }, orderBy: orderByKey(BY_NAME), take, select: { id: true, name: true, active: true } }),
+    );
+    const items = await this.summaryRows(viewer, page.items, q.month);
+    if (page.items.some((u) => u.id !== viewer.userId)) await this.recordSummaryView(viewer, q.month);
+    return { month: q.month, items, nextCursor: page.nextCursor };
+  }
+
+  /** Ler o resumo do mês fica na auditoria: no máximo uma vez por dia, por quem lê e por mês. */
+  private async recordSummaryView(viewer: ClockViewer, month: string) {
+    const already = await this.prisma.auditEvent.count({
+      where: { actorId: viewer.userId, action: "timeclock.summary_viewed", targetId: month, createdAt: { gte: lisbonDayStart(lisbonDayOf(new Date())) } },
+    });
+    if (already) return;
+    await this.audit.record({ action: "timeclock.summary_viewed", actorId: viewer.userId, targetType: "timeclock_month", targetId: month, metadata: { month } });
+  }
+
+  /** O mapa de uma pessoa num mês, em CSV (um dia por linha). Exportar o de outra pessoa fica na auditoria. */
+  async mapCsv(viewer: ClockViewer, q: ClockMapQueryDto) {
+    const userId = q.userId ?? viewer.userId;
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true } });
+    if (!user || !(await this.canSeeUser(viewer, userId))) throw new NotFoundException("Pessoa não encontrada");
+    const { from, to } = monthRange(q.month);
+    const b = await this.buildDays(viewer, userId, from, to);
+    const time = (d: Date | null, day: string) => (!d ? null : lisbonDayOf(d) === day ? lisbonTimeOf(d) : lisbonShort(d));
+    const rows = b.days.map((d) => [
+      d.day,
+      WEEKDAYS[weekdayOf(d.day)],
+      d.schedule?.name ?? null,
+      time(d.firstIn, d.day),
+      d.open ? "em curso" : time(d.lastOut, d.day),
+      hm(d.breakMinutes),
+      hm(d.workedMinutes),
+      hm(d.expectedMinutes),
+      d.balanceMinutes,
+      d.occurrences.map(occurrenceText).join(", ") || null,
+    ]);
+    rows.push(["Total", null, null, null, null, null, hm(b.totalWorkedMinutes), hm(b.totalExpectedMinutes), b.totalBalanceMinutes, null]);
+    if (userId !== viewer.userId) {
+      await this.audit.record({ action: "timeclock.exported", actorId: viewer.userId, targetType: "user", targetId: userId, metadata: { month: q.month } });
+    }
+    const header = ["Dia", "Dia da semana", "Horário", "Entrada", "Saída", "Pausas (h:mm)", "Trabalhado (h:mm)", "Previsto (h:mm)", "Saldo (min)", "Ocorrências"];
+    return { filename: `ponto-${q.month}-${user.name.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase()}.csv`, csv: toCsv(header, rows) };
+  }
+
+  /** O resumo do mês de todas as pessoas visíveis, em CSV. Fica na auditoria (com o número de pessoas). */
+  async summaryCsv(viewer: ClockViewer, q: ClockMonthQueryDto) {
+    const ids = await this.visibleIds(viewer);
+    const users = await this.prisma.user.findMany({ where: ids ? { id: { in: ids } } : {}, orderBy: orderByKey(BY_NAME), select: { id: true, name: true, active: true } });
+    const items = await this.summaryRows(viewer, users, q.month);
+    if (users.some((u) => u.id !== viewer.userId)) {
+      await this.audit.record({ action: "timeclock.exported", actorId: viewer.userId, targetType: "timeclock_month", targetId: q.month, metadata: { month: q.month, people: users.length } });
+    }
+    const header = ["Pessoa", "Horário", "Previsto (h:mm)", "Trabalhado (h:mm)", "Saldo (min)", "Dias sem registo", "Saídas por registar", "Correções pendentes"];
+    const rows = items.map((r) => [r.user.name, r.schedule?.name ?? null, hm(r.expectedMinutes), hm(r.workedMinutes), r.balanceMinutes, r.noRecordDays, r.missingOutDays, r.pendingCorrections]);
+    return { filename: `ponto-resumo-${q.month}.csv`, csv: toCsv(header, rows) };
   }
 
   // ------------------------------------------------------------------------------------------------- correções

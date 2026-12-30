@@ -91,6 +91,8 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "TimeClockEntry", field: "createdById", kind: "AUTHOR" },
   { model: "TimeClockCorrection", field: "requestedById", kind: "AUTHOR" },
   { model: "TimeClockCorrection", field: "decidedById", kind: "AUTHOR" },
+  // Horários do ponto (Fase 10e2): quem atribuiu.
+  { model: "TimeClockScheduleAssignment", field: "createdById", kind: "AUTHOR" },
 
   // Da própria pessoa.
   { model: "TimeEntry", field: "userId", kind: "SELF" },
@@ -104,6 +106,8 @@ export const USER_REFERENCES: UserReference[] = [
   // Ponto (Fase 10e1): registos laborais com prazo legal próprio, como as férias.
   { model: "TimeClockEntry", field: "userId", kind: "SELF" },
   { model: "TimeClockCorrection", field: "userId", kind: "SELF" },
+  // Horários do ponto (Fase 10e2): ficam com os registos (o saldo conta-se com eles).
+  { model: "TimeClockScheduleAssignment", field: "userId", kind: "SELF" },
 ];
 
 /** O nome do delegate do Prisma de um modelo (`SalesOrder` → `salesOrder`). */

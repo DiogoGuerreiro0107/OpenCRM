@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3 e 10e1 feitos a 2026-12-29). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -1426,3 +1426,161 @@ Feito como planeado, com estes acertos:
     recusar com nota, corrigir em nome da pessoa, o aviso de que ninguém decide as suas correções);
   - imagens Docker, auditoria (5 moderadas, já existentes).
 - **O ensaio da migração numa cópia da base de desenvolvimento não foi feito** (como no 10d1, 10d2 e 10d3).
+
+---
+
+## Pacote 10e2 — Ponto: horários e mapa mensal (plano, 2026-12-29)
+
+Assenta no 10e1 (os registos e as correções) e no 10d (os feriados e as ausências). O saldo de horas é uma **conta
+derivada** dos registos, nunca guardada: o registo legal continua a ser o dos registos do 10e1.
+
+### Horários (configuração, área `timeclock`)
+- **`TimeClockSchedule`** (um horário):
+  - o nome (único), o tipo e a tolerância (minutos, de 0 a 60; 5 por omissão);
+  - ativo ou desativado (um desativado não se atribui; os já atribuídos continuam a valer);
+  - **os tipos:**
+    - **fixo:** por dia da semana, a hora de entrada, a hora de saída e a pausa (minutos); o previsto é a diferença
+      menos a pausa. Sem turnos que passem a meia-noite (fica para depois);
+    - **flexível:** por dia da semana, só as horas previstas;
+    - **isenção de horário:** sem previsto e sem saldo (regista-se na mesma).
+- **`TimeClockScheduleDay`:** um dia da semana de um horário (1 = segunda … 7 = domingo; único por horário). Um dia que
+  não está no horário é de descanso. CHECK: entrada e saída as duas ou nenhuma, a saída depois da entrada, o previsto
+  entre 1 minuto e 24 horas, a pausa não negativa.
+- **Os dias de um horário fixam-se quando é atribuído pela primeira vez:** mudar um horário em uso mudaria o saldo
+  passado de todas as pessoas. Para mudar, cria-se outro e atribui-se a partir de uma data. O nome, a tolerância
+  e o estado ativo mudam sempre. A tolerância também mexe no saldo passado, mas só no arredondamento de cada dia.
+  Decisão a rever.
+- **Os horários são configuração** (como os tipos de ausência): ficam fora do dicionário dos campos e sem campos
+  personalizados.
+
+### Atribuir horários
+- **`TimeClockScheduleAssignment`:** a pessoa, o horário e a data a partir da qual vale. Único por pessoa e data.
+  - O horário de um dia é o da atribuição mais recente até esse dia.
+  - Antes da primeira atribuição não há previsto: o ponto regista-se, mas não há saldo nem «sem registo». Assim, quem
+    entra a meio do mês começa a contar no dia em que o horário lhe é atribuído.
+- **Tirar uma atribuição** (um engano) é possível, a qualquer data. Fica na auditoria, tal como atribuir.
+
+### O dia (regras puras)
+- **O previsto:**
+  - o do dia da semana no horário, ou 0 num dia de descanso;
+  - 0 num feriado (nacional ou da empresa);
+  - 0 num dia de ausência aprovada, de qualquer tipo; metade num meio dia (arredondado ao minuto). Decisão a rever:
+    uma formação fora conta como ausência, não como trabalho;
+  - sem horário, ou com isenção de horário: não há previsto.
+- **Os feriados e as ausências só entram com o módulo das férias ligado.** Desligado, um feriado é um dia como os
+  outros.
+- **O saldo do dia** = trabalhado − previsto, só nos dias que já acabaram em Lisboa:
+  - dentro da tolerância (para mais ou para menos) conta 0;
+  - um dia com uma saída por registar não tem saldo (o trabalhado não se sabe), e fica marcado;
+  - um dia de trabalho sem registos e sem ausência fica marcado «sem registo», com o saldo negativo do previsto;
+  - trabalhar num feriado ou num dia de descanso dá saldo positivo.
+- **Atraso e saída antecipada** (só no horário fixo, num dia inteiro de trabalho): a primeira entrada depois da hora
+  mais a tolerância e a última saída antes da hora menos a tolerância ficam marcadas, com os minutos. Não mexem no saldo
+  (o trabalhado já os conta).
+- **Os dias do mapa:** os que têm registos, os de trabalho previsto, os feriados e as ausências, até hoje. Os de
+  descanso sem nada não aparecem.
+- **As somas:** por semana (segunda a domingo) e por mês, com o previsto, o trabalhado e o saldo. Os dias sem saldo
+  não somam.
+- **Sem banco de horas acumulado** entre meses: o regime legal pede acordo e regras próprias. Fica para depois.
+
+### O que se mostra
+- **Os dias** (`GET /timeclock/days`, como no 10e1) passam a trazer, por dia:
+  - o horário, o previsto e o saldo;
+  - as ocorrências: feriado, ausência (o tipo, ou «Ausência» nos reservados para quem não é a própria pessoa nem tem a
+    área), sem registo, saída por registar, atraso e saída antecipada.
+  O total do mês passa a ter o previsto e o saldo.
+- **O resumo do mês** (`GET /timeclock/summary?month=&search=&cursor=`): uma linha por pessoa visível (a própria,
+  a equipa, ou todas com a área), com o horário, o previsto, o trabalhado, o saldo, os dias sem registo e as saídas
+  por registar. Paginado e com pesquisa.
+- **Quem vê:** as mesmas regras do 10e1. O Administrador sem a área vê só a sua cadeia.
+
+### Mapas exportáveis (CSV, como o mapa das férias)
+- **`GET /timeclock/map.csv?userId=&month=`:** o mapa de uma pessoa, um dia por linha: dia, dia da semana, horário,
+  entrada, saída, pausas, trabalhado, previsto, saldo e ocorrências.
+- **`GET /timeclock/summary.csv?month=`:** o resumo de todas as pessoas visíveis.
+- **Fora:** o PDF.
+
+### Auditoria
+- Ler o resumo do mês: `timeclock.summary_viewed` (com o mês), no máximo uma vez por dia por quem lê e por mês.
+- Exportar: `timeclock.exported`, sempre (o mapa de outra pessoa, ou o resumo, com o número de pessoas). Exportar o
+  próprio mapa não se regista.
+- Os horários: `timeclock.schedule_saved`, `timeclock.schedule_assigned` e `timeclock.schedule_unassigned`.
+
+### Dados pessoais (10c)
+- **Referências a utilizadores:** a pessoa da atribuição é `SELF`, quem atribuiu é `AUTHOR`.
+- **Exportação do colaborador:** leva as atribuições de horário.
+- **Anonimização:** as atribuições ficam, como os registos.
+
+### API (módulo `ponto`)
+- **Horários** (área `timeclock`):
+  - `GET /timeclock/schedules`, `POST /timeclock/schedules` e `PUT /timeclock/schedules/:id`;
+  - `GET /timeclock/schedule-people?search=&cursor=`: as pessoas ativas com o horário de hoje;
+  - `GET /timeclock/schedule-assignments?userId=`: o histórico de uma pessoa;
+  - `POST /timeclock/schedule-assignments` e `DELETE /timeclock/schedule-assignments/:id`.
+- **O mapa:** `GET /timeclock/summary`, `GET /timeclock/summary.csv` e `GET /timeclock/map.csv`.
+
+### Interface
+- **Configurações › Ponto:**
+  - **«Horários»:** a lista e o diálogo (nome, tipo, tolerância, e os sete dias com entrada, saída e pausa, ou as
+    horas); os dias ficam só de leitura num horário em uso;
+  - **«Horários das pessoas»:** a lista das pessoas (com pesquisa) e o horário de hoje; «Atribuir» (o horário e a data)
+    e o histórico, com «Tirar».
+- **A página «Ponto»:**
+  - **os dias do mês:** as colunas «Previsto» e «Saldo», as ocorrências no estado e uma linha com a soma de cada semana;
+  - **o cabeçalho do mês:** o previsto, o trabalhado e o saldo, e «Exportar (CSV)»;
+  - **o separador da equipa:** o resumo do mês (com pesquisa, «Mais» e «Exportar (CSV)»); escolher uma pessoa abre os
+    seus dias.
+
+### Fora do 10e2
+- Os turnos que passam a meia-noite no horário fixo.
+- O banco de horas acumulado e as horas extraordinárias com as suas regras legais.
+- O PDF.
+- Notificações de «sem registo».
+- **Para o 10e3:** o quiosque com PIN.
+
+### Migração
+- **Tabelas novas:** `TimeClockSchedule` (com o enum do tipo), `TimeClockScheduleDay` e
+  `TimeClockScheduleAssignment`, com os CHECK e os índices únicos.
+- Nada muda nas tabelas existentes.
+
+### Validação prevista
+- **Unitários:**
+  - o previsto (horário fixo e flexível, isenção, descanso, feriado, ausência inteira e meio dia, antes da primeira
+    atribuição, mudança de horário a meio do mês);
+  - o saldo (a tolerância nos dois sentidos, sem registo, saída por registar, hoje sem saldo, trabalho num feriado);
+  - o atraso e a saída antecipada;
+  - as somas da semana e do mês;
+  - o CSV.
+- **e2e:**
+  - os horários (criar, os dias fixos depois de atribuído, desativado não se atribui, só a área);
+  - as atribuições (a data, tirar, a auditoria);
+  - os dias com o previsto e o saldo, com e sem o módulo das férias;
+  - a ausência reservada vista por outra pessoa;
+  - o resumo (quem vê, a paginação, a pesquisa, a auditoria de uma vez por dia);
+  - os CSV (quem pode, a auditoria);
+  - a exportação do colaborador;
+  - os CHECK.
+- **Prova por mutação** nas regras e no serviço; browser; Docker; auditoria das dependências.
+
+### Execução do 10e2
+
+- **Feito como planeado.** Os horários (fixo, flexível, isenção), as atribuições a partir de uma data, o previsto e o
+  saldo de cada dia (regras puras em `timeclock-plan.ts`), as somas da semana e do mês, o resumo do mês da equipa, os
+  mapas em CSV (de uma pessoa e o resumo) e a auditoria de leitura e exportação.
+- **Ajustes durante a execução:**
+  - no CSV o saldo vai em minutos (um número): o texto com sinal («+1:05») seria tratado como fórmula e levaria um
+    apóstrofo;
+  - o dia de hoje sem registos mostra «—» (não «Completo») e não conta como «sem registo»;
+  - as somas do mês só contam o saldo dos dias que o têm (hoje e as saídas por registar ficam de fora); o previsto
+    mostrado é o do mês até hoje.
+- **Validação:**
+  - unitários 685/685; e2e 851/851 (5 testes novos dos horários e do mapa); a base de testes igual ao schema;
+  - prova por mutação: 72 de 75 apanhadas. As 3 que sobrevivem são equivalentes: o feriado já tira a ausência no
+    `else if`; o horário flexível não tem hora de entrada (não há atraso a calcular); mudar o tipo de um horário muda
+    sempre os dias (cada tipo pede dias diferentes);
+  - browser (técnico, comercial com equipa, backoffice com a área, leitura apenas): o mês com o previsto, o saldo, as
+    semanas e as ocorrências; a ausência reservada como «Ausência» para o responsável; o resumo da equipa; os CSV; criar
+    e editar horários (os dias fixos depois de atribuído); atribuir, a data repetida e tirar;
+  - Docker; auditoria das dependências (5 moderadas, já existentes).
+- **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (não autorizado nesta sessão, como no 10d e
+  no 10e1).

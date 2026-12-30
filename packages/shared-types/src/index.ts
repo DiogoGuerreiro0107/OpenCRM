@@ -2414,6 +2414,69 @@ export interface ClockDay {
   missingOut: boolean;
   pendingCorrections: number;
   entries: ClockEntry[];
+  /** Fase 10e2: o horário do dia, o previsto, o saldo (null sem saldo) e as ocorrências. */
+  schedule: ClockScheduleRef | null;
+  expectedMinutes: number | null;
+  balanceMinutes: number | null;
+  occurrences: ClockOccurrence[];
+}
+
+/** Horários do ponto (Fase 10e2). */
+export type ClockScheduleKind = "FIXED" | "FLEXIBLE" | "EXEMPT";
+
+export interface ClockScheduleRef {
+  id: string;
+  name: string;
+  kind: ClockScheduleKind;
+}
+
+export type ClockOccurrence =
+  | { kind: "HOLIDAY"; label: string }
+  | { kind: "LEAVE"; label: string; half: boolean }
+  | { kind: "NO_RECORD" }
+  | { kind: "MISSING_OUT" }
+  | { kind: "LATE"; minutes: number }
+  | { kind: "EARLY_LEAVE"; minutes: number };
+
+export interface ClockScheduleDay {
+  weekday: number;
+  start: string | null;
+  end: string | null;
+  breakMinutes: number;
+  expectedMinutes: number;
+}
+
+export interface ClockSchedule extends ClockScheduleRef {
+  toleranceMinutes: number;
+  active: boolean;
+  /** Já atribuído: o tipo e os dias não mudam. */
+  inUse: boolean;
+  days: ClockScheduleDay[];
+}
+
+export interface ClockSchedulePerson {
+  user: { id: string; name: string };
+  schedule: ClockScheduleRef | null;
+  next: { startsOn: string; schedule: ClockScheduleRef } | null;
+}
+
+export interface ClockScheduleAssignment {
+  id: string;
+  startsOn: string;
+  schedule: ClockScheduleRef;
+  createdBy: { id: string; name: string };
+  createdAt: string;
+}
+
+export interface ClockSummaryRow {
+  user: { id: string; name: string; active: boolean };
+  schedule: ClockScheduleRef | null;
+  expectedMinutes: number;
+  workedMinutes: number;
+  balanceMinutes: number;
+  noRecordDays: number;
+  missingOutDays: number;
+  pendingCorrections: number;
 }
 
 export interface ClockDays {
@@ -2422,6 +2485,12 @@ export interface ClockDays {
   to: string;
   days: ClockDay[];
   totalWorkedMinutes: number;
+  /** Fase 10e2. */
+  totalExpectedMinutes: number;
+  totalBalanceMinutes: number;
+  noRecordDays: number;
+  missingOutDays: number;
+  schedule: ClockScheduleRef | null;
   pendingCorrections: number;
   /** Quem lê é a própria pessoa (pede correções). */
   canRequest: boolean;
