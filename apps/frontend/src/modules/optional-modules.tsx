@@ -215,13 +215,23 @@ export const timeclockModule: FrontendModule = {
 /** A mesma página para a lista e para a conversa aberta: mudar de conversa não a volta a montar. */
 const ChatPage = lazy(() => import("@/pages/chat/ChatPage").then((m) => ({ default: m.ChatPage })));
 
-/** O chat (Fase 10f1): a página das conversas, com as não lidas no menu. */
+/** O chat (Fase 10f1): a página das conversas, com as não lidas no menu; o cartão «Conversas» nas fichas (10f2). */
 export const chatModule: FrontendModule = {
   id: "chat",
   nav: [{ id: "chat:page", label: "Chat", icon: MessagesSquare, to: "/chat", section: "main", order: 34, badge: ChatUnreadBadge }],
   routes: [
     { path: "/chat", page: ChatPage },
     { path: "/chat/:id", page: ChatPage },
+  ],
+  // Fase 10f2: os canais ligados à empresa ou ao negócio.
+  recordPanels: [
+    {
+      id: "chat:linked",
+      title: "Conversas",
+      entities: ["company", "deal"],
+      order: 40,
+      component: lazy(() => import("@/pages/chat/ChatLinkedPanel").then((m) => ({ default: m.ChatLinkedPanel }))),
+    },
   ],
 };
 

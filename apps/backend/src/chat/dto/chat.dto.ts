@@ -1,7 +1,7 @@
 import { Transform, Type } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength } from "class-validator";
 import { PageQueryDto } from "../../common/pagination";
-import { CHANNEL_DESCRIPTION_MAX_LENGTH, CHANNEL_NAME_MAX_LENGTH, DIRECT_MAX_PEOPLE, MESSAGE_MAX_LENGTH, normalizeBody } from "../chat-rules";
+import { ATTACHMENTS_PER_MESSAGE, CHANNEL_DESCRIPTION_MAX_LENGTH, CHANNEL_NAME_MAX_LENGTH, DIRECT_MAX_PEOPLE, MESSAGE_MAX_LENGTH, normalizeBody } from "../chat-rules";
 
 /** O chat (Fase 10f1, docs/plano-fase-10-modulos-adicionais.md). */
 
@@ -31,6 +31,18 @@ class ChannelFieldsDto {
   @IsString({ message: "A descrição tem de ser texto" })
   @MaxLength(CHANNEL_DESCRIPTION_MAX_LENGTH, { message: `A descrição tem no máximo ${CHANNEL_DESCRIPTION_MAX_LENGTH} caracteres` })
   description?: string | null;
+
+  /**
+   * A ligação ao CRM (Fase 10f2): uma empresa ou um negócio. Ao alterar, sem os dois a ligação fica como está; `null`
+   * desliga.
+   */
+  @IsOptional()
+  @IsUUID("4", { message: "Empresa inválida" })
+  companyId?: string | null;
+
+  @IsOptional()
+  @IsUUID("4", { message: "Negócio inválido" })
+  dealId?: string | null;
 }
 
 export class CreateChannelDto extends ChannelFieldsDto {
@@ -80,20 +92,46 @@ export class MessagesQueryDto {
   after?: number;
 }
 
+/** O texto pode ficar vazio numa mensagem com anexos (Fase 10f2): o serviço verifica que há uma coisa ou outra. */
 class MessageBodyDto {
+  @IsOptional()
   @Transform(({ value }) => (typeof value === "string" ? normalizeBody(value) : value))
   @IsString({ message: "Escreve a mensagem" })
-  @MinLength(1, { message: "Escreve a mensagem" })
   @MaxLength(MESSAGE_MAX_LENGTH, { message: `A mensagem tem no máximo ${MESSAGE_MAX_LENGTH} caracteres` })
-  body!: string;
+  body?: string;
+
+  /** As pessoas escolhidas com `@` (Fase 10f2): só contam os membros com `@Nome` no texto. */
+  @IsOptional()
+  @IsArray({ message: "Menções inválidas" })
+  @ArrayMaxSize(50, { message: "No máximo 50 menções" })
+  @IsUUID("4", { each: true, message: "Pessoa inválida" })
+  mentionIds?: string[];
 }
 
 export class SendMessageDto extends MessageBodyDto {
   @IsUUID("4", { message: "Identificador da mensagem inválido" })
   clientMessageId!: string;
+
+  /** Os ficheiros já carregados (Fase 10f2). */
+  @IsOptional()
+  @IsArray({ message: "Anexos inválidos" })
+  @ArrayMaxSize(ATTACHMENTS_PER_MESSAGE, { message: `No máximo ${ATTACHMENTS_PER_MESSAGE} anexos por mensagem` })
+  @IsUUID("4", { each: true, message: "Anexo inválido" })
+  attachmentIds?: string[];
 }
 
 export class EditMessageDto extends MessageBodyDto {}
+
+/** O cartão «Conversas» nas fichas (Fase 10f2): uma empresa ou um negócio. */
+export class LinkedQueryDto extends PageQueryDto {
+  @IsOptional()
+  @IsUUID("4", { message: "Empresa inválida" })
+  companyId?: string;
+
+  @IsOptional()
+  @IsUUID("4", { message: "Negócio inválido" })
+  dealId?: string;
+}
 
 export class ReadDto {
   @Type(() => Number)

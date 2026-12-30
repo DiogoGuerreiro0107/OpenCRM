@@ -69,6 +69,8 @@ export const MERGE_MAP: Record<DuplicateType, MergeEntity> = {
       { table: "Contract", column: "companyId", one: "contrato", many: "contratos", resource: "contracts" },
       { table: "Receivable", column: "companyId", one: "cobrança", many: "cobranças", resource: "receivables" },
       { table: "SupplierReturn", column: "supplierId", one: "devolução ao fornecedor", many: "devoluções ao fornecedor", resource: "supplier-returns" },
+      // Fase 10f2: sem recurso de tempo real (o do chat só vai para os membros de cada conversa).
+      { table: "ChatChannel", column: "companyId", one: "canal do chat", many: "canais do chat" },
     ],
     fields: [
       { key: "name", label: "Nome comercial", kind: "text" },

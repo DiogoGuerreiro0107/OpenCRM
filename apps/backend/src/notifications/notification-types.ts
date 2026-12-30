@@ -76,6 +76,18 @@ export const NOTIFICATION_TYPES = {
     inApp: true,
     email: false,
   },
+  CHAT_MENTION: {
+    label: "Menções no chat",
+    description: "Alguém me mencionou com @ numa conversa do chat de que sou membro (sem o texto da mensagem).",
+    inApp: true,
+    email: false,
+  },
+  CHAT_DIRECT: {
+    label: "Mensagens diretas",
+    description: "Uma mensagem direta nova no chat: só a primeira por ler de cada conversa (sem o texto da mensagem).",
+    inApp: true,
+    email: false,
+  },
 } as const satisfies Record<string, NotificationTypeDef>;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;

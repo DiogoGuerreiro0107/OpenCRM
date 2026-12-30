@@ -2007,3 +2007,44 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f1).
   - cada página desloca-se na área principal, e não na janela;
   - o chat ocupa o ecrã inteiro, com a caixa de escrever sempre à vista;
   - as duas páginas que voltavam ao topo pela janela (duplicados e importação) passam a usar `scrollToTop()`.
+
+## Fase 10f2: chat — anexos, menções e ligação ao CRM (2026-12-30)
+
+Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
+
+- **Os anexos carregam-se antes de enviar** (um pedido por ficheiro) e entram na mensagem pelos ids.
+  - O envio repetido (o mesmo identificador) não volta a carregar nada.
+  - Um anexo só entra numa mensagem de quem o carregou, na mesma conversa, e uma vez (verificado com a conversa
+    fechada, como o resto do envio).
+  - Até 25 MB por ficheiro e 10 por mensagem; uma mensagem com anexos pode não ter texto.
+  - Os que ficam por enviar apagam-se ao fim de 24 horas (tarefa agendada «Limpeza dos anexos do chat», de hora a hora).
+- **Descarregar é só para os membros da conversa,** como ler (decisão M5: nem o Administrador nem a moderação).
+  - O link é assinado pelo MinIO, vale 5 minutos e força a descarga (o ficheiro nunca abre como página).
+  - As imagens PNG, JPEG, GIF e WebP têm miniatura; o SVG não (pode levar código).
+- **Os ficheiros ficam no bucket do MinIO que já existe,** com o prefixo `chat/<conversa>/`. Apagar a mensagem (também
+  pela moderação) apaga os anexos, da base e do MinIO.
+- **As menções escolhem-se com `@`** entre os membros da conversa. O servidor só guarda as das pessoas que:
+  - estão na conversa;
+  - não são quem escreve;
+  - têm `@Nome` no texto.
+  - **Mencionar quem não está na conversa não avisa ninguém,** mesmo num canal público. Decisão a rever.
+- **Duas notificações novas,** na aplicação por omissão e sem email: «Menções no chat» e «Mensagens diretas».
+  - A da direta só avisa a primeira por ler; enquanto houver por ler, as seguintes não avisam outra vez.
+  - Nenhuma leva o texto da mensagem: o conteúdo fica no chat, não sai por email e o prazo de conservação (10f3) não
+    tem cópias para apagar.
+  - Ler a conversa até ao fim marca-as como lidas.
+- **Um canal pode ficar ligado a uma empresa ou a um negócio** (um só registo; as diretas não se ligam).
+  - Liga quem cria ou gere o canal, e tem de ver o registo (os negócios seguem o âmbito de leitura).
+  - Quem está no canal e não vê o negócio só sabe que há um negócio ligado.
+  - O cartão «Conversas» nas fichas da empresa e do negócio mostra os canais ligados que a pessoa encontra: os públicos
+    e os privados onde está.
+  - Apagar o registo desliga os canais.
+  - **No diálogo do canal escolhe-se a empresa;** o negócio liga-se a partir do cartão na sua ficha (não há uma
+    pesquisa geral de negócios). Decisão a rever.
+- **Juntar empresas duplicadas leva os canais ligados** para a empresa que fica, e o resumo conta-os (também os
+  privados, só pelo número).
+- **O tempo real do chat continua só para os membros:** juntar duplicados não avisa o chat (iria para toda a gente).
+- **Dados pessoais:**
+  - a exportação leva os anexos enviados (nome, tipo, tamanho e data);
+  - a anonimização apaga as menções da pessoa;
+  - os anexos ficam, como as mensagens, e o `@Nome` escrito pelos outros fica no texto deles.

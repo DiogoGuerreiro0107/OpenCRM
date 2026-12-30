@@ -231,9 +231,16 @@ export class PersonalDataService {
       select: { body: true, createdAt: true, editedAt: true, deletedAt: true, channel: { select: channelSelect } },
       orderBy: { seq: "asc" },
     });
+    // Fase 10f2: os anexos enviados (nome, tipo, tamanho e data; o conteúdo fica no MinIO).
+    const attachments = await this.prisma.chatAttachment.findMany({
+      where: { uploaderId: userId, messageId: { not: null } },
+      select: { filename: true, mimeType: true, size: true, createdAt: true, channel: { select: channelSelect } },
+      orderBy: { createdAt: "asc" },
+    });
     return {
       conversations: memberships.map((m) => ({ kind: m.channel.kind, name: conversationName(m.channel), role: m.role, joinedAt: m.joinedAt })),
       messages: messages.map((m) => ({ conversation: conversationName(m.channel), kind: m.channel.kind, at: m.createdAt, editedAt: m.editedAt, deleted: !!m.deletedAt, body: m.deletedAt ? null : m.body })),
+      attachments: attachments.map((a) => ({ conversation: conversationName(a.channel), kind: a.channel.kind, at: a.createdAt, filename: a.filename, mimeType: a.mimeType, size: a.size })),
     };
   }
 
@@ -275,6 +282,8 @@ export class PersonalDataService {
       await tx.timeClockKioskMember.deleteMany({ where: { userId: id } });
       // Fase 10f1: sai das conversas (as mensagens ficam, com o nome anónimo).
       await leaveAllConversations(tx, id);
+      // Fase 10f2: as menções da pessoa (o texto dos outros fica como está).
+      await tx.chatMention.deleteMany({ where: { userId: id } });
       return updated;
     });
     await this.audit.record({ action: "user.anonymized", actorId: actingUserId, targetType: "user", targetId: id });

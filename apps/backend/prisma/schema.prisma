@@ -97,6 +97,8 @@ model User {
   chatMemberships       ChatMember[]                  @relation("ChatMemberUser")
   chatMessages          ChatMessage[]                 @relation("ChatMessageAuthor")
   chatMessagesDeleted   ChatMessage[]                 @relation("ChatMessageDeletedBy")
+  chatAttachments       ChatAttachment[]              @relation("ChatAttachmentUploader")
+  chatMentions          ChatMention[]                 @relation("ChatMentionUser")
   // Responsável direto (Fase 10b1): a equipa de alguém são todos os que estão abaixo dele.
   managerId             String?
   manager               User?                         @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
@@ -224,6 +226,8 @@ model Company {
   /// Lista de preços do cliente (Fase 9i): os clientes com a mesma lista formam um grupo.
   priceListId    String?
   priceList      PriceList?       @relation(fields: [priceListId], references: [id], onDelete: SetNull)
+  /// Canais do chat ligados a esta empresa (Fase 10f2).
+  chatChannels   ChatChannel[]
 
   @@index([ownerId])
   @@index([name, id])
@@ -350,6 +354,8 @@ model Deal {
   lead            Lead?
   /// Propostas internas desta oportunidade (Fase 8a).
   proposals       Proposal[]
+  /// Canais do chat ligados a este negócio (Fase 10f2).
+  chatChannels    ChatChannel[]
 
   @@index([pipelineId])
   @@index([stageId])
@@ -2888,26 +2894,34 @@ enum ChatMemberRole {
 
 /// Uma conversa do chat (Fase 10f1): canal público, canal privado ou mensagem direta. Nunca se apaga (arquiva-se).
 model ChatChannel {
-  id            String          @id @default(uuid())
+  id            String           @id @default(uuid())
   kind          ChatChannelKind
   /// Nome do canal (único, sem distinguir maiúsculas ao gravar); as diretas não têm.
-  name          String?         @unique
+  name          String?          @unique
   description   String?
   /// Só nas diretas: os ids das pessoas, ordenados e separados por vírgulas (o mesmo grupo dá a mesma conversa).
-  directKey     String?         @unique
+  directKey     String?          @unique
   archivedAt    DateTime?
   /// A hora da última mensagem (ou da criação): ordena a lista das conversas.
-  lastMessageAt DateTime        @default(now())
+  lastMessageAt DateTime         @default(now())
   /// O nome, em minúsculas e sem acentos (unaccent), para a pesquisa com pg_trgm (mantido por um trigger; não sai na API).
-  searchText    String          @default("")
+  searchText    String           @default("")
   createdById   String
-  createdBy     User            @relation("ChatChannelCreatedBy", fields: [createdById], references: [id])
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  createdBy     User             @relation("ChatChannelCreatedBy", fields: [createdById], references: [id])
+  /// Ligação ao CRM (Fase 10f2): uma empresa ou um negócio, nunca os dois; as diretas não se ligam.
+  companyId     String?
+  company       Company?         @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  dealId        String?
+  deal          Deal?            @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
   members       ChatMember[]
   messages      ChatMessage[]
+  attachments   ChatAttachment[]
 
   @@index([kind, archivedAt])
+  @@index([companyId])
+  @@index([dealId])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
@@ -2928,23 +2942,57 @@ model ChatMember {
 
 /// Uma mensagem do chat (Fase 10f1). Apagar tira o texto e deixa o lugar («Mensagem apagada»).
 model ChatMessage {
-  id              String      @id @default(uuid())
+  id              String           @id @default(uuid())
   /// Número crescente: as páginas, a atualização ao vivo e as lidas andam por ele.
-  seq             Int         @unique @default(autoincrement())
+  seq             Int              @unique @default(autoincrement())
   channelId       String
-  channel         ChatChannel @relation(fields: [channelId], references: [id], onDelete: Restrict)
+  channel         ChatChannel      @relation(fields: [channelId], references: [id], onDelete: Restrict)
   authorId        String
-  author          User        @relation("ChatMessageAuthor", fields: [authorId], references: [id])
+  author          User             @relation("ChatMessageAuthor", fields: [authorId], references: [id])
   /// Gerado no browser: o mesmo envio repetido devolve a mesma mensagem.
   clientMessageId String
   /// O texto ("" depois de apagada).
   body            String
-  createdAt       DateTime    @default(now())
+  createdAt       DateTime         @default(now())
   editedAt        DateTime?
   deletedAt       DateTime?
   deletedById     String?
-  deletedBy       User?       @relation("ChatMessageDeletedBy", fields: [deletedById], references: [id])
+  deletedBy       User?            @relation("ChatMessageDeletedBy", fields: [deletedById], references: [id])
+  attachments     ChatAttachment[]
+  mentions        ChatMention[]
 
   @@unique([authorId, clientMessageId])
   @@index([channelId, seq])
+}
+
+/// Um ficheiro do chat (Fase 10f2), no MinIO. Carrega-se antes de enviar: até lá não tem mensagem.
+model ChatAttachment {
+  id         String       @id @default(uuid())
+  channelId  String
+  channel    ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  /// Vazia enquanto não se envia (a limpeza apaga as que ficam assim mais de 24 horas).
+  messageId  String?
+  message    ChatMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  uploaderId String
+  uploader   User         @relation("ChatAttachmentUploader", fields: [uploaderId], references: [id])
+  filename   String
+  mimeType   String
+  size       Int
+  storageKey String       @unique
+  createdAt  DateTime     @default(now())
+
+  @@index([messageId])
+  @@index([channelId])
+  @@index([createdAt])
+}
+
+/// Uma pessoa mencionada numa mensagem (Fase 10f2): membro da conversa e com `@Nome` no texto.
+model ChatMention {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation("ChatMentionUser", fields: [userId], references: [id])
+
+  @@id([messageId, userId])
+  @@index([userId])
 }

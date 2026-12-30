@@ -155,6 +155,16 @@ export class NotificationsService implements OnModuleInit {
     return this.unreadCount(userId);
   }
 
+  /**
+   * Marca como lidas as notificações de um registo (Fase 10f2: ler a conversa do chat até ao fim marca as menções e o
+   * aviso da direta). Devolve quantas.
+   */
+  async markReadFor(userId: string, entityType: string, entityId: string, types: NotificationType[]) {
+    const r = await this.prisma.notification.updateMany({ where: { userId, entityType, entityId, type: { in: types }, inApp: true, readAt: null }, data: { readAt: new Date() } });
+    if (r.count) this.realtime.emitTo(userId, "notifications", "READ");
+    return r.count;
+  }
+
   async markAllRead(userId: string) {
     const r = await this.prisma.notification.updateMany({ where: { userId, inApp: true, readAt: null }, data: { readAt: new Date() } });
     if (r.count) this.realtime.emitTo(userId, "notifications", "READ");

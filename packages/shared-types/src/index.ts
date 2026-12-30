@@ -2628,8 +2628,25 @@ export interface ChatConversation {
   role: ChatMemberRole | null;
   lastReadSeq: number;
   unread: number;
-  lastMessage: { author: ChatPerson; preview: string | null; at: string; deleted: boolean } | null;
+  lastMessage: { author: ChatPerson; preview: string | null; at: string; deleted: boolean; attachments: number } | null;
+  /** O registo do CRM ligado (Fase 10f2); sem acesso ao negócio, só o tipo (`id` e `name` a `null`). */
+  link: ChatLink | null;
   can: ChatCan;
+}
+
+export interface ChatLink {
+  type: "COMPANY" | "DEAL";
+  id: string | null;
+  name: string | null;
+}
+
+/** Um ficheiro do chat (Fase 10f2). `image`: tem miniatura (PNG, JPEG, GIF, WebP). */
+export interface ChatAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  image: boolean;
 }
 
 export interface ChatPublicChannel {
@@ -2653,6 +2670,9 @@ export interface ChatMessage {
   deletedByModeration: boolean;
   /** Só nas minhas (acertar a mensagem mostrada ao enviar). */
   clientMessageId: string | null;
+  /** Fase 10f2 (vazios numa apagada). */
+  attachments: ChatAttachment[];
+  mentions: ChatPerson[];
   can: { edit: boolean; delete: boolean };
 }
 
