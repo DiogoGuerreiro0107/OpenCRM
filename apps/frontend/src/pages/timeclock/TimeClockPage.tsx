@@ -27,6 +27,7 @@ import { Select } from "@/components/ui/select";
 import { ClockCorrectionBadge, ClockCorrectionDetail } from "./ClockCorrectionDialogs";
 import { ClockMonth } from "./ClockMonth";
 import { ClockSummary } from "./ClockSummary";
+import { ClockPinCard } from "./ClockPinCard";
 
 type Tab = "mine" | "team" | "corrections";
 
@@ -48,6 +49,19 @@ export function TimeClockPage() {
   const [params, setParams] = useSearchParams();
   const openId = params.get("correcao");
   const dayParam = params.get("dia");
+  // Fase 10e3: `?pin=1` (o aviso do PIN bloqueado) abre o PIN do quiosque.
+  const pinParam = params.get("pin");
+  const [pinOpen, setPinOpen] = useState(false);
+  useEffect(() => {
+    if (!pinParam) return;
+    setTab("mine");
+    setPinOpen(true);
+    setParams((p) => {
+      p.delete("pin");
+      return p;
+    }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando o parâmetro chega
+  }, [pinParam]);
   const toOpen = useQuery({ queryKey: ["timeclock", "open", openId], queryFn: () => getClockCorrection(openId!), enabled: !!openId, retry: false });
   useEffect(() => {
     if (!openId || toOpen.isLoading) return;
@@ -119,6 +133,7 @@ export function TimeClockPage() {
       {tab === "mine" && (
         <>
           <ClockStatusCard />
+          <ClockPinCard key={pinOpen ? "aberto" : "fechado"} openOnStart={pinOpen} />
           <ClockMonth key={`me-${openDay ?? ""}`} month={month} onMonth={setMonth} openDay={openDay} onOpenCorrection={setOpen} />
         </>
       )}

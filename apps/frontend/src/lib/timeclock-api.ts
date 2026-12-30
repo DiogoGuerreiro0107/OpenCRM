@@ -3,7 +3,11 @@ import type {
   ClockCorrectionStatus,
   ClockDays,
   ClockKind,
+  ClockKiosk,
+  ClockKioskWithToken,
   ClockOccurrence,
+  ClockPinRow,
+  ClockPinState,
   ClockPerson,
   ClockPolicy,
   ClockPunchKind,
@@ -15,6 +19,7 @@ import type {
   ClockState,
   ClockStatus,
   ClockSummaryRow,
+  MyClockPin,
   Page,
 } from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
@@ -305,4 +310,68 @@ export async function assignClockSchedule(input: { userId: string; scheduleId: s
 
 export async function unassignClockSchedule(id: string) {
   await api.delete(`/timeclock/schedule-assignments/${id}`);
+}
+
+// ------------------------------------------------------------------------------------------------- quiosque e PIN (10e3)
+
+export const PIN_STATE_LABEL: Record<ClockPinState, string> = {
+  OK: "Ativo",
+  LOCKED: "Bloqueado por uns minutos",
+  BLOCKED: "Bloqueado até desbloquear",
+};
+
+/** A ligação que ativa um dispositivo como quiosque (o código vai no fragmento: não chega ao servidor). */
+export const kioskLink = (token: string) => `${window.location.origin}/quiosque#codigo=${token}`;
+
+export async function getMyClockPin() {
+  const { data } = await api.get<MyClockPin>("/timeclock/pin");
+  return data;
+}
+
+export async function setMyClockPin(input: { password: string; pin: string }) {
+  const { data } = await api.put<MyClockPin>("/timeclock/pin", input);
+  return data;
+}
+
+export async function removeMyClockPin() {
+  await api.delete("/timeclock/pin");
+}
+
+export async function listClockKiosks() {
+  const { data } = await api.get<ClockKiosk[]>("/timeclock/kiosks");
+  return data;
+}
+
+export interface ClockKioskInput {
+  name: string;
+  memberIds: string[];
+  active?: boolean;
+}
+
+export async function createClockKiosk(input: ClockKioskInput) {
+  const { data } = await api.post<ClockKioskWithToken>("/timeclock/kiosks", input);
+  return data;
+}
+
+export async function updateClockKiosk(id: string, input: ClockKioskInput) {
+  const { data } = await api.put<ClockKiosk>(`/timeclock/kiosks/${id}`, input);
+  return data;
+}
+
+export async function issueClockKioskToken(id: string) {
+  const { data } = await api.post<ClockKioskWithToken>(`/timeclock/kiosks/${id}/token`);
+  return data;
+}
+
+export async function listClockPins(params: { search?: string } & PageParams) {
+  const { data } = await api.get<Page<ClockPinRow>>("/timeclock/pins", { params });
+  return data;
+}
+
+export async function unlockClockPin(userId: string) {
+  await api.post(`/timeclock/pins/${userId}/unlock`);
+}
+
+export async function removeClockPin(userId: string) {
+  await api.delete(`/timeclock/pins/${userId}`);
 }

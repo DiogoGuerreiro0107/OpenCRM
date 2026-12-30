@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import { LoginPage } from "./pages/LoginPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
+import { KioskPage } from "./pages/timeclock/KioskPage";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { RequireRole } from "@/components/RequireRole";
 import { RequireModule } from "@/components/RequireModule";
@@ -29,6 +30,8 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/esqueci-a-password" element={<ForgotPasswordPage />} />
       <Route path="/redefinir-password" element={<ResetPasswordPage />} />
+      {/* O quiosque do ponto (Fase 10e3): sem sessão; o dispositivo identifica-se com o seu código. */}
+      <Route path="/quiosque" element={<KioskPage />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>

@@ -2367,7 +2367,7 @@ export interface AbsencePeriod {
 export type ClockKind = "IN" | "BREAK_START" | "BREAK_END" | "OUT" | "MISSING_OUT";
 export type ClockPunchKind = Exclude<ClockKind, "MISSING_OUT">;
 export type ClockState = "OFF" | "WORKING" | "BREAK";
-export type ClockSource = "WEB" | "CORRECTION" | "SYSTEM";
+export type ClockSource = "WEB" | "CORRECTION" | "SYSTEM" | "KIOSK";
 export type ClockCorrectionStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
 export type ClockScope = "mine" | "team" | "all";
 
@@ -2398,6 +2398,8 @@ export interface ClockEntry {
   at: string;
   source: ClockSource;
   createdBy: { id: string; name: string } | null;
+  /** O quiosque onde foi registado (só na origem `KIOSK`, Fase 10e3). */
+  kiosk: { id: string; name: string } | null;
   /** Substituído por uma correção aprovada (já não conta). */
   replacedByCorrectionId: string | null;
   pendingCorrectionId: string | null;
@@ -2524,4 +2526,68 @@ export interface ClockPerson {
   id: string;
   name: string;
   active: boolean;
+}
+
+// ------------------------------------------------------------------------------------------------- quiosque do ponto (Fase 10e3)
+
+export type ClockPinState = "OK" | "LOCKED" | "BLOCKED";
+
+/** O estado de um PIN (nunca o PIN nem o resumo). */
+export interface ClockPinInfo {
+  setAt: string;
+  failedAttempts: number;
+  state: ClockPinState;
+  /** Até quando está bloqueado (só no bloqueio temporário). */
+  lockedUntil: string | null;
+}
+
+export interface MyClockPin {
+  pin: ClockPinInfo | null;
+  /** Os quiosques ativos onde estou. */
+  kiosks: Array<{ id: string; name: string }>;
+}
+
+export interface ClockKiosk {
+  id: string;
+  name: string;
+  active: boolean;
+  lastSeenAt: string | null;
+  tokenIssuedAt: string;
+  createdAt: string;
+  members: Array<{ id: string; name: string; active: boolean }>;
+}
+
+/** Ao criar ou ao pedir um código novo: o código só vem aqui. */
+export interface ClockKioskWithToken {
+  kiosk: ClockKiosk;
+  token: string;
+}
+
+export interface ClockPinRow {
+  user: { id: string; name: string };
+  pin: ClockPinInfo | null;
+}
+
+/** No ecrã do quiosque. */
+export interface KioskInfo {
+  id: string;
+  name: string;
+  now: string;
+}
+
+export interface KioskPersonStatus {
+  person: { id: string; name: string };
+  state: ClockState;
+  since: string | null;
+  forgotten: boolean;
+  shiftStart: string | null;
+  workedTodayMinutes: number;
+  allowed: ClockPunchKind[];
+}
+
+export interface KioskPunchResult {
+  kind: ClockPunchKind;
+  label: string;
+  at: string;
+  status: KioskPersonStatus;
 }
