@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { PasswordDialog } from "@/components/PasswordDialog";
 import { changeOwnPassword } from "@/lib/users-api";
 import { cn } from "@/lib/utils";
-import { useMainMenu, useSettingsMenu } from "@/modules/hooks";
+import { ModuleBackground, useMainMenu, useSettingsMenu } from "@/modules/hooks";
 import { TimerIndicator } from "@/components/TimerIndicator";
 import { JobAlertsBanner } from "@/components/JobAlertsBanner";
 
@@ -98,6 +98,7 @@ export function AppShell() {
         <JobAlertsBanner />
         <Outlet />
       </main>
+      <ModuleBackground />
       {isPasswordOpen && (
         <PasswordDialog
           open

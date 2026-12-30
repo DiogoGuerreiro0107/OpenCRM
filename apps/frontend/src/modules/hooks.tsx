@@ -8,7 +8,7 @@ import { getMenuSettings } from "@/lib/menu-settings-api";
 import { listWorkItemTypes } from "@/lib/work-item-types-api";
 import { workItemIcon } from "@/components/WorkItemTypeBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { NAV_CONTRIBUTIONS, recordPanelsFor } from "./registry";
+import { BACKGROUND, NAV_CONTRIBUTIONS, recordPanelsFor } from "./registry";
 import { buildMainMenu, type MenuItem } from "./menu";
 import type { RecordEntity, RecordPanelProps, Visibility } from "./types";
 
@@ -61,6 +61,18 @@ export function useMainMenu() {
 export function useSettingsMenu() {
   const canSee = useCanSee();
   return NAV_CONTRIBUTIONS.filter((n) => n.section === "settings" && canSee(n));
+}
+
+/** Os componentes «em segundo plano» dos módulos ativos (Fase 10f3), montados em todas as páginas. */
+export function ModuleBackground() {
+  const canSee = useCanSee();
+  return (
+    <>
+      {BACKGROUND.filter(canSee).map(({ id, component: Background }) => (
+        <Background key={id} />
+      ))}
+    </>
+  );
 }
 
 /**

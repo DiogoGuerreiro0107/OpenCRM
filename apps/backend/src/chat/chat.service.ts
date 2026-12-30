@@ -9,6 +9,8 @@ import { ScopesService } from "../auth/scopes.service";
 import { MinioService } from "../email/minio.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { JobsService } from "../jobs/jobs.service";
+import { ModulesService } from "../modules/modules.service";
+import { PRESENCE_ROOM, RtService } from "../realtime/rt.service";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { lockedTransaction } from "../common/locked-transaction";
 import { foldSearch } from "../common/search-text";
@@ -40,6 +42,8 @@ import {
   safeFilename,
   safeMimeType,
   twoLinks,
+  chatRoom,
+  UUID,
 } from "./chat-rules";
 import { lockChannel, removeMember } from "./chat-membership";
 
@@ -139,10 +143,22 @@ export class ChatService implements OnModuleInit {
     private readonly minio: MinioService,
     private readonly notifications: NotificationsService,
     private readonly jobs: JobsService,
+    private readonly rt: RtService,
+    private readonly modules: ModulesService,
   ) {}
 
   onModuleInit() {
     this.jobs.handle("chat.attachments-cleanup", () => this.cleanupAttachments());
+    // Fase 10f3: as salas do /rt. Com o módulo desligado ninguém entra e nada se envia.
+    const active = () => this.modules.isEnabled("chat");
+    this.rt.registerRoom("chat", { active, typing: true, authorize: (userId, id) => this.isMember(userId, id) });
+    this.rt.registerRoom(PRESENCE_ROOM, { active, authorize: () => true });
+  }
+
+  /** A sala `chat:<id>` do /rt: só os membros (a mesma regra da leitura pela API). */
+  private async isMember(userId: string, channelId: string): Promise<boolean> {
+    if (!UUID.test(channelId)) return false;
+    return (await this.prisma.chatMember.count({ where: { channelId, userId } })) > 0;
   }
 
   // ------------------------------------------------------------------------------------------------- acesso
@@ -523,6 +539,7 @@ export class ChatService implements OnModuleInit {
       if (!still) throw new NotFoundException("Esta pessoa não está no canal");
       return removeMember(tx, channelId, userId);
     });
+    this.rt.leave(userId, chatRoom(channelId));
     await this.notifyMembers(channelId, "members", [userId]);
     return result;
   }

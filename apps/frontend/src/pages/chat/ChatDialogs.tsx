@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CompanyPicker, UserPicker } from "@/components/pickers";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
+import { PresenceDot } from "./ChatPresence";
 
 /** O chat (Fase 10f1): criar canais e mensagens diretas, procurar canais, editar e gerir as pessoas. */
 
@@ -386,6 +387,7 @@ export function MembersDialog({ conversation, onClose }: { conversation: ChatCon
         <ul className="divide-y divide-border rounded-md border border-border">
           {list.items.map((m) => (
             <li key={m.user.id} className="flex items-center gap-3 p-3 text-sm">
+              <PresenceDot userId={m.user.id} />
               <span className="flex-1">
                 {m.user.name}
                 {m.user.id === user?.id && <span className="text-muted-foreground"> (tu)</span>}

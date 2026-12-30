@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1 e 10f2 feitos a 2026-12-30). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -2203,3 +2203,121 @@ entram no 10f2, para não encher o sino com cada mensagem.
   - Docker: as imagens do backend e do frontend constroem; `pnpm audit`: 5 moderadas (as de antes).
 - **Não feito:** o ensaio da migração numa cópia da base de desenvolvimento (o modo automático não deixa criar a
   cópia).
+
+---
+
+## Pacote 10f3 — Chat: presença, «a escrever…» e conservação (plano, 2026-12-30)
+
+### O espaço de nomes `/rt` (§3.6)
+- **Ligação:** a mesma autenticação do canal atual (token no handshake, origem verificada, utilizador ativo). Cada
+  ligação entra na sala `user:<id>`, só usada pelo servidor (desligar, tirar das salas).
+- **Salas por recurso com autorização ao entrar:** o browser pede `rt:join` com o nome da sala e recebe `{ ok }`. O
+  servidor só junta quem o dono da sala deixa (um registo de salas por prefixo, como os outros registos). Não há
+  salas que um cliente escolha sem essa verificação.
+- **Salas do chat:**
+  - `chat:<id>`: membro da conversa (a mesma regra da leitura pela API);
+  - `presence`: qualquer pessoa, com o módulo do chat ligado (registada pelo chat, o único que a usa).
+- **A autorização acompanha as mudanças:**
+  - quem sai ou é tirado de um canal sai logo da sala;
+  - com o módulo desligado, as salas do chat recusam entradas e deixam de enviar seja o que for (quem já lá estava
+    deixa de receber);
+  - desativar um utilizador fecha também as ligações do `/rt`.
+- **Eventos com dados**, só para a sala: a presença e «a escrever…». As mensagens continuam a chegar pelo aviso sem
+  conteúdo do canal atual e pela API (10f1).
+- **Em memória:** nada vai para a base de dados. Um só backend, como hoje; mais de um exige o adaptador Redis (já
+  documentado).
+- **No browser:** a ligação ao `/rt` abre-se com o módulo do chat ligado, em qualquer página (uma contribuição nova
+  dos módulos, «em segundo plano»), e volta a pedir as salas depois de cada religação.
+
+### Presença
+- **Três estados:**
+  - **ligado:** pelo menos um separador com o CRM aberto e usado nos últimos 5 minutos;
+  - **ausente:** aberto, mas sem uso (teclado, rato, toque) ou escondido há 5 minutos;
+  - **desligado:** nenhum separador aberto.
+- **Sem «visto pela última vez»:** o servidor só sabe quem está ligado agora; ao fechar o último separador a pessoa
+  passa a desligada.
+- **Onde aparece:**
+  - um ponto ao lado das mensagens diretas na lista das conversas (a de 2 pessoas; nas de grupo não);
+  - «Ligado» ou «Ausente» no cabeçalho da direta de 2 pessoas;
+  - na lista das pessoas de cada conversa.
+- **Quem vê:** quem está na sala `presence` recebe o estado de todos os colaboradores (ao entrar, a lista de
+  quem está ligado ou ausente; depois, cada mudança).
+
+### «A escrever…»
+- Só chega a quem está na sala da conversa (membro, com a conversa aberta); quem escreve não o recebe.
+- **No browser:**
+  - enquanto se escreve, avisa no máximo a cada 3 segundos;
+  - enviar ou apagar o texto todo avisa que parou;
+  - quem recebe deixa de o mostrar 6 segundos depois do último aviso (se a ligação cair a meio, não fica preso).
+- **Texto:** «Tiago está a escrever…», «Tiago e Ana estão a escrever…», «3 pessoas estão a escrever…».
+- **No servidor:** só aceita o aviso de quem está na sala, e no máximo um por segundo de cada ligação (o resto
+  ignora-se).
+
+### Conservação das mensagens (10c2)
+- **Categoria nova «Mensagens do chat»** nos prazos de conservação:
+  - mínimo 30 dias; por omissão vazia (nada se apaga);
+  - aparece na página dos prazos só com o módulo do chat ligado; um prazo já definido aplica-se mesmo com o módulo
+    desligado (as mensagens continuam guardadas).
+- **O que apaga:** as mensagens mais antigas do que o prazo, de vez, com os anexos (também no MinIO) e as menções. As
+  conversas ficam, mesmo vazias; as não lidas acertam-se sozinhas (só contam mensagens que existem).
+- **Lotes:** 500 de cada vez, até 5000 por passagem (o resto fica para a passagem seguinte), como as outras
+  categorias.
+- Fica na auditoria com as outras categorias (`retention.purged`).
+
+### Dados pessoais
+- A presença e «a escrever…» não se guardam: não entram na exportação nem na anonimização.
+
+### Fora do 10f3
+- «Visto pela última vez» e notificações push.
+- Uma opção para esconder a própria presença (fica como decisão a rever).
+- Mais de um backend (adaptador Redis).
+
+### Validação prevista
+- **Unitários:** o estado de cada pessoa a partir das suas ligações; o nome das salas; o texto de «a escrever…»; o
+  limite de um aviso por segundo.
+- **e2e** (com o cliente do Socket.io):
+  - sem token ou com outra origem, recusado; desativar fecha;
+  - entrar numa conversa de que não se é membro, recusado; numa sala desconhecida, recusado; com o módulo
+    desligado, recusado;
+  - «a escrever…» só aos outros da sala; o de quem não entrou ignora-se; sair do canal tira da sala;
+  - a presença: a lista ao entrar, ausente, ligado outra vez, desligado ao fechar o último separador;
+  - a conservação: apaga as antigas com os anexos e as menções, deixa as recentes, o mínimo de 30 dias.
+- **Prova por mutação** no serviço do `/rt`, na presença e na conservação do chat.
+- **Browser:** o ponto e o estado com duas pessoas; «a escrever…» de outra pessoa ao vivo; a categoria nova na
+  página dos prazos.
+- **Docker e auditoria das dependências.**
+
+### Execução do 10f3
+
+- **Feito como planeado:**
+  - o espaço de nomes `/rt` com salas autorizadas pelo dono (o chat regista `chat:<id>`, só membros, e `presence`);
+    a autenticação partilhada com o canal atual (`socket-auth.ts`);
+  - a autorização acompanha as mudanças: sair ou ser tirado de um canal tira da sala; desativar fecha as ligações do
+    `/rt`; com o módulo desligado as salas recusam entradas e não recebem nada;
+  - a presença em memória (ligado, ausente, desligado), no ponto da lista das diretas, no cabeçalho da direta de 2
+    pessoas e na lista das pessoas da conversa;
+  - «a escrever…» só para os outros da sala, no máximo um aviso por segundo no servidor (o browser manda um a cada
+    3 s; quem recebe esconde-o 6 s depois);
+  - a categoria «Mensagens do chat» nos prazos de conservação (mínimo 30 dias; com os anexos, no MinIO também, e as
+    menções; as conversas ficam).
+- **Ajustes durante a execução:**
+  - a sala da presença chama-se `presence` (sem o prefixo `chat:`, que é das conversas);
+  - com o módulo desligado, em vez de expulsar as ligações das salas, o servidor deixa de enviar para lá (verifica-o
+    em cada envio): o mesmo efeito, sem ter de acompanhar o liga-desliga dos módulos;
+  - o aviso «a escrever…» leva o nome de quem escreve (lido ao ligar, junto com o resto da autenticação);
+  - os módulos do frontend ganharam a contribuição «em segundo plano» (um componente montado com o módulo ativo), para
+    a ligação ao `/rt` existir em qualquer página.
+- **Validação:**
+  - unitários 715/715; e2e 873/873 (5 testes novos do `/rt` e da conservação);
+  - a base de testes igual ao schema (o 10f3 não tem migração);
+  - prova por mutação: 45 de 47 apanhadas. As 2 restantes são equivalentes: o estado de uma ligação que o servidor
+    não conhece não pode chegar (regista-se sempre ao ligar), e um id que não é UUID dá zero na base de dados de
+    qualquer forma. Uma terceira sobreviveu primeiro (o módulo desligado com «a escrever…»): o teste já não tinha
+    ninguém na sala para receber, e passou a ter;
+  - browser (o Carlos no browser, o Tiago num script ligado ao `/rt` do backend de teste):
+    - o ponto do Tiago vazio (desligado), verde quando ele liga, «Ligado» no cabeçalho;
+    - «Tiago está a escrever…» por cima da caixa, a desaparecer quando ele para e «Desligado» quando fecha;
+    - «Ausente» a âmbar quando o separador dele fica parado;
+    - o Carlos a escrever chega ao Tiago com o nome, e apagar o texto avisa que parou;
+    - a categoria «Mensagens do chat» na página dos prazos;
+  - Docker: as imagens do backend e do frontend constroem; `pnpm audit`: 5 moderadas (as de antes).

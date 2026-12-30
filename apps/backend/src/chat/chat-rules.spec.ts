@@ -23,6 +23,8 @@ import {
   safeMimeType,
   successorOf,
   twoLinks,
+  chatRoom,
+  UUID,
 } from "./chat-rules";
 
 const access = (over: Partial<ChatAccess> = {}): ChatAccess => ({ kind: "PUBLIC", archived: false, role: null, moderator: false, ...over });
@@ -215,5 +217,16 @@ describe("chat — regras (Fase 10f2)", () => {
     expect(linkOf({ dealId: "d" })).toEqual({ companyId: null, dealId: "d" });
     expect(linkOf({ companyId: null })).toEqual({ companyId: null, dealId: null });
     expect(linkOf({ dealId: null })).toEqual({ companyId: null, dealId: null });
+  });
+});
+
+describe("chat — salas do /rt (Fase 10f3)", () => {
+  it("a sala de cada conversa e o formato do id", () => {
+    expect(chatRoom("abc")).toBe("chat:abc");
+    expect(UUID.test("0b9a3c1e-8f2d-4c55-9a7e-1d2b3c4d5e6f")).toBe(true);
+    expect(UUID.test("0B9A3C1E-8F2D-4C55-9A7E-1D2B3C4D5E6F")).toBe(true);
+    for (const bad of ["", "presence", "0b9a3c1e-8f2d-4c55-9a7e-1d2b3c4d5e6", "x0b9a3c1e-8f2d-4c55-9a7e-1d2b3c4d5e6f", "0b9a3c1e-8f2d-4c55-9a7e-1d2b3c4d5e6fx", "0b9a3c1e8f2d4c559a7e1d2b3c4d5e6f"]) {
+      expect(UUID.test(bad)).toBe(false);
+    }
   });
 });

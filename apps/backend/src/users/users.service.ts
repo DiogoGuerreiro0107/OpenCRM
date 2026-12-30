@@ -46,7 +46,7 @@ export class UsersService {
 
   /** Estado atual do utilizador, lido em cada pedido autenticado (papel e estado nunca vêm só do token). */
   findAuthContext(id: string) {
-    return this.prisma.user.findUnique({ where: { id }, select: { id: true, email: true, role: true, active: true } });
+    return this.prisma.user.findUnique({ where: { id }, select: { id: true, email: true, role: true, active: true, name: true } });
   }
 
   /** Para dropdowns (responsável, atribuído a…): só utilizadores ativos. */

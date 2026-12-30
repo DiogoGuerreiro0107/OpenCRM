@@ -80,6 +80,15 @@ export interface AgendaSourceContribution extends Visibility {
   open: ComponentType<{ id: string; onClose: () => void }>;
 }
 
+/**
+ * Um componente sem nada à vista, montado em todas as páginas enquanto o módulo estiver ativo (Fase 10f3: a ligação do
+ * chat ao `/rt`, para a presença contar em qualquer página).
+ */
+export interface BackgroundContribution extends Visibility {
+  id: string;
+  component: ComponentType;
+}
+
 export interface FrontendModule {
   /** Módulo opcional, ou «core» (sempre ativo). As contribuições herdam-no como `module`. */
   id: ModuleId | "core";
@@ -87,4 +96,5 @@ export interface FrontendModule {
   routes?: RouteContribution[];
   recordPanels?: RecordPanelContribution[];
   agendaSources?: AgendaSourceContribution[];
+  background?: BackgroundContribution[];
 }

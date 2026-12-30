@@ -2048,3 +2048,29 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
   - a exportação leva os anexos enviados (nome, tipo, tamanho e data);
   - a anonimização apaga as menções da pessoa;
   - os anexos ficam, como as mensagens, e o `@Nome` escrito pelos outros fica no texto deles.
+
+## Fase 10f3: chat — presença, «a escrever…» e conservação (2026-12-30)
+
+- **Um espaço de nomes próprio, `/rt`, para os eventos com dados** (§3.6). O canal atual continua sem levar dados
+  (só «mudou alguma coisa»). No `/rt` o browser pede para entrar numa sala e o dono da sala decide: o chat regista
+  `chat:<id>` (só membros) e `presence`. A autenticação é a mesma (token, origem, utilizador ativo), num só sítio
+  (`socket-auth.ts`), partilhado pelos dois canais.
+- **A autorização acompanha as mudanças sem cache nenhuma:** sair ou ser tirado de um canal tira logo as ligações da
+  pessoa da sala; desativar um utilizador fecha também as ligações do `/rt`; com o módulo desligado as salas do chat
+  recusam entradas e o servidor não envia nada para lá (a verificação faz-se em cada envio, sem ter de expulsar
+  ninguém).
+- **Presença em memória, sem «visto pela última vez»:** ligado (algum separador em uso nos últimos 5 min), ausente
+  (todos parados ou escondidos há 5 min) ou desligado. Nada vai para a base de dados, por isso não entra nos dados
+  pessoais. Um só backend; mais de um exige o adaptador Redis.
+- **A presença de todos os colaboradores chega a quem usa o chat.** Não há opção para a esconder (decisão a rever:
+  algumas equipas preferem poder aparecer como desligadas).
+- **A ligação ao `/rt` abre-se em qualquer página, não só no chat:** senão «ligado» quereria dizer «com o chat
+  aberto». Para isso os módulos do frontend ganharam uma contribuição «em segundo plano» (um componente sem nada à
+  vista, montado com o módulo ativo).
+- **«A escrever…» leva o nome de quem escreve** (lido ao ligar), para o browser não ter de procurar a pessoa na lista
+  dos membros. O servidor só aceita o aviso de quem entrou na sala, no máximo um «estou a escrever» por segundo; o
+  browser manda um a cada 3 s e quem recebe esconde-o 6 s depois do último.
+- **Conservação das mensagens do chat:** categoria nova «Mensagens do chat» (mínimo 30 dias, vazia por omissão). Apaga
+  as mensagens de vez, com os anexos (também no MinIO) e as menções; as conversas ficam. A categoria só aparece na
+  página com o módulo ligado, mas um prazo já definido aplica-se sempre (as mensagens continuam guardadas com o módulo
+  desligado).
