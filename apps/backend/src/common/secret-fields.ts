@@ -24,4 +24,6 @@ export const SECRET_FIELD_EXCEPTIONS: Record<string, string> = {
   "IdempotencyRecord.apiKey": "campo de relação (Prisma), não guarda nada",
   "IdempotencyRecord.apiKeyId": "identificador da chave de API, não o segredo",
   "ZadarmaAccount.apiKey": "identificador público da conta, não é o segredo (esse é o apiSecret)",
+  "TimeClockKiosk.tokenHash": "SHA-256 do código aleatório de 256 bits do dispositivo; o código em claro nunca se guarda",
+  "TimeClockKiosk.tokenIssuedAt": "data em que o código do quiosque foi emitido, não é um segredo",
 };

@@ -90,6 +90,9 @@ model User {
   clockCorrectionsDone  TimeClockCorrection[]         @relation("TimeClockCorrectionDecidedBy")
   clockSchedules        TimeClockScheduleAssignment[] @relation("TimeClockScheduleUser")
   clockSchedulesSet     TimeClockScheduleAssignment[] @relation("TimeClockScheduleCreatedBy")
+  clockPin              TimeClockPin?                 @relation("TimeClockPinUser")
+  clockKiosks           TimeClockKioskMember[]        @relation("TimeClockKioskMemberUser")
+  clockKiosksCreated    TimeClockKiosk[]              @relation("TimeClockKioskCreatedBy")
   // Responsável direto (Fase 10b1): a equipa de alguém são todos os que estão abaixo dele.
   managerId             String?
   manager               User?                         @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
@@ -2692,6 +2695,8 @@ enum TimeClockSource {
   CORRECTION
   /// O sistema (só as saídas por registar).
   SYSTEM
+  /// O próprio, num quiosque partilhado com o seu PIN (Fase 10e3).
+  KIOSK
 }
 
 enum TimeClockCorrectionStatus {
@@ -2725,6 +2730,9 @@ model TimeClockEntry {
   correction   TimeClockCorrection?  @relation("TimeClockCorrectionCreated", fields: [correctionId], references: [id])
   createdById  String?
   createdBy    User?                 @relation("TimeClockEntryCreatedBy", fields: [createdById], references: [id])
+  /// O quiosque onde foi registado (só na origem KIOSK: CHECK na migração).
+  kioskId      String?
+  kiosk        TimeClockKiosk?       @relation(fields: [kioskId], references: [id], onDelete: Restrict)
   createdAt    DateTime              @default(now())
   /// As correções que o substituem (no máximo uma pendente ou aprovada: índice único parcial na migração).
   corrections  TimeClockCorrection[] @relation("TimeClockCorrectionReplaces")
@@ -2812,4 +2820,47 @@ model TimeClockScheduleAssignment {
 
   @@unique([userId, startsOn])
   @@index([scheduleId])
+}
+
+/// Um quiosque partilhado (Fase 10e3): um dispositivo onde as suas pessoas registam o ponto com o PIN. Nunca se apaga.
+model TimeClockKiosk {
+  id            String                 @id @default(uuid())
+  name          String                 @unique
+  /// O resumo (SHA-256) do código do dispositivo; o código só se mostra ao criar ou ao pedir um novo.
+  tokenHash     String                 @unique
+  tokenIssuedAt DateTime
+  active        Boolean                @default(true)
+  lastSeenAt    DateTime?
+  createdById   String
+  createdBy     User                   @relation("TimeClockKioskCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  members       TimeClockKioskMember[]
+  entries       TimeClockEntry[]
+}
+
+/// As pessoas que podem registar num quiosque (Fase 10e3).
+model TimeClockKioskMember {
+  kioskId String
+  kiosk   TimeClockKiosk @relation(fields: [kioskId], references: [id], onDelete: Cascade)
+  userId  String
+  user    User           @relation("TimeClockKioskMemberUser", fields: [userId], references: [id])
+
+  @@id([kioskId, userId])
+  @@index([userId])
+}
+
+/// O PIN do quiosque de uma pessoa (Fase 10e3). Só a própria pessoa o define.
+model TimeClockPin {
+  userId         String    @id
+  user           User      @relation("TimeClockPinUser", fields: [userId], references: [id])
+  /// bcrypt, como as passwords.
+  pinHash        String
+  setAt          DateTime
+  /// Tentativas erradas seguidas (um PIN certo põe a zero).
+  failedAttempts Int       @default(0)
+  /// Bloqueio temporário (a cada 5 tentativas erradas seguidas).
+  lockedUntil    DateTime?
+  /// Bloqueio até desbloquear (10 tentativas erradas seguidas).
+  blockedAt      DateTime?
 }

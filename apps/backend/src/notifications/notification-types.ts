@@ -70,6 +70,12 @@ export const NOTIFICATION_TYPES = {
     inApp: true,
     email: false,
   },
+  TIMECLOCK_PIN_LOCKED: {
+    label: "PIN do ponto bloqueado",
+    description: "O meu PIN do quiosque ficou bloqueado depois de várias tentativas erradas (ou, com a área «Ponto: gestão», o de outra pessoa ficou bloqueado até ser desbloqueado).",
+    inApp: true,
+    email: false,
+  },
 } as const satisfies Record<string, NotificationTypeDef>;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;

@@ -6,8 +6,10 @@ import { Role } from "@prisma/client";
 import { ROLES_KEY, WRITE_ROLES_KEY } from "./decorators/roles.decorator";
 import { InternalApiKeyGuard } from "./guards/internal-api-key.guard";
 import { ApiKeyGuard } from "../public-api/api-key.guard";
+import { KioskGuard } from "../timeclock/kiosk.guard";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard";
 import { RolesGuard } from "./guards/roles.guard";
+import { ModuleGuard } from "../modules/module.guard";
 import { ADMIN_ONLY, WRITE_AREAS } from "./permissions";
 import { OWN_DATA_WRITE_KEY, WRITE_AREA_KEY } from "./decorators/roles.decorator";
 
@@ -95,6 +97,7 @@ describe("cobertura de permissões nos controllers", () => {
     for (const route of writes) {
       if (route.guards.includes(InternalApiKeyGuard)) continue; // email-worker, chave interna
       if (route.guards.includes(ApiKeyGuard)) continue; // API pública: coberta por public-api-coverage.spec.ts
+      if (route.guards.includes(KioskGuard)) continue; // quiosque do ponto: o código do dispositivo e o PIN (abaixo)
       if (route.controllerPath === "auth") continue; // login/refresh/reset: sem sessão por definição
 
       if (!route.guards.includes(JwtAuthGuard)) problems.push(`${route.label}: falta JwtAuthGuard`);
@@ -147,9 +150,23 @@ describe("cobertura de permissões nos controllers", () => {
         r.httpMethod === RequestMethod.GET &&
         !r.guards.includes(JwtAuthGuard) &&
         !r.guards.includes(InternalApiKeyGuard) &&
-        !r.guards.includes(ApiKeyGuard),
+        !r.guards.includes(ApiKeyGuard) &&
+        !r.guards.includes(KioskGuard),
     );
     expect(publicReads.map((r) => r.label)).toEqual([]);
+  });
+
+  // Fase 10e3: o quiosque do ponto é a única entrada sem sessão de pessoa. O código do dispositivo só abre o controller
+  // do quiosque, e todas as rotas dele o pedem (com o módulo do ponto).
+  it("o KioskGuard só no controller do quiosque, em todas as rotas dele e antes do ModuleGuard", () => {
+    const kiosk = routes.filter((r) => r.guards.includes(KioskGuard));
+    expect([...new Set(kiosk.map((r) => r.controller))]).toEqual(["KioskController"]);
+    const all = routes.filter((r) => r.controller === "KioskController");
+    expect(all.map((r) => r.handlerName).sort()).toEqual(["identify", "info", "people", "punch"]);
+    for (const r of all) {
+      expect({ r: r.label, guards: r.guards }).toEqual({ r: r.label, guards: [KioskGuard, ModuleGuard] });
+      expect(r.guards).not.toContain(JwtAuthGuard);
+    }
   });
 });
 

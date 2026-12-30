@@ -1917,3 +1917,46 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10e2).
   sempre. No CSV o saldo vai em minutos (um número que a folha de cálculo soma).
 - **Os horários são configuração** (como os tipos de ausência): fora do dicionário dos campos.
 - **Dados pessoais:** as atribuições entram na exportação do colaborador e ficam na anonimização, como os registos.
+
+## Fase 10e3: ponto — quiosque com PIN (2026-12-30)
+
+Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10e3).
+
+- **O que é:** um computador ou tablet partilhado (na loja) onde as suas pessoas registam o ponto com o seu PIN, sem
+  iniciar sessão. Segue a decisão M3:
+  - sem biometria, sem localização e sem fotografias;
+  - a hora é a do servidor;
+  - os registos do quiosque são registos como os outros (origem «Quiosque», com o quiosque), que nunca se alteram nem
+    se apagam.
+- **O dispositivo identifica-se com um código:**
+  - são 32 bytes aleatórios, mostrados uma única vez numa ligação de ativação (`/quiosque#codigo=…`);
+  - o código vai no fragmento, que o navegador não envia ao servidor;
+  - guarda-se só o resumo (SHA-256), sem hash lento: o código tem entropia que chegue;
+  - um código novo desliga logo o antigo, e um quiosque desativado deixa de funcionar;
+  - o quiosque nunca se apaga, porque os registos apontam para ele.
+- **Cada quiosque tem as suas pessoas:** o ecrã partilhado só mostra o nome delas (das que estão ativas e têm PIN), e
+  não a lista de todos os colaboradores.
+- **Só a própria pessoa define o PIN,** com a password da conta. A gestão do ponto vê o estado, desbloqueia e tira, mas
+  nunca define nem vê o PIN: se o soubesse, podia registar por essa pessoa.
+- **O formato do PIN:** de 4 a 8 algarismos, sem serem todos iguais nem uma sequência.
+- **As tentativas erradas:**
+  - à 5.ª seguida, o PIN fica bloqueado 15 minutos;
+  - à 10.ª, fica bloqueado até a pessoa definir outro ou a gestão o desbloquear;
+  - um PIN certo põe as tentativas a zero;
+  - os números ficam no código e não na política. Decisão a rever.
+- **As tentativas contam-se uma de cada vez:** a linha do PIN fecha-se antes de comparar. Doze tentativas ao mesmo tempo
+  param nas 5.
+- **Também há um limite por endereço:** 30 pedidos por minuto a identificar e a registar.
+- **Os avisos e a auditoria:**
+  - cada bloqueio fica na auditoria (sem autor, com o quiosque e o endereço) e avisa a pessoa;
+  - o bloqueio até desbloquear também avisa a gestão do ponto.
+  - A notificação nova segue a regra da 10a: chega na aplicação, e por email só se a pessoa o ligar.
+- **O ecrã mostra só o mínimo:** o estado de hoje e os botões do que se pode registar a seguir, com as mesmas regras do
+  10e1 (incluindo o turno esquecido).
+  - O PIN não se guarda: vai em cada pedido.
+  - Sem nada a acontecer, o ecrã volta à lista ao fim de 30 segundos.
+- **Os quiosques e os PIN são configuração:** ficam fora do dicionário dos campos.
+- **Dados pessoais:**
+  - a exportação do colaborador leva o estado do PIN (nunca o resumo), os quiosques onde está e o quiosque de cada
+    registo;
+  - a anonimização apaga o PIN e tira a pessoa dos quiosques.

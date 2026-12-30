@@ -93,6 +93,8 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "TimeClockCorrection", field: "decidedById", kind: "AUTHOR" },
   // Horários do ponto (Fase 10e2): quem atribuiu.
   { model: "TimeClockScheduleAssignment", field: "createdById", kind: "AUTHOR" },
+  // Quiosque do ponto (Fase 10e3): quem o criou.
+  { model: "TimeClockKiosk", field: "createdById", kind: "AUTHOR" },
 
   // Da própria pessoa.
   { model: "TimeEntry", field: "userId", kind: "SELF" },
@@ -108,6 +110,9 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "TimeClockCorrection", field: "userId", kind: "SELF" },
   // Horários do ponto (Fase 10e2): ficam com os registos (o saldo conta-se com eles).
   { model: "TimeClockScheduleAssignment", field: "userId", kind: "SELF" },
+  // Quiosque do ponto (Fase 10e3): o PIN e as pessoas de cada quiosque apagam-se na anonimização.
+  { model: "TimeClockPin", field: "userId", kind: "SELF" },
+  { model: "TimeClockKioskMember", field: "userId", kind: "SELF" },
 ];
 
 /** O nome do delegate do Prisma de um modelo (`SalesOrder` → `salesOrder`). */

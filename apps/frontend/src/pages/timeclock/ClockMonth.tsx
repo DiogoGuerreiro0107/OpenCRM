@@ -161,6 +161,7 @@ export function ClockMonth({
                                 <span className={cn("tabular-nums", e.replacedByCorrectionId && "text-muted-foreground line-through")}>{e.kind === "MISSING_OUT" ? "—:—" : clockTime(e.at)}</span>
                                 <span className={cn(e.replacedByCorrectionId && "text-muted-foreground line-through", e.kind === "MISSING_OUT" && "text-amber-800")}>{CLOCK_KIND_LABEL[e.kind]}</span>
                                 {e.source === "CORRECTION" && <span className="text-xs text-muted-foreground">corrigido{e.createdBy ? ` por ${e.createdBy.name}` : ""}</span>}
+                                {e.source === "KIOSK" && <span className="text-xs text-muted-foreground">no quiosque {e.kiosk?.name ?? ""}</span>}
                                 {e.replacedByCorrectionId && <span className="text-xs text-muted-foreground">substituído</span>}
                                 {e.pendingCorrectionId && <span className="text-xs text-amber-800">correção pendente</span>}
                                 {canFix && !e.replacedByCorrectionId && !e.pendingCorrectionId && (

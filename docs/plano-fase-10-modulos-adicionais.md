@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3 feito a 2026-12-30). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -1581,6 +1581,203 @@ derivada** dos registos, nunca guardada: o registo legal continua a ser o dos re
   - browser (técnico, comercial com equipa, backoffice com a área, leitura apenas): o mês com o previsto, o saldo, as
     semanas e as ocorrências; a ausência reservada como «Ausência» para o responsável; o resumo da equipa; os CSV; criar
     e editar horários (os dias fixos depois de atribuído); atribuir, a data repetida e tirar;
+  - Docker; auditoria das dependências (5 moderadas, já existentes).
+- **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (não autorizado nesta sessão, como no 10d e
+  no 10e1).
+
+---
+
+## Pacote 10e3 — Ponto: quiosque com PIN (plano, 2026-12-30)
+
+Um computador ou tablet partilhado na loja, onde cada pessoa regista o ponto com o seu PIN sem iniciar sessão. Segue
+a decisão M3:
+- sem biometria, sem localização e sem fotografias;
+- a hora é sempre a do servidor;
+- os registos do quiosque são registos como os outros: nunca se alteram nem se apagam, e têm a origem «Quiosque».
+
+### O quiosque (o dispositivo)
+- **`TimeClockKiosk`:**
+  - o nome (único, sem distinguir maiúsculas), se está ativo, quem o criou e quando foi usado pela última vez;
+  - **as pessoas que o podem usar** (`TimeClockKioskMember`). O ecrã do quiosque só mostra os nomes delas, e não a
+    lista de todos os colaboradores;
+  - **o código do dispositivo:**
+    - 32 bytes aleatórios, mostrado **uma única vez** (ao criar o quiosque ou ao pedir um código novo);
+    - guarda-se só o resumo (SHA-256). O código tem entropia que chegue para não precisar de um hash lento;
+  - **nunca se apaga,** porque os registos apontam para ele: desativa-se. Um código novo faz o antigo deixar de
+    funcionar.
+- **Ativar um dispositivo:**
+  - quem tem a área `timeclock` abre no dispositivo a ligação `/quiosque#codigo=…`;
+  - a página guarda o código no próprio dispositivo e tira-o do endereço;
+  - depois, o código vai em cada pedido, no cabeçalho `X-Kiosk-Token`;
+  - o código vai no fragmento (`#`) porque o navegador não o envia ao servidor, e por isso não fica nos registos dos
+    pedidos.
+- **Configurar o quiosque é da área restrita `timeclock`:**
+  - criar, mudar o nome e as pessoas, desativar e pedir um código novo;
+  - tudo fica na auditoria.
+
+### O PIN (de cada pessoa)
+- **`TimeClockPin`,** com uma linha por pessoa:
+  - o resumo do PIN (bcrypt, como as passwords) e quando foi definido;
+  - as tentativas erradas seguidas, o bloqueio temporário e o bloqueio até desbloquear.
+- **Só a própria pessoa define o PIN,** em «O meu ponto», com a password da conta (como quando muda a password). Quem
+  tem a área não o pode definir: se soubesse o PIN de alguém, podia registar por essa pessoa.
+- **O formato:**
+  - de 4 a 8 algarismos;
+  - não pode ter os algarismos todos iguais (1111) nem ser uma sequência (1234, 9876).
+- **Tentativas erradas** (regras puras):
+  - à 5.ª tentativa errada seguida, o PIN fica bloqueado 15 minutos;
+  - à 10.ª seguida, sem nenhuma certa pelo meio, fica bloqueado até a pessoa definir outro ou a gestão o desbloquear;
+  - um PIN certo põe as tentativas a zero.
+- **As tentativas contam-se uma de cada vez:** a linha do PIN fecha-se (`FOR UPDATE`) antes de comparar. Assim, vários
+  pedidos ao mesmo tempo não passam do limite.
+- **Os números ficam fixos no código** (5 tentativas, 15 minutos, 10 tentativas). Decisão a rever: passam para a
+  política se for preciso.
+- **Avisos:**
+  - em cada bloqueio, a pessoa recebe a notificação `TIMECLOCK_PIN_LOCKED` («PIN do ponto bloqueado»). Chega na
+    aplicação; por email só se a pessoa o ligar nas preferências, como as outras (decisão da 10a);
+  - no bloqueio até desbloquear, também recebe quem tem a área.
+- **A gestão** (área `timeclock`):
+  - vê quem tem PIN e o estado de cada um;
+  - pode desbloquear um PIN (põe as tentativas a zero) ou tirá-lo.
+
+  A própria pessoa também pode tirar o seu.
+
+### O ecrã do quiosque (`/quiosque`, sem sessão)
+- **O cabeçalho:** o nome do quiosque e a hora (o relógio acerta-se pelo servidor).
+- **Escolher a pessoa:** as pessoas do quiosque que estão ativas e têm PIN, com pesquisa.
+- **O PIN:** um teclado no ecrã, que também aceita o teclado físico. Os algarismos não se mostram.
+- **O estado da pessoa:**
+  - só o mínimo: o nome, «fora», «a trabalhar desde HH:MM» ou «em pausa desde HH:MM», e o trabalhado hoje;
+  - os botões do que a pessoa pode registar a seguir, com as mesmas regras do 10e1 (incluindo o turno esquecido);
+  - o histórico, os saldos e as correções não aparecem aqui: ficam em «O meu ponto», com sessão.
+- **Depois de registar:** aparece «Entrada registada às 08:58». O ecrã volta à lista ao fim de 5 segundos, ou ao fim de
+  30 segundos sem nada.
+- **O PIN não fica guardado:** fica só na memória da página enquanto o estado está à vista, e vai outra vez com o
+  registo (cada pedido confirma o PIN).
+
+### API
+- **Quiosque.** O `KioskGuard` confirma o código do dispositivo; depois, o módulo `ponto` tem de estar ligado (senão
+  404).
+  - **As rotas:**
+    - `GET /kiosk`: o nome e a hora do servidor;
+    - `GET /kiosk/people?search=&cursor=`: as pessoas do quiosque que estão ativas e têm PIN;
+    - `POST /kiosk/identify` `{ userId, pin }`: o estado da pessoa;
+    - `POST /kiosk/punch` `{ userId, pin, kind }`: regista com a hora do servidor e devolve o estado.
+  - **As respostas:**
+    - código errado ou quiosque desativado: 401;
+    - PIN errado: 403;
+    - PIN bloqueado: 423, com a hora do fim do bloqueio ou «pede para o desbloquear»;
+    - pessoa que não é do quiosque, que não tem PIN ou que está desativada: 404.
+  - **Limite:** no máximo 30 pedidos por minuto e por endereço em `identify` e `punch`, além do bloqueio por pessoa.
+- **O próprio** (módulo `ponto`, todos os papéis):
+  - `GET /timeclock/pin`: se tem PIN, desde quando, o estado e os quiosques ativos onde está;
+  - `PUT /timeclock/pin` `{ password, pin }`: define ou muda o PIN (no máximo 5 por minuto, como a password);
+  - `DELETE /timeclock/pin`.
+- **A gestão** (área `timeclock`; o serviço confirma a área também nas leituras):
+  - `GET` e `POST /timeclock/kiosks`;
+  - `PUT /timeclock/kiosks/:id`;
+  - `POST /timeclock/kiosks/:id/token`: um código novo;
+  - `GET /timeclock/pins?search=&cursor=`: as pessoas e o estado do PIN de cada uma;
+  - `POST /timeclock/pins/:userId/unlock`;
+  - `DELETE /timeclock/pins/:userId`.
+
+### Os registos
+- **A origem nova é `KIOSK`,** com o quiosque (`kioskId`). Quem registou é a própria pessoa.
+- **CHECK:** a origem `KIOSK` tem o quiosque, e as outras origens não o têm.
+- **Nos dias** (do próprio, da equipa e da área), o registo mostra «no quiosque Loja».
+- **A exportação do colaborador** leva o quiosque de cada registo.
+
+### Auditoria
+- **O quiosque:** `timeclock.kiosk_saved` (criar e alterar) e `timeclock.kiosk_token_issued`.
+- **O PIN:** `timeclock.pin_set`, `timeclock.pin_removed` e `timeclock.pin_unlocked`.
+- **O bloqueio:** `timeclock.pin_locked`, sem autor (é o sistema). Leva a pessoa, o quiosque, o endereço e se o
+  bloqueio é até desbloquear.
+
+### Dados pessoais (10c)
+- **Referências a utilizadores:**
+  - o PIN e as pessoas de cada quiosque: `SELF`;
+  - quem criou o quiosque: `AUTHOR`.
+- **Exportação:**
+  - se tem PIN, desde quando e o estado (nunca o resumo);
+  - os quiosques onde está.
+- **Anonimização:** apaga o PIN e tira a pessoa dos quiosques.
+
+### Campos configuráveis
+O quiosque e o PIN são configuração, e não registos de negócio. Por isso ficam fora do dicionário dos campos, como os
+horários.
+
+### Fora do 10e3
+- **Cartões ou códigos de barras** para identificar a pessoa.
+- **A posição** do registo: fica fora até haver validação jurídica.
+- **Funcionar sem rede:** o quiosque precisa do servidor, porque a hora é sempre a dele.
+
+### Migração
+- **Tabelas novas:** `TimeClockKiosk`, `TimeClockKioskMember` e `TimeClockPin`.
+- **`TimeClockSource` ganha `KIOSK`,** e `TimeClockEntry` ganha `kioskId`.
+- **O CHECK compara a origem como texto,** porque um valor novo de uma enumeração não se pode usar na mesma transação em
+  que é criado.
+- **A coluna nova não toca nos registos que já existem:** o trigger só impede `UPDATE` e `DELETE` de linhas.
+
+### Validação prevista
+- **Unitários:**
+  - o formato do PIN;
+  - as tentativas: 5 erradas bloqueiam 15 minutos, 10 bloqueiam até desbloquear, a certa põe a zero, e o bloqueio que
+    já passou deixa de contar;
+  - o código do dispositivo (o resumo e a comparação);
+  - a cobertura dos controllers: o `KioskGuard` só no controller do quiosque;
+  - o catálogo das notificações e as referências a utilizadores.
+- **e2e:**
+  - **o quiosque:**
+    - criar (só a área);
+    - o código mostrado uma vez e um código novo que desliga o antigo;
+    - o quiosque desativado e o módulo desligado;
+  - **as pessoas:** só as do quiosque que estão ativas e têm PIN;
+  - **o PIN:**
+    - definir com a password, e o formato;
+    - o PIN errado, os bloqueios e as notificações;
+    - vários pedidos ao mesmo tempo sem passar do limite;
+    - desbloquear e tirar;
+  - **registar:** a origem e o quiosque, as regras da sequência e o turno esquecido;
+  - **os dias,** com o quiosque;
+  - **a auditoria;**
+  - **os dados pessoais:** a exportação e a anonimização;
+  - **a base de dados:** os CHECK.
+- **O resto:**
+  - prova por mutação nas regras e no serviço;
+  - browser, com o quiosque num separador sem sessão;
+  - Docker;
+  - auditoria das dependências.
+
+### Execução do 10e3
+
+- **Feito como planeado:**
+  - os quiosques: só a área «Ponto: gestão» os gere; o código de ativação aparece uma vez e só se guarda o SHA-256; um
+    código novo desliga o antigo;
+  - o PIN de cada pessoa, definido com a password da conta;
+  - o bloqueio: 15 minutos ao fim de 5 tentativas erradas e, ao fim de 10, até a pessoa mudar o PIN ou a gestão o
+    desbloquear, com notificação à pessoa e (no bloqueio) à gestão;
+  - o ecrã `/quiosque` sem sessão: lista, teclado, estado e registo;
+  - os registos com origem «quiosque» e o nome do quiosque no mês;
+  - os dados pessoais (exportação e anonimização).
+- **Ajustes durante a execução:**
+  - `TimeClockKiosk.tokenHash` e `tokenIssuedAt` entram nas exceções dos campos com nome de segredo (o primeiro é um
+    SHA-256 de um código aleatório de 256 bits, o segundo é uma data);
+  - no ecrã do quiosque:
+    - o teclado físico também conta como atividade;
+    - o espaço da mensagem de erro fica reservado, para as teclas não mudarem de sítio;
+    - com um só botão, ele ocupa a largura toda;
+    - a data começa por maiúscula só na primeira letra.
+- **Validação:**
+  - unitários 692/692; e2e 856/856 (5 testes novos do quiosque e do PIN, incluindo 12 tentativas em simultâneo); a
+    base de testes igual ao schema;
+  - prova por mutação: 50 de 50 apanhadas;
+  - browser:
+    - o quiosque num separador sem sessão: sem código, a ativação pela ligação, a lista só com quem tem PIN, o PIN
+      errado, o bloqueado e a entrada registada;
+    - o cartão do PIN (a sequência recusada, definir e mudar);
+    - o registo «no quiosque Loja» no mês;
+    - a gestão como backoffice (criar o quiosque, desbloquear);
+    - o administrador sem a área;
   - Docker; auditoria das dependências (5 moderadas, já existentes).
 - **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (não autorizado nesta sessão, como no 10d e
   no 10e1).

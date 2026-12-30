@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile, UseGuards } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import { Role } from "@prisma/client";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { RolesGuard } from "../auth/guards/roles.guard";
@@ -10,6 +11,8 @@ import { ClockDaysQueryDto, ClockDecisionDto, CreateCorrectionDto, PunchDto, Que
 import { AssignScheduleDto, ClockMapQueryDto, ClockMonthQueryDto, ClockSummaryQueryDto, SaveScheduleDto, ScheduleAssignmentsQueryDto, SchedulePeopleQueryDto } from "./dto/timeclock-schedule.dto";
 import { ClockViewer, TimeClockService } from "./timeclock.service";
 import { TimeClockSchedulesService } from "./timeclock-schedules.service";
+import { TimeClockKioskService } from "./timeclock-kiosk.service";
+import { SaveKioskDto, SearchPageQueryDto, SetPinDto } from "./dto/timeclock-kiosk.dto";
 
 const csvFile = (r: { filename: string; csv: string }) =>
   new StreamableFile(Buffer.from(r.csv, "utf8"), { type: "text/csv; charset=utf-8", disposition: `attachment; filename="${r.filename}"` });
@@ -25,7 +28,10 @@ const csvFile = (r: { filename: string; csv: string }) =>
 @OwnDataWrite()
 @Controller("timeclock")
 export class TimeClockController {
-  constructor(private readonly clock: TimeClockService) {}
+  constructor(
+    private readonly clock: TimeClockService,
+    private readonly kiosks: TimeClockKioskService,
+  ) {}
 
   @Get("status")
   status(@CurrentUser() user: ClockViewer) {
@@ -101,6 +107,25 @@ export class TimeClockController {
   @HttpCode(HttpStatus.OK)
   cancel(@CurrentUser() user: ClockViewer, @Param("id", ParseUUIDPipe) id: string) {
     return this.clock.cancel(user, id);
+  }
+
+  /** O meu PIN do quiosque (Fase 10e3): se o tenho, o estado e os quiosques onde estou. */
+  @Get("pin")
+  pin(@CurrentUser() user: ClockViewer) {
+    return this.kiosks.myPin(user);
+  }
+
+  /** Definir ou mudar o meu PIN, com a password da conta (o mesmo limite que mudar a password). */
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Put("pin")
+  setPin(@CurrentUser() user: ClockViewer, @Body() dto: SetPinDto) {
+    return this.kiosks.setMyPin(user, dto);
+  }
+
+  @Delete("pin")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removePin(@CurrentUser() user: ClockViewer) {
+    return this.kiosks.removeMyPin(user);
   }
 }
 
@@ -178,5 +203,65 @@ export class TimeClockSchedulesController {
   @HttpCode(HttpStatus.NO_CONTENT)
   unassign(@CurrentUser() user: ClockViewer, @Param("id", ParseUUIDPipe) id: string) {
     return this.schedules.unassign(user, id);
+  }
+}
+
+/**
+ * Os quiosques e os PIN (Fase 10e3): da área restrita «Ponto: gestão». As leituras também (o serviço confirma a área).
+ * A gestão nunca define o PIN de outra pessoa: só o desbloqueia ou tira.
+ */
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequireModule("ponto")
+@WriteArea("timeclock")
+@Controller("timeclock")
+export class TimeClockKiosksController {
+  constructor(
+    private readonly clock: TimeClockService,
+    private readonly kiosks: TimeClockKioskService,
+  ) {}
+
+  private assertManages(user: ClockViewer) {
+    if (!this.clock.manages(user)) throw new ForbiddenException("Os quiosques são da gestão do ponto");
+  }
+
+  @Get("kiosks")
+  list(@CurrentUser() user: ClockViewer) {
+    this.assertManages(user);
+    return this.kiosks.list();
+  }
+
+  @Post("kiosks")
+  create(@CurrentUser() user: ClockViewer, @Body() dto: SaveKioskDto) {
+    return this.kiosks.create(user, dto);
+  }
+
+  @Put("kiosks/:id")
+  update(@CurrentUser() user: ClockViewer, @Param("id", ParseUUIDPipe) id: string, @Body() dto: SaveKioskDto) {
+    return this.kiosks.update(user, id, dto);
+  }
+
+  /** Um código novo para o dispositivo (o antigo deixa de funcionar). */
+  @Post("kiosks/:id/token")
+  @HttpCode(HttpStatus.OK)
+  issueToken(@CurrentUser() user: ClockViewer, @Param("id", ParseUUIDPipe) id: string) {
+    return this.kiosks.issueToken(user, id);
+  }
+
+  @Get("pins")
+  pins(@CurrentUser() user: ClockViewer, @Query() q: SearchPageQueryDto) {
+    this.assertManages(user);
+    return this.kiosks.pins(q);
+  }
+
+  @Post("pins/:userId/unlock")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  unlock(@CurrentUser() user: ClockViewer, @Param("userId", ParseUUIDPipe) userId: string) {
+    return this.kiosks.unlock(user, userId);
+  }
+
+  @Delete("pins/:userId")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removePin(@CurrentUser() user: ClockViewer, @Param("userId", ParseUUIDPipe) userId: string) {
+    return this.kiosks.removePin(user, userId);
   }
 }

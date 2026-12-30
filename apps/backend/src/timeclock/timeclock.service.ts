@@ -174,7 +174,7 @@ export class TimeClockService {
 
   // ------------------------------------------------------------------------------------------------- o próprio
 
-  async status(viewer: ClockViewer) {
+  async status(viewer: Pick<ClockViewer, "userId">) {
     const policy = await readClockPolicy(this.prisma);
     const now = new Date();
     const tail = await this.openTail(this.prisma, viewer.userId);
@@ -198,12 +198,21 @@ export class TimeClockService {
 
   /** Regista com a hora do servidor. */
   async punch(viewer: ClockViewer, kind: PunchKind) {
-    await lockedTransaction(this.prisma, async (tx) => {
-      const person = await this.lockUser(tx, viewer.userId);
+    await this.record(viewer.userId, kind, { source: "WEB" });
+    return this.status(viewer);
+  }
+
+  /**
+   * Regista `kind` para a pessoa, com a hora do servidor: na aplicação (`WEB`) ou num quiosque com o PIN (`KIOSK`,
+   * Fase 10e3). Quem registou é sempre a própria pessoa. Devolve a hora do registo.
+   */
+  async record(userId: string, kind: PunchKind, origin: { source: "WEB" } | { source: "KIOSK"; kioskId: string }): Promise<Date> {
+    return lockedTransaction(this.prisma, async (tx) => {
+      const person = await this.lockUser(tx, userId);
       if (!person.active) throw new BadRequestException(`${person.name} está desativado`);
       const policy = await readClockPolicy(tx);
       const now = new Date();
-      const tail = await this.openTail(tx, viewer.userId);
+      const tail = await this.openTail(tx, userId);
       const { state, shiftStart } = stateAfter(tail);
       const added: ClockMark[] = [];
       if (state !== "OFF" && isForgotten(shiftStart, now, policy.maxShiftHours)) {
@@ -214,10 +223,11 @@ export class TimeClockService {
       }
       const problem = checkSequence([...tail, ...added, { id: "novo", kind, at: now }], policy.maxShiftHours);
       if (problem) throw new ConflictException(problem.message);
-      for (const m of added) await tx.timeClockEntry.create({ data: { userId: viewer.userId, kind: m.kind, at: m.at, source: "SYSTEM" } });
-      await tx.timeClockEntry.create({ data: { userId: viewer.userId, kind, at: now, source: "WEB", createdById: viewer.userId } });
+      for (const m of added) await tx.timeClockEntry.create({ data: { userId, kind: m.kind, at: m.at, source: "SYSTEM" } });
+      const kioskId = origin.source === "KIOSK" ? origin.kioskId : null;
+      await tx.timeClockEntry.create({ data: { userId, kind, at: now, source: origin.source, kioskId, createdById: userId } });
+      return now;
     });
-    return this.status(viewer);
   }
 
   private punchProblem(state: string, kind: PunchKind, tail: ClockMark[]): string {
@@ -243,6 +253,7 @@ export class TimeClockService {
       orderBy: [{ at: "asc" }, { id: "asc" }],
       include: {
         createdBy: PERSON,
+        kiosk: { select: { id: true, name: true } },
         corrections: { where: { status: { in: ["PENDING", "APPROVED"] } }, select: { id: true, status: true, reason: true } },
       },
     });
@@ -299,6 +310,7 @@ export class TimeClockService {
         at: e.at,
         source: e.source,
         createdBy: e.createdBy,
+        kiosk: e.kiosk,
         replacedByCorrectionId: approved?.id ?? null,
         pendingCorrectionId: open?.id ?? null,
       };

@@ -173,7 +173,7 @@ export class PersonalDataService {
       timeclock: {
         entries: await this.prisma.timeClockEntry.findMany({
           where: { userId: id },
-          select: { id: true, kind: true, at: true, source: true, createdAt: true },
+          select: { id: true, kind: true, at: true, source: true, createdAt: true, kiosk: { select: { name: true } } },
           orderBy: [{ at: "desc" }, { id: "asc" }],
         }),
         corrections: await this.prisma.timeClockCorrection.findMany({
@@ -187,6 +187,9 @@ export class PersonalDataService {
           select: { startsOn: true, createdAt: true, schedule: { select: { name: true, kind: true } } },
           orderBy: { startsOn: "desc" },
         }),
+        // Fase 10e3: se tem PIN do quiosque e o estado (nunca o resumo), e os quiosques onde está.
+        pin: await this.prisma.timeClockPin.findUnique({ where: { userId: id }, select: { setAt: true, failedAttempts: true, lockedUntil: true, blockedAt: true } }),
+        kiosks: (await this.prisma.timeClockKioskMember.findMany({ where: { userId: id }, select: { kiosk: { select: { name: true } } } })).map((m) => m.kiosk.name).sort(),
       },
       audit: {
         byUser: await this.prisma.auditEvent.findMany({
@@ -238,6 +241,9 @@ export class PersonalDataService {
       });
       await tx.notification.deleteMany({ where: { userId: id } });
       await tx.notificationSetting.deleteMany({ where: { userId: id } });
+      // Fase 10e3: o PIN do quiosque apaga-se e a pessoa sai dos quiosques (os registos ficam, com o quiosque).
+      await tx.timeClockPin.deleteMany({ where: { userId: id } });
+      await tx.timeClockKioskMember.deleteMany({ where: { userId: id } });
       return updated;
     });
     await this.audit.record({ action: "user.anonymized", actorId: actingUserId, targetType: "user", targetId: id });
