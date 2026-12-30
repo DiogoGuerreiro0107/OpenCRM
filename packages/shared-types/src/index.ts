@@ -397,7 +397,7 @@ export interface LeadConversionResult {
   outcome: { company: ConversionOutcome | null; contact: ConversionOutcome | null };
 }
 
-export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN" | "SUPPLIER_RETURN" | "LEAVE_REQUEST" | "TIMECLOCK_CORRECTION";
+export type CustomFieldEntityType = "COMPANY" | "CONTACT" | "LEAD" | "DEAL" | "WORK_ITEM" | "PRODUCT" | "ORDER" | "PROPOSAL" | "EQUIPMENT" | "CONTRACT" | "RECEIVABLE" | "CUSTOMER_RETURN" | "SUPPLIER_RETURN" | "LEAVE_REQUEST" | "TIMECLOCK_CORRECTION" | "CHAT_CHANNEL";
 
 export type CustomFieldType =
   | "TEXT"
@@ -2590,4 +2590,82 @@ export interface KioskPunchResult {
   label: string;
   at: string;
   status: KioskPersonStatus;
+}
+
+// ---------------------------------------------------------------------------------------------- chat (10f1)
+
+export type ChatChannelKind = "PUBLIC" | "PRIVATE" | "DIRECT";
+export type ChatMemberRole = "MANAGER" | "MEMBER";
+
+export interface ChatPerson {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+/** O que quem pede pode fazer na conversa. */
+export interface ChatCan {
+  read: boolean;
+  post: boolean;
+  join: boolean;
+  leave: boolean;
+  manage: boolean;
+}
+
+export interface ChatConversation {
+  id: string;
+  kind: ChatChannelKind;
+  /** Os canais têm nome; as diretas não (o nome são as outras pessoas, em `people`). */
+  name: string | null;
+  description: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  lastMessageAt: string;
+  memberCount: number;
+  /** Só nas diretas: as outras pessoas. */
+  people: ChatPerson[] | null;
+  /** O meu papel (`null` se não estou: um canal público). */
+  role: ChatMemberRole | null;
+  lastReadSeq: number;
+  unread: number;
+  lastMessage: { author: ChatPerson; preview: string | null; at: string; deleted: boolean } | null;
+  can: ChatCan;
+}
+
+export interface ChatPublicChannel {
+  id: string;
+  name: string;
+  description: string | null;
+  memberCount: number;
+  joined: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  seq: number;
+  channelId: string;
+  author: ChatPerson;
+  /** Vazio numa apagada. */
+  body: string;
+  createdAt: string;
+  editedAt: string | null;
+  deleted: boolean;
+  deletedByModeration: boolean;
+  /** Só nas minhas (acertar a mensagem mostrada ao enviar). */
+  clientMessageId: string | null;
+  can: { edit: boolean; delete: boolean };
+}
+
+export interface ChatMessagesPage {
+  items: ChatMessage[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+  /** A minha última lida, antes de abrir (a linha «Novas mensagens»). */
+  lastReadSeq: number;
+}
+
+export interface ChatMemberRow {
+  user: ChatPerson;
+  role: ChatMemberRole;
+  joinedAt: string;
 }

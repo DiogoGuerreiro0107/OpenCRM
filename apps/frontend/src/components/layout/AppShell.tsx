@@ -51,7 +51,9 @@ export function AppShell() {
   const exact = (to: string) => allTargets.some((other) => other !== to && other.startsWith(`${to}/`));
 
   return (
-    <div className="flex min-h-screen">
+    // A altura do ecrã: o menu e a página deslocam-se cada um por si (o menu fica sempre à vista, e páginas como o
+    // chat ocupam o ecrã sem a janela se deslocar).
+    <div className="flex h-screen">
       <aside className="flex w-60 flex-col border-r border-border bg-background">
         <div className="px-4 py-5">
           <span className="text-lg font-semibold">OpenCRM</span>
@@ -63,10 +65,11 @@ export function AppShell() {
           {mainMenu.map((section) => (
             <div key={section.group?.id ?? "sem-grupo"} role={section.group ? "group" : undefined} aria-label={section.group?.label} className="space-y-1">
               {section.group && <p className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section.group.label}</p>}
-              {section.items.map(({ id, to, label, icon: Icon }) => (
+              {section.items.map(({ id, to, label, icon: Icon, badge: Badge }) => (
                 <NavLink key={id} to={to} end={exact(to)} className={linkClass}>
                   <Icon className="h-4 w-4" />
                   {label}
+                  {Badge && <Badge />}
                 </NavLink>
               ))}
             </div>

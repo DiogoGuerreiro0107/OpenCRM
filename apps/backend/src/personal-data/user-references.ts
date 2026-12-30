@@ -95,6 +95,10 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "TimeClockScheduleAssignment", field: "createdById", kind: "AUTHOR" },
   // Quiosque do ponto (Fase 10e3): quem o criou.
   { model: "TimeClockKiosk", field: "createdById", kind: "AUTHOR" },
+  // Chat (Fase 10f1): as mensagens ficam (são parte da conversa dos outros), com o nome anónimo.
+  { model: "ChatChannel", field: "createdById", kind: "AUTHOR" },
+  { model: "ChatMessage", field: "authorId", kind: "AUTHOR" },
+  { model: "ChatMessage", field: "deletedById", kind: "AUTHOR" },
 
   // Da própria pessoa.
   { model: "TimeEntry", field: "userId", kind: "SELF" },
@@ -113,6 +117,8 @@ export const USER_REFERENCES: UserReference[] = [
   // Quiosque do ponto (Fase 10e3): o PIN e as pessoas de cada quiosque apagam-se na anonimização.
   { model: "TimeClockPin", field: "userId", kind: "SELF" },
   { model: "TimeClockKioskMember", field: "userId", kind: "SELF" },
+  // Chat (Fase 10f1): na anonimização a pessoa sai das conversas (a gestão de um canal passa a quem lá está há mais tempo).
+  { model: "ChatMember", field: "userId", kind: "SELF" },
 ];
 
 /** O nome do delegate do Prisma de um modelo (`SalesOrder` → `salesOrder`). */

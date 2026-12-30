@@ -142,6 +142,11 @@ export const WRITE_AREAS = {
     defaultRoles: [BACKOFFICE],
     restricted: true,
   },
+  chat: {
+    label: "Chat: moderação",
+    description: "Nos canais públicos do chat: apagar qualquer mensagem, mudar o nome e a descrição e arquivar (Fase 10f1). Conversar, criar canais e mensagens diretas é de todos; os canais privados e as mensagens diretas só os membros os veem, nem quem modera.",
+    defaultRoles: [ADMIN],
+  },
 } satisfies Record<string, WriteAreaDefinition>;
 
 export type WriteArea = keyof typeof WRITE_AREAS;

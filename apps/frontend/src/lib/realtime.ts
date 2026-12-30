@@ -104,6 +104,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // Comparação do stock com o programa de faturação (Fase 7c): começou ou acabou uma.
   "stock-reconciliation": ["stock-reconciliation"],
   "purchase-orders": ["purchase-orders", "purchase-suggestions", "timeline", "products", "stock", "orders", "tasks", "agenda"],
+  // Chat (Fase 10f1): o servidor só avisa os membros de cada conversa (sem conteúdo); pedem-se as conversas e as mensagens.
+  chat: ["chat"],
 };
 
 /** Junta rajadas de eventos (ex.: uma automação + o pedido que a causou) num só refrescamento. */

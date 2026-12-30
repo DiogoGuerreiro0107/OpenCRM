@@ -183,6 +183,12 @@ export class ScopesService implements OnModuleInit {
       const row = await this.prisma.timeClockCorrection.findUnique({ where: { id }, select: { userId: true } });
       return !row || users.includes(row.userId);
     }
+    // Chat (Fase 10f1): os canais públicos para todos; os privados e as diretas só para os membros (nem o Administrador).
+    if (entityType === "CHAT_CHANNEL") {
+      if (!viewer) return true;
+      const row = await this.prisma.chatChannel.findUnique({ where: { id }, select: { kind: true, members: { where: { userId: viewer.userId }, select: { userId: true } } } });
+      return !row || row.kind === "PUBLIC" || row.members.length > 0;
+    }
     return true;
   }
 

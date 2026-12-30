@@ -107,6 +107,8 @@ export function entityLink(entityType: string, id: string, opts: { serviceCase?:
       return `/ferias?abrir=${id}`;
     case "TIMECLOCK_CORRECTION":
       return `/ponto?correcao=${id}`;
+    case "CHAT_CHANNEL":
+      return `/chat/${id}`;
     default:
       return "/notificacoes";
   }

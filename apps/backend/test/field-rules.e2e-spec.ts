@@ -199,11 +199,18 @@ describe("Regras dos campos (e2e)", () => {
         ).body,
       read: async (r) => (await prisma().timeClockCorrection.findUniqueOrThrow({ where: { id: r.id as string } })).reason,
     },
+    // Canais do chat (Fase 10f1): a descrição.
+    CHAT_CHANNEL: {
+      field: "description",
+      sentences: true,
+      create: async () => (await api().post("/chat/channels").set("Authorization", admin).send({ kind: "PUBLIC", name: "Geral", description: "pagará em parte" }).expect(201)).body,
+      read: async (r) => (await prisma().chatChannel.findUniqueOrThrow({ where: { id: r.id as string } })).description,
+    },
   };
 
   it("todos os tipos de registo: uma regra «MAIÚSCULAS» aplica-se ao criar pela API (o teste falha se faltar um tipo)", async () => {
     expect(Object.keys(CASES).sort()).toEqual([...CUSTOM_FIELD_ENTITY_TYPES].sort());
-    for (const id of ["faturacao", "cobrancas", "devolucoes", "devolucoes-fornecedor", "ferias", "ponto"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
+    for (const id of ["faturacao", "cobrancas", "devolucoes", "devolucoes-fornecedor", "ferias", "ponto", "chat"]) await api().patch(`/modules/${id}`).set("Authorization", admin).send({ enabled: true }).expect(200);
     for (const type of CUSTOM_FIELD_ENTITY_TYPES) {
       const c = CASES[type];
       await rules(type, c.field, { case: c.sentences ? "SENTENCES" : "UPPER" });

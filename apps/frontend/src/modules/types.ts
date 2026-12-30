@@ -30,6 +30,8 @@ export interface NavContribution extends Visibility {
   section: "main" | "settings";
   /** Posição no menu por omissão (menor primeiro). */
   order: number;
+  /** Um número ao lado do nome (Fase 10f1: as não lidas do chat); o componente pede-o ele próprio. */
+  badge?: ComponentType;
 }
 
 export interface RouteContribution extends Visibility {

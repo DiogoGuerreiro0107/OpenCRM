@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias" | "ponto";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias" | "ponto" | "chat";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -465,6 +465,16 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     // Guarda dados pessoais dos colaboradores (e tem regras legais a validar): liga-se quando for preciso.
     defaultEnabled: false,
     permissions: ["data:timeclock:write", "jobs:schedule"],
+  },
+  {
+    id: "chat",
+    label: "Chat",
+    description:
+      "Conversa interna entre colaboradores: canais públicos e privados e mensagens diretas, com as não lidas e a atualização ao vivo. Ninguém lê uma conversa de que não é membro, nem o Administrador; a moderação só chega aos canais públicos.",
+    dependsOn: [],
+    // Guarda as conversas dos colaboradores: liga-se quando for preciso.
+    defaultEnabled: false,
+    permissions: ["data:chat:write"],
   },
 ];
 

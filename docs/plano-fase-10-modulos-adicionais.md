@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3 feito a 2026-12-30). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3 e 10f1 feitos a 2026-12-30). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -38,7 +38,7 @@ pacote de cada uma.
 | **10e1 — Ponto: registos e correções** | Entradas, saídas e pausas pelo próprio (hora do servidor), saídas esquecidas marcadas sem inventar horas, correções pedidas e aprovadas pela hierarquia, área restrita que o Administrador não tem por omissão, leituras por terceiros na auditoria | 10b, 10c | Alto |
 | **10e2 — Ponto: horários e mapa mensal** | Horários por pessoa e tolerâncias, saldo de horas por dia, semana e mês, férias e feriados no mapa, mapa mensal exportável | 10e1, 10d | Alto |
 | **10e3 — Ponto: quiosque com PIN** | Quiosque partilhado na loja com PIN individual (bloqueio por tentativas), sem biometria nem localização | 10e1 | Médio |
-| **10f — Chat** | Canais e mensagens diretas, tempo real por sala, anexos | 10a, 10c | Alto |
+| **10f — Chat** (10f1, 10f2, 10f3) | Canais e mensagens diretas, tempo real, anexos, menções, ligação ao CRM, presença e conservação | 10a, 10c | Alto |
 | **10g — Mapas e rotas** | Moradas no mapa, rota do dia das visitas; fornecedor público em desenvolvimento e auto-alojado em produção | — | Médio |
 | **10h — Atendimento** | Caixa multicanal dos pedidos de clientes (email primeiro), atribuição e conversão em assistência | 10a | Alto |
 
@@ -1781,3 +1781,260 @@ horários.
   - Docker; auditoria das dependências (5 moderadas, já existentes).
 - **Por fazer:** o ensaio da migração numa cópia da base de desenvolvimento (não autorizado nesta sessão, como no 10d e
   no 10e1).
+
+---
+
+## Pacote 10f — Chat (divisão, 2026-12-30)
+
+Conversa interna entre colaboradores (§5 do plano dos módulos adicionais). Segue a decisão M5, assumida e confirmada
+aqui:
+- **construir o mínimo**, sem perseguir a paridade com o Slack; quem quiser mais liga um Mattermost como extensão;
+- **o Administrador não lê mensagens diretas nem canais privados**: não há nenhuma rota que mostre uma conversa a
+  quem não é membro;
+- a moderação só chega aos canais públicos.
+
+O chat fica dividido em três, como as férias e o ponto:
+
+| Pacote | Entrega |
+|---|---|
+| **10f1 — Conversas e mensagens** | Canais públicos e privados, mensagens diretas (1-1 e grupos até 8), enviar sem duplicar, editar e apagar a própria, moderação dos canais públicos, lidas e não lidas, atualização ao vivo pelas salas de cada pessoa |
+| **10f2 — Anexos, menções e ligação ao CRM** | Anexos (MinIO), menções `@pessoa` com notificação, aviso da primeira mensagem direta por ler, a conversa ligada a uma empresa ou negócio e o cartão «Conversa» na ficha |
+| **10f3 — Presença e conservação** | Quem está ligado e «a escrever…» (o espaço de nomes `/rt` do §3.6, em memória), o prazo de conservação das mensagens com a limpeza agendada (10c2) |
+
+---
+
+## Pacote 10f1 — Chat: conversas e mensagens (plano, 2026-12-30)
+
+### Módulo e permissões
+- **Módulo `chat`** («Chat»): desligado por omissão (guarda conversas dos colaboradores: liga-se quando for preciso).
+- **Usar o chat é de todos os papéis**, incluindo «Leitura apenas»: escrever no chat é comunicar, não alterar dados
+  do CRM (como registar o próprio ponto).
+- **Área nova «Chat: moderação»** (`chat`, por omissão só o Administrador), só para os canais públicos:
+  - apagar qualquer mensagem;
+  - mudar o nome e a descrição e arquivar.
+- **Não é uma área restrita:** só alcança os canais públicos, que qualquer pessoa pode abrir.
+
+### Conversas
+- **Canal público:**
+  - qualquer pessoa o encontra em «Procurar canais» e entra; para o ler, entra;
+  - quem o cria fica a geri-lo; também a área «Chat: moderação».
+- **Canal privado:**
+  - só os membros o veem;
+  - quem o cria fica a geri-lo e acrescenta e tira pessoas;
+  - nem a moderação o vê.
+- **Mensagem direta:**
+  - entre 2 e 8 pessoas (contando com quem a começa);
+  - o mesmo grupo de pessoas dá sempre a mesma conversa (chave única com os ids ordenados);
+  - não tem nome nem gestor, ninguém entra nem sai;
+  - não se arquiva.
+- **Nome dos canais:**
+  - de 1 a 80 caracteres e único entre os canais (sem distinguir maiúsculas);
+  - descrição até 500.
+- **Sair de um canal:** quem sai deixa de o ver. Se era o último a geri-lo, passa a gestão a quem está no canal há mais
+  tempo; o último a sair arquiva-o.
+- **Arquivar:** o canal fica só de leitura para os membros e sai da procura. Reabrir fica para depois.
+
+### Mensagens
+- **Texto:**
+  - de 1 a 4000 caracteres, sem formatação (as quebras de linha mantêm-se);
+  - as ligações aparecem como ligações.
+- **Enviar:**
+  - é um pedido normal à API, com um `clientMessageId` gerado no browser;
+  - o mesmo id da mesma pessoa devolve a mensagem já gravada, sem duplicar (rede lenta, duplo clique);
+  - o mesmo id noutra conversa é recusado.
+- **Editar a própria:** sem limite de tempo; fica «editada».
+- **Apagar a própria:** o texto apaga-se e fica «Mensagem apagada» no seu lugar, para a conversa não perder o fio.
+- **Moderação:** nos canais públicos apaga qualquer mensagem; fica na auditoria (quem, em que canal, de quem era, sem
+  o texto).
+- **Ordem e páginas:**
+  - cada mensagem tem um número crescente (`seq`), e as páginas andam por ele: 50 de cada vez para trás («Mensagens
+    anteriores»);
+  - a atualização ao vivo pede as mais recentes do que a última que o browser tem.
+
+### Lidas e não lidas
+- Cada membro guarda o número da última mensagem que leu.
+- **Abrir a conversa marca-a como lida até à última mensagem mostrada.**
+- **Não lidas:** as mensagens dos outros, não apagadas, depois da última lida.
+- O menu mostra o total das não lidas ao lado de «Chat», e a lista das conversas mostra o número de cada uma.
+- Na conversa, uma linha «Novas mensagens» marca onde começam.
+
+### Tempo real
+- O canal atual mantém a regra de nunca levar conteúdo: o servidor avisa a sala de cada membro (`user:<id>`) com
+  `{ resource: "chat" }` e o browser pede as mensagens novas pela API, que verifica que a pessoa é membro.
+- Assim não há salas que um cliente escolha.
+- O espaço de nomes `/rt` com dados (presença e «a escrever…») fica para o 10f3.
+
+### Lista das conversas
+- **As minhas conversas:**
+  - por ordem da última mensagem, com pesquisa pelo nome;
+  - nas diretas, pesquisa pelos nomes das pessoas;
+  - em páginas.
+- **Cada conversa mostra:** o nome (nas diretas, as outras pessoas), as não lidas e a última mensagem (início do texto,
+  de quem e quando).
+- **Procurar canais:** os públicos não arquivados, com pesquisa, o número de membros e se já estou.
+
+### Campos configuráveis (Fase F)
+- **No dicionário dos campos:** o canal (`CHAT_CHANNEL`: nome e descrição). As regras dos campos aplicam-se ao criar e
+  ao alterar.
+- **Campos personalizados nos canais:**
+  - leem quem vê o canal (num privado, só os membros);
+  - escreve quem gere o canal (num público, também a moderação).
+  - As mensagens diretas não os mostram.
+- **As mensagens ficam de fora:** são texto livre que as pessoas escrevem. Regras como as iniciais maiúsculas
+  alterariam o que alguém disse, e uma mensagem não é um registo do CRM.
+
+### Notificações
+Nenhuma no 10f1. As não lidas no menu chegam para as conversas. As menções e a primeira mensagem direta por ler
+entram no 10f2, para não encher o sino com cada mensagem.
+
+### Dados pessoais (10c)
+- **Referências a utilizadores:**
+  - o autor da mensagem, quem a apagou e quem criou o canal: `AUTHOR`;
+  - a pessoa de cada membro: `SELF`.
+- **Exportação de um colaborador:**
+  - as conversas de que é membro (nome e tipo);
+  - as mensagens que escreveu (conversa, data, texto; as apagadas sem texto).
+- **Anonimização:**
+  - sai das conversas;
+  - as mensagens ficam com o nome anónimo: fazem parte da conversa dos outros;
+  - o prazo de conservação (10f3) apaga-as com as restantes.
+- **Na saída de um colaborador:** nada passa para outra pessoa; um canal que só ele geria passa, ao sair, a quem lá
+  está há mais tempo (a mesma regra de sair).
+
+### Auditoria
+- Fica registado:
+  - criar, alterar e arquivar canais;
+  - acrescentar e tirar membros;
+  - apagar pela moderação.
+- O texto das mensagens nunca vai para a auditoria.
+
+### API (módulo `chat`)
+- **Conversas:**
+  - `GET /chat/conversations` (as minhas, em páginas, com pesquisa);
+  - `GET /chat/unread` (o total);
+  - `GET /chat/channels` (procurar os públicos);
+  - `POST /chat/channels` (criar canal);
+  - `POST /chat/direct` (abrir ou criar a direta);
+  - `GET /chat/conversations/:id`;
+  - `PUT /chat/channels/:id` (nome e descrição);
+  - `POST /chat/channels/:id/archive`.
+- **Membros:**
+  - `POST /chat/channels/:id/join`;
+  - `POST /chat/channels/:id/leave`;
+  - `GET /chat/conversations/:id/members` (em páginas);
+  - `POST /chat/channels/:id/members`;
+  - `DELETE /chat/channels/:id/members/:userId`.
+- **Mensagens:**
+  - `GET /chat/conversations/:id/messages?before=&after=`;
+  - `POST /chat/conversations/:id/messages`;
+  - `PUT /chat/messages/:id`;
+  - `DELETE /chat/messages/:id`;
+  - `POST /chat/conversations/:id/read`.
+- **Respostas de erro:**
+  - quem não é membro recebe 404 (não se revela que a conversa existe), salvo nos canais públicos, onde entra;
+  - um arquivado recusa escrever (409).
+
+### Interface
+- **«Chat» no menu principal**, com o total das não lidas.
+- **Página `/chat` em duas colunas:**
+  - à esquerda as conversas, com pesquisa, «Novo canal», «Nova mensagem direta» e «Procurar canais»;
+  - à direita a conversa aberta.
+- **No telemóvel:** uma coluna de cada vez.
+- **A conversa:**
+  - **Cabeçalho:** nome, descrição e número de membros, com o menu «Membros», «Editar», «Sair» e «Arquivar» conforme
+    quem é.
+  - **Mensagens:** separadores por dia, «Mensagens anteriores», «editada» e «Mensagem apagada».
+  - **Ações:** editar e apagar as próprias; apagar pela moderação.
+  - **Caixa de escrita:** Enter envia e Shift+Enter muda de linha.
+  - **Envio:** a mensagem aparece logo, como «a enviar», e acerta-se com a resposta; se falhar, mostra «Não enviada»
+    com «Tentar de novo».
+- **Escolher pessoas:** sempre com pesquisa.
+- **O endereço guarda a conversa aberta** (`/chat/:id`).
+
+### Migração
+- **Tabelas e sequência:**
+  - `ChatChannel`, `ChatMember` e `ChatMessage`;
+  - o enum do tipo de conversa;
+  - a sequência de `seq`.
+- **Índices:**
+  - `(channelId, seq)` nas mensagens;
+  - `(authorId, clientMessageId)` único;
+  - `directKey` único;
+  - nome único nos canais (sem distinguir maiúsculas, verificado ao gravar com o canal bloqueado, como os quiosques).
+- **CHECK:**
+  - o nome existe nos canais e não existe nas diretas;
+  - a chave existe só nas diretas;
+  - uma mensagem apagada não tem texto e uma por apagar tem.
+
+### Fora do 10f1
+- Anexos, menções, notificações e ligação ao CRM (10f2).
+- Presença, «a escrever…» e conservação (10f3).
+- Reabrir arquivados, fixar e silenciar conversas, reações e respostas em fio.
+- Pesquisa no texto das mensagens.
+
+### Validação prevista
+- **Unitários:**
+  - a chave das diretas;
+  - quem pode o quê (ler, escrever, gerir, moderar), como regras puras;
+  - as não lidas;
+  - o sucessor da gestão.
+- **e2e:**
+  - os três tipos de conversa e a privacidade (o Administrador e a moderação não veem privados nem diretas: 404);
+  - entrar e sair;
+  - a gestão que passa;
+  - enviar sem duplicar (o mesmo id em paralelo);
+  - editar e apagar;
+  - a moderação com auditoria;
+  - as páginas por `seq`;
+  - as não lidas e marcar como lida;
+  - arquivar;
+  - o módulo desligado;
+  - os dados pessoais;
+  - os CHECK.
+- **Prova por mutação** nas regras e no serviço.
+- **Browser:**
+  - duas pessoas: uma no browser e outra pela API, a mensagem chega ao vivo;
+  - criar canais e diretas;
+  - não lidas no menu;
+  - editar e apagar;
+  - o telemóvel.
+- **Docker e auditoria das dependências.**
+
+### Execução do 10f1
+
+- **Feito como planeado:**
+  - os canais públicos e privados e as mensagens diretas (2 a 8 pessoas, sempre a mesma conversa para as mesmas
+    pessoas);
+  - ninguém lê uma conversa de que não é membro, nem o Administrador; a moderação (área «Chat: moderação») só nos
+    canais públicos, com auditoria;
+  - as mensagens: enviar sem duplicar (identificador do envio), editar e apagar as próprias, «Mensagem apagada» no
+    lugar, páginas de 50 para trás;
+  - as não lidas por conversa e no menu; o tempo real só para os membros, sem conteúdo;
+  - a gestão dos canais (passa a quem está há mais tempo; o último a sair arquiva);
+  - os canais no dicionário dos campos, com campos personalizados no diálogo «Editar o canal»;
+  - os dados pessoais (exportação e anonimização).
+- **Ajustes durante a execução:**
+  - a moldura da aplicação passou a ter a altura do ecrã: o menu lateral é mais alto do que muitos ecrãs e deslocava a
+    janela, levando a conversa e a caixa de escrever para fora da vista. Agora o menu e a página deslocam-se cada um
+    por si (ver `docs/decisoes.md`);
+  - os itens do menu podem ter um número ao lado (`badge` na contribuição do módulo): o chat mostra as não lidas;
+  - a conversa aberta marca-se como lida com o separador à vista (sem exigir o foco da janela).
+- **Validação:**
+  - unitários 702/702; e2e 862/862 (6 testes novos do chat). Na corrida completa passaram 860. Os outros 2 passaram
+    quando os repeti à parte:
+    - o das permissões, depois de contar a área nova;
+    - um dos equipamentos, que tinha falhado com um limite de tempo a abrir a transação;
+  - a base de testes igual ao schema;
+  - prova por mutação: 81 de 86 apanhadas; as 5 restantes repetem uma verificação que o código já faz antes
+    (equivalentes);
+  - browser:
+    - as não lidas no menu e na lista, a linha «Novas mensagens» e os dias;
+    - uma mensagem de outra pessoa a chegar ao vivo, e uma mensagem direta nova a aparecer na lista;
+    - Enter envia e Shift+Enter muda de linha; editar («editada») e apagar («Mensagem apagada»);
+    - criar um canal privado com uma pessoa escolhida no seletor; o campo personalizado guardado no canal;
+    - procurar canais sem acentos e entrar;
+    - o separador «Canais do chat» em Campos;
+    - a moldura: o menu com a sua barra, as páginas a deslocar-se na área principal;
+  - Docker: as imagens do backend e do frontend constroem; `pnpm audit`: 5 moderadas (as de antes).
+- **Não feito:** o ensaio da migração numa cópia da base de desenvolvimento (o modo automático não deixa criar a
+  cópia).

@@ -93,6 +93,10 @@ model User {
   clockPin              TimeClockPin?                 @relation("TimeClockPinUser")
   clockKiosks           TimeClockKioskMember[]        @relation("TimeClockKioskMemberUser")
   clockKiosksCreated    TimeClockKiosk[]              @relation("TimeClockKioskCreatedBy")
+  chatChannelsCreated   ChatChannel[]                 @relation("ChatChannelCreatedBy")
+  chatMemberships       ChatMember[]                  @relation("ChatMemberUser")
+  chatMessages          ChatMessage[]                 @relation("ChatMessageAuthor")
+  chatMessagesDeleted   ChatMessage[]                 @relation("ChatMessageDeletedBy")
   // Responsável direto (Fase 10b1): a equipa de alguém são todos os que estão abaixo dele.
   managerId             String?
   manager               User?                         @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
@@ -2863,4 +2867,84 @@ model TimeClockPin {
   lockedUntil    DateTime?
   /// Bloqueio até desbloquear (10 tentativas erradas seguidas).
   blockedAt      DateTime?
+}
+
+/// Tipo de conversa do chat (Fase 10f1).
+enum ChatChannelKind {
+  /// Canal que qualquer pessoa encontra e onde entra.
+  PUBLIC
+  /// Canal só dos membros; nem a moderação o vê.
+  PRIVATE
+  /// Mensagem direta entre 2 e 8 pessoas, sem nome nem gestor.
+  DIRECT
+}
+
+/// Papel de um membro num canal (Fase 10f1).
+enum ChatMemberRole {
+  /// Gere o canal: nome, descrição, membros e arquivar.
+  MANAGER
+  MEMBER
+}
+
+/// Uma conversa do chat (Fase 10f1): canal público, canal privado ou mensagem direta. Nunca se apaga (arquiva-se).
+model ChatChannel {
+  id            String          @id @default(uuid())
+  kind          ChatChannelKind
+  /// Nome do canal (único, sem distinguir maiúsculas ao gravar); as diretas não têm.
+  name          String?         @unique
+  description   String?
+  /// Só nas diretas: os ids das pessoas, ordenados e separados por vírgulas (o mesmo grupo dá a mesma conversa).
+  directKey     String?         @unique
+  archivedAt    DateTime?
+  /// A hora da última mensagem (ou da criação): ordena a lista das conversas.
+  lastMessageAt DateTime        @default(now())
+  /// O nome, em minúsculas e sem acentos (unaccent), para a pesquisa com pg_trgm (mantido por um trigger; não sai na API).
+  searchText    String          @default("")
+  createdById   String
+  createdBy     User            @relation("ChatChannelCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  members       ChatMember[]
+  messages      ChatMessage[]
+
+  @@index([kind, archivedAt])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+/// Quem está numa conversa (Fase 10f1), com a última mensagem lida.
+model ChatMember {
+  channelId   String
+  channel     ChatChannel    @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User           @relation("ChatMemberUser", fields: [userId], references: [id])
+  role        ChatMemberRole @default(MEMBER)
+  /// O `seq` da última mensagem lida (0 = nenhuma).
+  lastReadSeq Int            @default(0)
+  joinedAt    DateTime       @default(now())
+
+  @@id([channelId, userId])
+  @@index([userId])
+}
+
+/// Uma mensagem do chat (Fase 10f1). Apagar tira o texto e deixa o lugar («Mensagem apagada»).
+model ChatMessage {
+  id              String      @id @default(uuid())
+  /// Número crescente: as páginas, a atualização ao vivo e as lidas andam por ele.
+  seq             Int         @unique @default(autoincrement())
+  channelId       String
+  channel         ChatChannel @relation(fields: [channelId], references: [id], onDelete: Restrict)
+  authorId        String
+  author          User        @relation("ChatMessageAuthor", fields: [authorId], references: [id])
+  /// Gerado no browser: o mesmo envio repetido devolve a mesma mensagem.
+  clientMessageId String
+  /// O texto ("" depois de apagada).
+  body            String
+  createdAt       DateTime    @default(now())
+  editedAt        DateTime?
+  deletedAt       DateTime?
+  deletedById     String?
+  deletedBy       User?       @relation("ChatMessageDeletedBy", fields: [deletedById], references: [id])
+
+  @@unique([authorId, clientMessageId])
+  @@index([channelId, seq])
 }

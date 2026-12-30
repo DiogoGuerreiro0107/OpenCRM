@@ -34,6 +34,8 @@ const WRITE_AREA_BY_ENTITY: Record<CustomFieldEntityType, WriteArea> = {
   LEAVE_REQUEST: "leave",
   // Correções do ponto (Fase 10e1): a área restrita; quem pediu escreve na sua enquanto está pendente (`canWrite`).
   TIMECLOCK_CORRECTION: "timeclock",
+  // Canais do chat (Fase 10f1): quem gere o canal e, nos públicos, a moderação (`canWrite`).
+  CHAT_CHANNEL: "chat",
 };
 
 interface CustomFieldsSectionProps {
