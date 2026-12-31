@@ -4,6 +4,8 @@ import { AuditService } from "../audit/audit.service";
 import { JobsService } from "../jobs/jobs.service";
 import { JobOutcome } from "../jobs/job-catalog";
 import { MinioService } from "../email/minio.service";
+import { ModulesService } from "../modules/modules.service";
+import { RealtimeService } from "../realtime/realtime.service";
 import { ClientDataService, redactEmails } from "./client-data.service";
 
 /** As categorias dos prazos de conservação (Fase 10c2). Por omissão nada se apaga. */
@@ -28,7 +30,16 @@ export const RETENTION_CATEGORIES = {
     description: "As leads perdidas sem alterações há mais do que o prazo são anonimizadas.",
     minDays: 30,
   },
+  // Fase 10f3. Só aparece na página com o módulo do chat ligado; um prazo já definido aplica-se sempre.
+  CHAT_MESSAGES: {
+    label: "Mensagens do chat",
+    description: "As mensagens mais antigas do que o prazo apagam-se de vez, com os anexos e as menções; as conversas ficam.",
+    minDays: 30,
+  },
 } as const;
+
+/** As categorias que só aparecem na página com um módulo ligado. */
+const CATEGORY_MODULE: Partial<Record<keyof typeof RETENTION_CATEGORIES, string>> = { CHAT_MESSAGES: "chat" };
 
 export type RetentionCategory = keyof typeof RETENTION_CATEGORIES;
 export const RETENTION_CATEGORY_IDS = Object.keys(RETENTION_CATEGORIES) as RetentionCategory[];
@@ -63,6 +74,8 @@ export class RetentionService {
     private readonly audit: AuditService,
     private readonly minio: MinioService,
     private readonly clientData: ClientDataService,
+    private readonly modules: ModulesService,
+    private readonly realtime: RealtimeService,
     jobs: JobsService,
   ) {
     jobs.handle("privacy.retention", () => this.run());
@@ -76,7 +89,10 @@ export class RetentionService {
 
   async list() {
     const days = await this.current();
-    return RETENTION_CATEGORY_IDS.map((category) => ({ category, ...RETENTION_CATEGORIES[category], days: days[category] }));
+    return RETENTION_CATEGORY_IDS.filter((category) => {
+      const module = CATEGORY_MODULE[category];
+      return !module || this.modules.isEnabled(module);
+    }).map((category) => ({ category, ...RETENTION_CATEGORIES[category], days: days[category] }));
   }
 
   async update(actorId: string, settings: Array<{ category: string; days: number | null }>) {
@@ -150,6 +166,26 @@ export class RetentionService {
         count++;
       }
       done.LOST_LEADS = count;
+    }
+
+    if (days.CHAT_MESSAGES !== null) {
+      // Apagam-se de vez; os anexos e as menções vão com elas (cascata) e os ficheiros saem do MinIO.
+      let count = 0;
+      while (count < RETENTION_MAX_PER_RUN) {
+        const rows = await this.prisma.chatMessage.findMany({
+          where: { createdAt: { lt: limit("CHAT_MESSAGES") } },
+          select: { id: true, attachments: { select: { storageKey: true } } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          take: RETENTION_BATCH,
+        });
+        if (rows.length === 0) break;
+        count += (await this.prisma.chatMessage.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } })).count;
+        filesNotRemoved += await this.minio.remove(rows.flatMap((r) => r.attachments.map((a) => a.storageKey)));
+        if (rows.length < RETENTION_BATCH) break;
+      }
+      done.CHAT_MESSAGES = count;
+      // Sem conteúdo, como sempre: os browsers abertos voltam a pedir as conversas.
+      if (count) this.realtime.emit("chat", "purged");
     }
 
     const total = Object.values(done).reduce((s, n) => s + (n ?? 0), 0);

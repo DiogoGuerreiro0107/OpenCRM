@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConversationView } from "./ConversationView";
 import { BrowseChannelsDialog, NewChannelDialog, NewDirectDialog } from "./ChatDialogs";
+import { PresenceDot } from "./ChatPresence";
 
 const LISBON = "Europe/Lisbon";
 
@@ -37,6 +38,8 @@ function ConversationRow({ c, myId }: { c: ChatConversation; myId: string | unde
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className={cn("truncate", c.unread > 0 ? "font-semibold" : "font-medium")}>{conversationName(c)}</span>
+          {/* Fase 10f3: a presença da outra pessoa numa direta de duas. */}
+          {c.kind === "DIRECT" && c.people?.length === 1 && <PresenceDot userId={c.people[0].id} className="self-center" />}
           {c.archivedAt && <span className="text-xs text-muted-foreground">arquivado</span>}
           <span className="ml-auto shrink-0 text-xs text-muted-foreground">{whenShort(c.lastMessageAt)}</span>
         </span>

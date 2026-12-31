@@ -28,9 +28,10 @@ export class RealtimeService {
     this.server?.to(userRoom(userId)).emit(REALTIME_EVENT, { resource, action });
   }
 
-  /** Fecha as ligações de um utilizador (ex.: quando é desativado). */
+  /** Fecha as ligações de um utilizador (ex.: quando é desativado), também as do `/rt` (Fase 10f3). */
   disconnectUser(userId: string) {
     this.server?.in(userRoom(userId)).disconnectSockets(true);
+    this.server?.of("/rt").in(userRoom(userId)).disconnectSockets(true);
   }
 }
 

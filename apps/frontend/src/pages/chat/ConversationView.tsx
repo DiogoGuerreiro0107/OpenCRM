@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { EditChannelDialog, MembersDialog } from "./ChatDialogs";
 import { Composer, MentionTextarea, mentionsStillIn, type ComposedMessage, type Mention } from "./ChatComposer";
 import { MessageAttachments, MessageText } from "./ChatMessageParts";
+import { PresenceLabel, TypingLine } from "./ChatPresence";
+import { useRoom } from "@/lib/rt";
 
 const LISBON = "Europe/Lisbon";
 const dayKey = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: LISBON });
@@ -218,6 +220,8 @@ function Header({ conversation, onBack }: { conversation: ChatConversation; onBa
           </Button>
         )}
       </div>
+      {/* Fase 10f3: numa direta de duas pessoas, se a outra está ligada. */}
+      {conversation.kind === "DIRECT" && conversation.people?.length === 1 && <PresenceLabel userId={conversation.people[0].id} />}
       {conversation.description && <p className="text-sm text-muted-foreground">{conversation.description}</p>}
       <LinkLine link={conversation.link} />
       {conversation.archivedAt && <p className="text-sm text-amber-900">Arquivado: só de leitura.</p>}
@@ -250,6 +254,8 @@ export function ConversationView({ id, onBack }: { id: string; onBack: () => voi
   const reading = useReading();
   const conversation = useQuery({ queryKey: ["chat", "conversation", id], queryFn: () => getConversation(id), retry: false });
   const canRead = !!conversation.data?.can.read;
+  // Fase 10f3: a sala da conversa no /rt («a escrever…»), só para quem a lê (os membros).
+  useRoom(canRead ? `chat:${id}` : null);
   const latest = useQuery({ queryKey: ["chat", "messages", id], queryFn: () => listMessages(id), enabled: canRead });
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -475,6 +481,7 @@ export function ConversationView({ id, onBack }: { id: string; onBack: () => voi
               </article>
             ))}
           </div>
+          {canRead && <TypingLine room={`chat:${id}`} />}
           {c.can.post ? (
             <Composer conversationId={id} placeholder={`Escrever para ${conversationName(c)}`} onSend={submit} />
           ) : (

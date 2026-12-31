@@ -1,10 +1,11 @@
-import { useRef, useState, type KeyboardEvent, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type TextareaHTMLAttributes } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Paperclip, X } from "lucide-react";
 import type { ChatAttachment, ChatPerson } from "@opencrm/shared-types";
 import { ATTACHMENTS_PER_MESSAGE, ATTACHMENT_MAX_BYTES, MESSAGE_MAX_LENGTH, discardAttachment, formatSize, listMembers, uploadAttachment } from "@/lib/chat-api";
 import { errorMessage } from "@/lib/errors";
 import { useAuth } from "@/lib/AuthContext";
+import { sendTyping } from "@/lib/rt";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -178,6 +179,13 @@ export function Composer({ conversationId, placeholder, onSend }: { conversation
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const writing = draft.trim().length > 0;
+
+  // Fase 10f3: «a escrever…» para os outros da conversa (o /rt limita a um aviso a cada 3 s; apagar tudo ou enviar
+  // avisa que parei).
+  useEffect(() => {
+    sendTyping(`chat:${conversationId}`, writing);
+  }, [conversationId, writing, draft]);
 
   const update = (key: string, patch: Partial<Upload>) => setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...patch } : u)));
 

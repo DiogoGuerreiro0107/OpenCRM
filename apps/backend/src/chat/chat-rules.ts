@@ -166,3 +166,11 @@ export function linkOf(dto: { companyId?: string | null; dealId?: string | null 
   if (dto.companyId === undefined && dto.dealId === undefined) return undefined;
   return { companyId: dto.companyId ?? null, dealId: dto.dealId ?? null };
 }
+
+// ------------------------------------------------------------------------------------------------- Fase 10f3
+
+/** A sala do /rt de uma conversa. */
+export const chatRoom = (channelId: string) => `chat:${channelId}`;
+
+/** Um id de conversa (as salas pedidas pelo browser só chegam à base de dados com este formato). */
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

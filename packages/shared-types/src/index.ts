@@ -308,7 +308,7 @@ export interface EmailMessage {
 
 /** Um prazo de conservação (Fase 10c2). `days` vazio = nunca. */
 export interface RetentionSetting {
-  category: "AUDIT" | "EMAILS" | "CALL_RECORDINGS" | "LOST_LEADS";
+  category: "AUDIT" | "EMAILS" | "CALL_RECORDINGS" | "LOST_LEADS" | "CHAT_MESSAGES";
   label: string;
   description: string;
   minDays: number;

@@ -1,6 +1,6 @@
 import { coreModule } from "./core";
 import { approvalsModule, chatModule, leaveModule, timeclockModule, priceListsModule, returnsModule, supplierReturnsModule, automationsModule, billingModule, checklistsModule, collectionsModule, contractsModule, dealsModule, emailIntakeModule, emailModule, equipmentModule, leadsModule, ordersModule, productsModule, proposalsModule, purchasesModule, recurrencesModule, servicesModule, slaModule, zadarmaModule } from "./optional-modules";
-import type { AgendaSourceContribution, FrontendModule, NavContribution, RecordEntity, RecordPanelContribution, RouteContribution } from "./types";
+import type { AgendaSourceContribution, BackgroundContribution, FrontendModule, NavContribution, RecordEntity, RecordPanelContribution, RouteContribution } from "./types";
 
 /** Todos os módulos do frontend. Um módulo novo junta-se aqui. */
 export const FRONTEND_MODULES: FrontendModule[] = [coreModule, recurrencesModule, checklistsModule, leadsModule, dealsModule, emailModule, emailIntakeModule, servicesModule, equipmentModule, contractsModule, slaModule, productsModule, proposalsModule, ordersModule, returnsModule, approvalsModule, priceListsModule, purchasesModule, supplierReturnsModule, billingModule, collectionsModule, leaveModule, timeclockModule, chatModule, zadarmaModule, automationsModule];
@@ -19,3 +19,5 @@ export const RECORD_PANELS: RecordPanelContribution[] = FRONTEND_MODULES.flatMap
 export const recordPanelsFor = (entity: RecordEntity) => RECORD_PANELS.filter((p) => p.entities.includes(entity));
 
 export const AGENDA_SOURCES: AgendaSourceContribution[] = FRONTEND_MODULES.flatMap((m) => withModule(m, m.agendaSources));
+
+export const BACKGROUND: BackgroundContribution[] = FRONTEND_MODULES.flatMap((m) => withModule(m, m.background));
