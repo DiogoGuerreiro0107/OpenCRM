@@ -2074,3 +2074,14 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
   as mensagens de vez, com os anexos (também no MinIO) e as menções; as conversas ficam. A categoria só aparece na
   página com o módulo ligado, mas um prazo já definido aplica-se sempre (as mensagens continuam guardadas com o módulo
   desligado).
+
+## Auditoria: ws 8.23.4 pelo override (2026-12-31)
+
+- A auditoria (`pnpm audit --prod --audit-level=high`) passou a dar quatro avisos altos no `ws` 8.23.1, todos de
+  negação de serviço (memória retida, erro ao ler uma trama, descompressão sem limite, ciclo de eventos bloqueado),
+  corrigidos na 8.23.2 e na 8.23.4. Entra pelo Socket.io do backend (`@nestjs/platform-socket.io › socket.io ›
+  engine.io`) e pelo `socket.io-client` (`engine.io-client`).
+- O `pnpm-workspace.yaml` já forçava o `ws` (`>=8.23.0 <9`, do endurecimento): o mínimo sobe para **8.23.4**, sem
+  mexer nas versões do Socket.io nem do NestJS. A 8.23.4 tem 13 dias, por isso passa pela regra do
+  `minimumReleaseAge`.
+- Ficam as 5 moderadas que já havia.
