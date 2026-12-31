@@ -96,6 +96,11 @@ export class JobsScheduler {
     return this.jobs.trigger("chat.attachments-cleanup");
   }
 
+  @Cron(JOBS["maps.geocode"].cron)
+  mapsGeocode() {
+    return this.jobs.trigger("maps.geocode");
+  }
+
   @Cron(JOBS["privacy.retention"].cron)
   privacyRetention() {
     return this.jobs.trigger("privacy.retention");

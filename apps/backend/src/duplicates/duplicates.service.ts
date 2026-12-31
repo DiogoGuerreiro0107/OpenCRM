@@ -195,6 +195,7 @@ export class DuplicatesService {
   private async counts(entity: MergeEntity, ids: string[], client: Prisma.TransactionClient | PrismaService) {
     const out = new Map<string, Map<string, number>>(ids.map((id) => [id, new Map()]));
     for (const ref of entity.refs) {
+      if (ref.notMoved) continue;
       const rows = await client.$queryRawUnsafe<Array<{ id: string; n: bigint }>>(
         `SELECT "${ref.column}" AS id, count(*) AS n FROM "${ref.table}" WHERE "${ref.column}" = ANY($1::text[]) GROUP BY 1`,
         ids,
@@ -329,7 +330,7 @@ export class DuplicatesService {
         // Tudo o que apontava para os que desaparecem passa para o que fica.
         const moved = new Map<string, number>();
         for (const ref of entity.refs) {
-          if (ref.table === "ProductSupplier") continue;
+          if (ref.table === "ProductSupplier" || ref.notMoved) continue;
           const n = await tx.$executeRawUnsafe(`UPDATE "${ref.table}" SET "${ref.column}" = $1 WHERE "${ref.column}" = ANY($2::text[])`, target.id, sourceIds);
           if (n > 0) moved.set(`${ref.table}.${ref.column}`, n);
         }

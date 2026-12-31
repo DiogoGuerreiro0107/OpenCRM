@@ -36,6 +36,7 @@ import { ApprovalsModule } from "./approvals/approvals.module";
 import { LeaveModule } from "./leave/leave.module";
 import { TimeClockModule } from "./timeclock/timeclock.module";
 import { ChatModule } from "./chat/chat.module";
+import { MapsModule } from "./maps/maps.module";
 import { PriceListsModule } from "./price-lists/price-lists.module";
 import { ReturnsModule } from "./returns/returns.module";
 import { SupplierReturnsModule } from "./supplier-returns/supplier-returns.module";
@@ -110,6 +111,7 @@ import { RealtimeInterceptor } from "./realtime/realtime.interceptor";
     LeaveModule,
     TimeClockModule,
     ChatModule,
+    MapsModule,
     SlaModule,
     RecurrencesModule,
     ChecklistsModule,

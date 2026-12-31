@@ -45,6 +45,8 @@ describe("Duplicados (e2e)", () => {
   async function pointing(type: keyof typeof MERGE_MAP, id: string) {
     const out: Record<string, number> = {};
     for (const ref of MERGE_MAP[type].refs) {
+      // A posição no mapa (Fase 10g1) não passa: tem o teste próprio na junção.
+      if (ref.notMoved) continue;
       const [{ n }] = await prisma().$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM "${ref.table}" WHERE "${ref.column}" = $1`, id);
       out[`${ref.table}.${ref.column}`] = Number(n);
     }
@@ -134,6 +136,13 @@ describe("Duplicados (e2e)", () => {
           { provider: "loja", entityType: "company", entityId: id, externalId: "L2" },
         ],
       });
+      // As posições no mapa (Fase 10g1): a do que fica mantém-se, a do outro apaga-se (não passa).
+      await prisma().mapLocation.createMany({
+        data: [
+          { companyId: keep.id, addressKey: "k", status: "FOUND", latitude: 41, longitude: -8, source: "MANUAL" },
+          { companyId: id, addressKey: "i", status: "FOUND", latitude: 38, longitude: -9, source: "MANUAL" },
+        ],
+      });
       const [x, y] = [id, other.id].sort();
       await prisma().duplicateDismissal.create({ data: { type: "COMPANY", aId: x, bId: y } });
 
@@ -147,6 +156,8 @@ describe("Duplicados (e2e)", () => {
       await api().put("/field-rules/COMPANY/name").set("Authorization", admin).send({ rules: { case: "UPPER" } }).expect(200);
       const res = await merge("companies", { targetId: keep.id, sourceIds: [id], values: { name: id, email: id, [`custom:${zona.id}`]: id } }).expect(200);
       expect(res.body).toMatchObject({ id: keep.id, removed: [id] });
+      expect(cmp.records[1].linked.some((l: string) => l.includes("posição"))).toBe(false);
+      expect(await prisma().mapLocation.findMany({ select: { companyId: true, latitude: true } })).toEqual([{ companyId: keep.id, latitude: 41 }]);
 
       expect(await prisma().company.findUnique({ where: { id } })).toBeNull();
       expect(Object.values(await pointing("companies", id)).every((n) => n === 0)).toBe(true);

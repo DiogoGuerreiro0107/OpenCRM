@@ -221,6 +221,17 @@ export const JOBS = {
     pauseAfterFailures: 3,
     recordIdleRuns: false,
   },
+  "maps.geocode": {
+    id: "maps.geocode",
+    label: "Localização das moradas",
+    description: "Acerta as posições do mapa com as moradas das empresas e localiza as que estão à espera, ao ritmo do fornecedor (o Nominatim público: 4 pedidos por minuto).",
+    extension: "mapas",
+    cron: CronExpression.EVERY_MINUTE,
+    scheduleText: "De minuto a minuto",
+    timeoutMs: 5 * MIN,
+    pauseAfterFailures: 10,
+    recordIdleRuns: false,
+  },
   "privacy.retention": {
     id: "privacy.retention",
     label: "Prazos de conservação",

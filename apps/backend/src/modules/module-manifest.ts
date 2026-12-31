@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias" | "ponto" | "chat";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias" | "ponto" | "chat" | "mapas";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -476,6 +476,62 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     defaultEnabled: false,
     // Fase 10f2: a limpeza dos anexos por enviar.
     permissions: ["data:chat:write", "jobs:schedule"],
+  },
+  {
+    id: "mapas",
+    label: "Mapas e rotas",
+    description:
+      "As empresas no mapa pela morada, com a precisão de cada posição e a correção à mão, a lista das que estão por localizar e o cartão «Mapa» na ficha. A localização automática usa um Nominatim (o público só para testes; em produção, o próprio).",
+    dependsOn: [],
+    // Pode enviar as moradas dos clientes a um serviço de fora: liga-se quando se escolher o fornecedor.
+    defaultEnabled: false,
+    permissions: ["net:egress:configured", "jobs:schedule"],
+    settings: [
+      {
+        key: "geocoder",
+        label: "Localização das moradas",
+        description:
+          "Só à mão: nenhuma morada sai da rede. Nominatim público: as moradas vão para a OSM Foundation, ao ritmo de 4 por minuto (só para testes). Nominatim próprio: o servidor auto-alojado.",
+        type: "select",
+        required: true,
+        options: [
+          { value: "NONE", label: "Só à mão" },
+          { value: "NOMINATIM_PUBLIC", label: "Nominatim público (só para testes)" },
+          { value: "NOMINATIM_OWN", label: "Nominatim próprio (auto-alojado)" },
+        ],
+        default: "NONE",
+      },
+      {
+        key: "nominatimUrl",
+        label: "Endereço do Nominatim próprio",
+        description: "Por exemplo http://nominatim:8080. Só se usa com o Nominatim próprio.",
+        type: "text",
+        maxLength: 300,
+      },
+      {
+        key: "defaultCountry",
+        label: "País por omissão",
+        description: "Para as empresas sem país na morada.",
+        type: "text",
+        maxLength: 80,
+        default: "Portugal",
+      },
+      {
+        key: "tileUrl",
+        label: "Endereço dos mosaicos",
+        description: "Com {z}, {x} e {y}. Os da OSM servem para pouco uso; em produção, mosaicos próprios.",
+        type: "text",
+        maxLength: 300,
+        default: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      },
+      {
+        key: "tileAttribution",
+        label: "Atribuição dos mosaicos",
+        description: "Junta-se a «© OpenStreetMap», que aparece sempre no mapa.",
+        type: "text",
+        maxLength: 200,
+      },
+    ],
   },
 ];
 
