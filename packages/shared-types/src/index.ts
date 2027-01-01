@@ -2709,7 +2709,17 @@ export interface MapConfig {
   geocoderProblem: string | null;
   /** O módulo das assistências está ligado (o filtro «Com assistências em aberto»). */
   serviceCases: boolean;
+  /** As distâncias da rota do dia (Fase 10g2). */
+  router: MapRouter;
+  /** O OSRM escolhido não serve (as distâncias ficam em linha reta). */
+  routerProblem: string | null;
+  /** Há sede nas definições (a partida por omissão da rota). */
+  hasRouteBase: boolean;
 }
+
+export type MapRouter = "NONE" | "OSRM_PUBLIC" | "OSRM_OWN";
+export type MapRouteOrder = "TIME" | "SHORTEST";
+export type MapRouteStart = "BASE" | "FIRST" | "HERE";
 
 export interface MapLocationView {
   status: MapLocationStatus;
@@ -2772,4 +2782,67 @@ export interface MapPendingItem {
   longitude: number | null;
   attempts: number;
   updatedAt: string;
+}
+
+/** Rota do dia (Fase 10g2): uma tarefa numa paragem. */
+export interface MapRouteItem {
+  id: string;
+  title: string;
+  typeId: string;
+  typeName: string;
+  status: TaskStatus;
+  /** O início marcado, senão o prazo. */
+  at: string;
+  end: string | null;
+  /** Tem hora marcada (senão é o prazo). */
+  scheduled: boolean;
+}
+
+export interface MapRouteCompany {
+  id: string;
+  name: string;
+  address: string | null;
+  postalCode: string | null;
+  city: string | null;
+}
+
+/** Um troço: metros e segundos (sem duração em linha reta). */
+export interface MapRouteLeg {
+  meters: number;
+  seconds: number | null;
+}
+
+export interface MapRouteStop {
+  latitude: number;
+  longitude: number;
+  company: MapRouteCompany;
+  accuracy: MapAccuracy | null;
+  source: MapLocationSource | null;
+  items: MapRouteItem[];
+  /** O troço até esta paragem (nenhum na primeira, quando é a partida). */
+  leg: MapRouteLeg | null;
+}
+
+export interface MapRouteResponse {
+  user: { id: string; name: string };
+  date: string;
+  order: MapRouteOrder;
+  start: MapRouteStart;
+  roundTrip: boolean;
+  /** OSRM_PUBLIC, OSRM_OWN ou STRAIGHT (em linha reta). */
+  provider: "OSRM_PUBLIC" | "OSRM_OWN" | "STRAIGHT";
+  origin: { latitude: number; longitude: number } | null;
+  stops: MapRouteStop[];
+  /** O regresso ao ponto de partida. */
+  back: MapRouteLeg | null;
+  totals: MapRouteLeg;
+  /** O caminho pelas estradas, em [latitude, longitude]; vazio em linha reta. */
+  geometry: Array<[number, number]>;
+  /** As ligações do Google Maps (partidas em troços de 9 paragens intermédias). */
+  links: string[];
+  /** «Ausente neste dia (Férias)», só para quem vê as ausências da pessoa. */
+  absence: string | null;
+  warnings: string[];
+  noCompany: MapRouteItem[];
+  noPosition: Array<{ company: MapRouteCompany; items: MapRouteItem[] }>;
 }

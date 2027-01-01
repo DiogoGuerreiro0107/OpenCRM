@@ -481,7 +481,7 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     id: "mapas",
     label: "Mapas e rotas",
     description:
-      "As empresas no mapa pela morada, com a precisão de cada posição e a correção à mão, a lista das que estão por localizar e o cartão «Mapa» na ficha. A localização automática usa um Nominatim (o público só para testes; em produção, o próprio).",
+      "As empresas no mapa pela morada, com a precisão de cada posição e a correção à mão, a lista das que estão por localizar e o cartão «Mapa» na ficha. A rota do dia: as visitas de uma pessoa por ordem, com a distância, a duração e a ligação para o Google Maps. A localização automática usa um Nominatim e as rotas um OSRM (os públicos só para testes; em produção, os próprios).",
     dependsOn: [],
     // Pode enviar as moradas dos clientes a um serviço de fora: liga-se quando se escolher o fornecedor.
     defaultEnabled: false,
@@ -530,6 +530,34 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         description: "Junta-se a «© OpenStreetMap», que aparece sempre no mapa.",
         type: "text",
         maxLength: 200,
+      },
+      {
+        key: "router",
+        label: "Distâncias da rota do dia",
+        description:
+          "Em linha reta: nada sai da rede e não há duração. OSRM público: as coordenadas das paragens (nunca as moradas) vão para o servidor de demonstração do OSRM, 1 pedido por segundo (só para testes). OSRM próprio: o servidor auto-alojado.",
+        type: "select",
+        required: true,
+        options: [
+          { value: "NONE", label: "Em linha reta" },
+          { value: "OSRM_PUBLIC", label: "OSRM público (só para testes)" },
+          { value: "OSRM_OWN", label: "OSRM próprio (auto-alojado)" },
+        ],
+        default: "NONE",
+      },
+      {
+        key: "osrmUrl",
+        label: "Endereço do OSRM próprio",
+        description: "Por exemplo http://osrm:5000. Só se usa com o OSRM próprio.",
+        type: "text",
+        maxLength: 300,
+      },
+      {
+        key: "routeBase",
+        label: "Sede (partida da rota)",
+        description: "Latitude e longitude, por exemplo 38.7223, -9.1393. Vazia: a rota começa na primeira visita.",
+        type: "text",
+        maxLength: 60,
       },
     ],
   },

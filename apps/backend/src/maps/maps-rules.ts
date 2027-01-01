@@ -1,4 +1,5 @@
 import type { MapAccuracy } from "@prisma/client";
+import { parseRouteBase } from "./route-rules";
 
 /**
  * Regras dos mapas (Fase 10g1, docs/plano-fase-10-modulos-adicionais.md). Funções puras: o pedido ao Nominatim e a
@@ -162,5 +163,10 @@ export function mapsSettingsError(v: Record<string, unknown>): string | null {
     if (!validBaseUrl(text("nominatimUrl"))) return "Endereço do Nominatim próprio: tem de ser um endereço http(s):// sem parâmetros";
   }
   if (text("tileUrl").trim() && !validTileUrl(text("tileUrl"))) return "Endereço dos mosaicos: tem de ser http(s):// com {z}, {x} e {y}";
+  if (v.router === "OSRM_OWN") {
+    if (!text("osrmUrl").trim()) return "Endereço do OSRM próprio: é obrigatório com o OSRM próprio";
+    if (!validBaseUrl(text("osrmUrl"))) return "Endereço do OSRM próprio: tem de ser um endereço http(s):// sem parâmetros";
+  }
+  if (text("routeBase").trim() && !parseRouteBase(text("routeBase"))) return "Sede: tem de ser «latitude, longitude», por exemplo 38.7223, -9.1393";
   return null;
 }

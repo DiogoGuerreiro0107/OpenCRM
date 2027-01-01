@@ -2133,3 +2133,32 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
   mexer nas versões do Socket.io nem do NestJS. A 8.23.4 tem 13 dias, por isso passa pela regra do
   `minimumReleaseAge`.
 - Ficam as 5 moderadas que já havia.
+
+## Fase 10g2: mapas — rota do dia (2027-01-01)
+
+- **A rota são as tarefas do dia de uma pessoa, juntas por empresa:**
+  - por omissão as visitas e as assistências (as assistências só com o módulo delas ligado), no fuso do browser;
+  - a paragem é a posição da empresa que o 10g1 guardou; as tarefas sem empresa ou de empresas sem posição ficam
+    listadas à parte;
+  - as concluídas entram, marcadas «Feita», porque a rota é o dia inteiro e não só o que falta. Decisão a rever.
+- **No máximo 25 paragens:** as seguintes, pela hora, ficam de fora com um aviso. O cálculo da ordem mais curta fica
+  instantâneo e as ligações do Google Maps ficam em poucas partes.
+- **A ordem mais curta calcula-se do nosso lado:** vizinho mais próximo e 2-opt sobre a matriz de durações do OSRM
+  (`table`), ou sobre as distâncias em linha reta sem fornecedor. O serviço `trip` do OSRM não serve, porque numa rota
+  aberta obriga a fixar o fim.
+- **O OSRM recebe só coordenadas**, nunca moradas nem nomes.
+  - O público fica ao ritmo da política (1 pedido por segundo), com o `User-Agent` do OpenCRM.
+  - As respostas ficam 10 minutos em memória, para não repetir a mesma pergunta.
+  - Se o OSRM falhar, a rota fica em linha reta, com aviso. A linha reta não mostra duração, para não inventar uma
+    velocidade.
+- **A partida:**
+  - a sede nas definições (`latitude, longitude`), por omissão quando existe;
+  - a posição do browser, que vai no pedido e não se guarda;
+  - ou a primeira paragem.
+- **Permissões:** ver a rota de outra pessoa segue o âmbito das tarefas, porque a rota mostra as tarefas dela.
+- **O aviso de ausência** segue as regras das férias: só o vê quem vê as ausências dessa pessoa, e o tipo sensível
+  esconde-se a quem não é a própria nem a gestão.
+- **Navegação:** ligações do Google Maps sem chave, partidas em troços de 9 paragens intermédias. Nos browsers dos
+  telemóveis o Google aceita só 3; a aplicação do Google Maps, que é o que normalmente abre, aceita as 9. O Waze fica de
+  fora porque só aceita um destino.
+- **Sem migração:** as definições novas (o fornecedor das rotas, o OSRM próprio e a sede) ficam nas do módulo.

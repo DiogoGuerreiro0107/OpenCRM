@@ -1,5 +1,5 @@
 import { Transform, Type } from "class-transformer";
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
 import { CompanyStatus } from "@prisma/client";
 import { PageQueryDto } from "../../common/pagination";
 import { MAX_ZOOM, MIN_ZOOM } from "../maps-rules";
@@ -77,4 +77,62 @@ export class ManualLocationDto {
   @Min(-180, { message: "A longitude vai de -180 a 180" })
   @Max(180, { message: "A longitude vai de -180 a 180" })
   longitude!: number;
+}
+
+export const ROUTE_ORDERS = ["TIME", "SHORTEST"] as const;
+export type RouteOrder = (typeof ROUTE_ORDERS)[number];
+export const ROUTE_STARTS = ["BASE", "FIRST", "HERE"] as const;
+export type RouteStart = (typeof ROUTE_STARTS)[number];
+
+/** A rota do dia (Fase 10g2). */
+export class MapRouteQueryDto {
+  /** A pessoa (responsável das tarefas). Sem ela, quem pergunta. */
+  @IsOptional()
+  @IsUUID("4", { message: "Pessoa inválida" })
+  userId?: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "O dia tem de ser AAAA-MM-DD" })
+  date!: string;
+
+  /** O fuso do browser (o dia conta-se nele). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  tz?: string;
+
+  /** Os tipos de tarefa; sem eles, «Visita» e, com as assistências ligadas, «Assistência». */
+  @IsOptional()
+  @Transform(list)
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  typeIds?: string[];
+
+  @IsOptional()
+  @IsIn(ROUTE_ORDERS, { message: "Ordem desconhecida" })
+  order?: RouteOrder;
+
+  @IsOptional()
+  @IsIn(ROUTE_STARTS, { message: "Partida desconhecida" })
+  start?: RouteStart;
+
+  /** A posição do browser, só com a partida «A minha posição» (não se guarda). */
+  @ValidateIf((o: MapRouteQueryDto) => o.start === "HERE")
+  @Type(() => Number)
+  @IsNumber({ allowNaN: false, allowInfinity: false }, { message: "A latitude tem de ser um número" })
+  @Min(-90, { message: "A latitude vai de -90 a 90" })
+  @Max(90, { message: "A latitude vai de -90 a 90" })
+  lat?: number;
+
+  @ValidateIf((o: MapRouteQueryDto) => o.start === "HERE")
+  @Type(() => Number)
+  @IsNumber({ allowNaN: false, allowInfinity: false }, { message: "A longitude tem de ser um número" })
+  @Min(-180, { message: "A longitude vai de -180 a 180" })
+  @Max(180, { message: "A longitude vai de -180 a 180" })
+  lng?: number;
+
+  @IsOptional()
+  @Transform(bool)
+  @IsBoolean()
+  roundTrip?: boolean;
 }

@@ -443,7 +443,10 @@ export const billingModule: FrontendModule = {
 export const mapsModule: FrontendModule = {
   id: "mapas",
   nav: [{ id: "mapas:map", label: "Mapa", icon: MapIcon, to: "/mapa", section: "main", order: 34.5 }],
-  routes: [{ path: "/mapa", page: lazy(() => import("@/pages/maps/MapsPage").then((m) => ({ default: m.MapsPage }))) }],
+  routes: [
+    { path: "/mapa", page: lazy(() => import("@/pages/maps/MapsPage").then((m) => ({ default: m.MapsPage }))) },
+    { path: "/mapa/rota", page: lazy(() => import("@/pages/maps/RoutePage").then((m) => ({ default: m.RoutePage }))) },
+  ],
   recordPanels: [
     {
       id: "mapas:company",
