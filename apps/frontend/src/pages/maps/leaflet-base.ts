@@ -66,4 +66,27 @@ export function companyPin(latlng: L.LatLngExpression) {
   return L.marker(latlng, { icon, keyboard: false });
 }
 
+/** Paragem numerada da rota do dia (só dígitos: nunca texto vindo do servidor); as já feitas a cinzento. */
+export function stopPin(latlng: L.LatLngExpression, n: number, done: boolean) {
+  const bg = done ? "bg-slate-400" : "bg-primary";
+  const icon = L.divIcon({
+    className: "",
+    html: `<div style="width:26px;height:26px;line-height:22px" class="rounded-full border-2 border-white ${bg} text-center text-xs font-semibold text-white shadow">${Math.trunc(n)}</div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+  });
+  return L.marker(latlng, { icon, keyboard: true, title: `Paragem ${Math.trunc(n)}` });
+}
+
+/** A partida da rota (a sede ou a posição do browser). */
+export function originPin(latlng: L.LatLngExpression, title: string) {
+  const icon = L.divIcon({
+    className: "",
+    html: '<div style="width:20px;height:20px" class="rounded-sm border-[3px] border-white bg-slate-800 shadow ring-1 ring-black/20"></div>',
+    iconSize: [20, 20],
+    iconAnchor: [10, 10],
+  });
+  return L.marker(latlng, { icon, keyboard: true, title });
+}
+
 export { L };

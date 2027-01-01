@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30; 10g1 feito a 2026-12-31). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30; 10g1 feito a 2026-12-31; 10g2 feito a 2027-01-01). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -2579,3 +2579,196 @@ Uma passagem que mude posições, e cada correção, avisam `maps` (o mapa e o c
   - `pnpm audit`: 5 moderadas e 4 altas. As altas são todas do `ws` 8.23.1 (vem com o socket.io), avisos novos que
     também estão no master; o Leaflet não traz nenhuma;
   - não ensaiada numa cópia da base de desenvolvimento (a migração só acrescenta).
+
+---
+
+## Pacote 10g2 — Mapas: rota do dia (plano, 2027-01-01)
+
+As visitas de um dia de uma pessoa, por ordem, no mapa, com a distância e a duração e a ligação para a navegação.
+
+**As regras dos serviços** (lidas a 2027-01-01, podem mudar sem aviso):
+- **OSRM público** (`router.project-osrm.org`, servidor de demonstração):
+  - no máximo 1 pedido por segundo;
+  - um `User-Agent` próprio da aplicação;
+  - só uso razoável e não comercial, sem garantias;
+  - a atribuição dos dados (ODbL) e da origem das rotas (OSRM) à vista.
+- **API do OSRM:**
+  - as coordenadas vão como `longitude,latitude` separadas por `;`;
+  - a distância vem em metros e a duração em segundos, por troço (`legs`);
+  - o serviço `trip` (a ordem mais curta) só aceita uma rota aberta com o fim fixo (`roundtrip=false` exige
+    `source=first&destination=last`). Por isso **a ordem calcula-se do nosso lado**, sobre a matriz do serviço
+    `table`.
+- **Ligações do Google Maps** (`https://www.google.com/maps/dir/?api=1`):
+  - sem chave;
+  - origem, destino e paragens intermédias (`waypoints`, separadas por `|`) aceitam `latitude,longitude`;
+  - no máximo 9 paragens intermédias (3 nos browsers dos telemóveis);
+  - sem origem, parte da posição do aparelho.
+
+### O que entra na rota
+- **As tarefas do dia:**
+  - as de uma pessoa (a responsável), com o momento na agenda (o início marcado, senão o prazo) nesse dia, no fuso do
+    browser;
+  - dos tipos escolhidos: por omissão «Visita» e, com o módulo das assistências ligado, «Assistência»;
+  - as canceladas ficam de fora; as concluídas entram, marcadas «Feita» (a rota é o dia, não só o que falta).
+- **A paragem é a empresa da tarefa**, na posição que o 10g1 guardou:
+  - duas tarefas na mesma empresa são uma paragem só (com as duas);
+  - as tarefas sem empresa ficam de fora, numa lista «Sem empresa»;
+  - as empresas sem posição também ficam de fora, numa lista «Sem posição», com a ligação para a ficha.
+- **No máximo 25 paragens.** Se houver mais, ficam as primeiras 25 pela hora, com um aviso.
+
+### A ordem
+- **«Pela hora»** (por omissão): pelo momento na agenda; empate pelo nome da empresa.
+- **«Mais curta»:**
+  - ignora as horas e começa no ponto de partida;
+  - ordena pelo vizinho mais próximo, melhorado com 2-opt (determinístico; com 25 paragens é instantâneo);
+  - usa a matriz de durações do OSRM (`table`) ou, sem fornecedor, as distâncias em linha reta;
+  - com «Voltar ao ponto de partida», o caminho fecha no início.
+- **O ponto de partida:**
+  - «Sede»: a definição `routeBase` (`latitude, longitude`); é a partida por omissão quando está definida;
+  - «A minha posição»: a do browser, só em contexto seguro. Vai no pedido e não se guarda;
+  - «A primeira paragem»: a partida por omissão sem sede.
+
+### Distância e duração (o contrato `RoutingProvider`)
+- **A definição `router`:**
+  - «Em linha reta» (por omissão): nada sai da rede. A distância é a do círculo máximo e a duração não se mostra;
+  - «OSRM público» (só para testes);
+  - «OSRM próprio» (`osrmUrl`).
+- **Os pedidos:**
+  - `table` (só para «Mais curta») e `route` com a geometria simplificada em GeoJSON, para desenhar o caminho pelas
+    estradas;
+  - ao OSRM vão **só coordenadas**, nunca moradas nem nomes;
+  - o público a 1 pedido por segundo (o mesmo `RequestPacer` do 10g1), com o `User-Agent` do OpenCRM;
+  - uma memória de 10 minutos para o mesmo pedido (as mesmas coordenadas e opções), no máximo 200 entradas: mudar de
+    separador e voltar não repete pedidos.
+- **Se o OSRM falhar:** a rota é em linha reta, com o aviso «O OSRM não respondeu: distâncias em linha reta».
+- **Atribuição:** a rota vinda do OSRM mostra «Rotas: OSRM» junto de «© OpenStreetMap».
+
+### Ausências (módulo `ferias`)
+- Se a pessoa tiver uma ausência aprovada nesse dia: «Ausente neste dia» (ou «de manhã» / «à tarde» nos meios dias).
+- **O tipo da ausência** só aparece a quem o pode ver, com a regra da agenda (os tipos sensíveis escondem-se).
+- **O aviso** só aparece a quem vê as ausências dessa pessoa (a própria, as chefias e a gestão das férias). Aos
+  outros não se diz nada.
+
+### A navegação
+- **«Abrir no Google Maps»:** a partida, as paragens e o fim (ou o regresso).
+  - Com mais de 9 paragens intermédias, parte-se em várias ligações («Parte 1», «Parte 2»…), cada uma a começar onde
+    a anterior acabou.
+  - Com a partida «A primeira paragem», a primeira ligação não tem origem: o Google Maps parte da posição do aparelho.
+- **Em cada paragem, «Navegar»:** só o destino, a partir da posição do aparelho.
+
+### A página
+- **Separadores «Mapa» e «Rota do dia» na página do mapa** (`/mapa` e `/mapa/rota`).
+- **Filtros:**
+  - a pessoa (por omissão, quem está a ver);
+  - o dia (por omissão, hoje), com «‹» e «›»;
+  - os tipos;
+  - a ordem, a partida e o regresso.
+- **O mapa:** as paragens numeradas, a partida e o caminho (o do OSRM, ou segmentos em linha reta).
+- **A lista:**
+  - a hora, a empresa, a morada, as tarefas (com ligação) e a precisão da posição, quando não é a porta ou a rua;
+  - o troço até lá (km e minutos);
+  - os totais;
+  - «Navegar» em cada paragem.
+
+### Permissões
+- **Ver a rota:** todos os papéis. A pessoa tem de estar no âmbito das tarefas de quem pergunta (as suas, as da
+  equipa ou todas). Fora do âmbito: 403 «Não podes ver as tarefas desta pessoa».
+- **As tarefas** passam pelo mesmo âmbito.
+- **Escrita:** não há. Por isso não há auditoria.
+
+### Campos configuráveis, dados pessoais e migração
+- **Campos configuráveis:** sem entidade nova, por isso nada no dicionário dos campos.
+- **Dados pessoais:**
+  - a posição do browser não se guarda;
+  - as ausências seguem as regras do 10d.
+- **Migração:** não há. As definições novas ficam nas do módulo.
+
+### API (módulo `mapas`)
+- `GET /maps/route?userId&date&tz&typeIds&order=TIME|SHORTEST&start=BASE|FIRST|HERE&lat&lng&roundTrip`. Devolve:
+  - as paragens, por ordem;
+  - os troços e os totais;
+  - a geometria;
+  - o fornecedor usado;
+  - os avisos;
+  - as listas «Sem empresa» e «Sem posição»;
+  - as ligações do Google Maps.
+- `GET /maps/config` ganha `router`, `routerProblem` e `hasRouteBase`.
+
+### Tempo real
+- As mudanças nas tarefas, assistências, empresas e posições atualizam a rota aberta (chave `maps-route`).
+
+### Fora do 10g2
+- Zonas por responsável.
+- Guardar rotas ou reordenar à mão.
+- Janelas de horário na otimização.
+- O Waze (só aceita um destino).
+
+### Validação prevista
+- **Unitários:**
+  - a ordem (vizinho mais próximo e 2-opt, aberta e fechada, partida fixa, 0, 1 e 2 paragens);
+  - a distância em linha reta;
+  - a leitura das respostas do OSRM;
+  - as ligações do Google Maps e a divisão em partes;
+  - as definições (`routeBase`, `osrmUrl`).
+- **e2e com um OSRM falso** (um servidor HTTP local, como «OSRM próprio»):
+  - o módulo desligado;
+  - o âmbito;
+  - os tipos, e as assistências desligadas;
+  - as paragens juntas por empresa, «Sem empresa» e «Sem posição»;
+  - as duas ordens, as três partidas e o regresso;
+  - a ausência (e o tipo sensível escondido);
+  - a falha do OSRM;
+  - a memória (um pedido para dois iguais);
+  - o limite de 25 paragens.
+- **Prova por mutação.**
+- **Browser:** a rota de um comercial com o OSRM falso, a troca de ordem e de partida, as ligações, e o aviso de
+  ausência.
+- **O resto, como sempre:**
+  - o tsc e a compilação do frontend;
+  - a base de testes igual ao schema;
+  - o Docker;
+  - o `pnpm audit`.
+
+### Execução do 10g2
+
+- **Feito como planeado:**
+  - a rota do dia em `/mapa/rota`, ao lado do mapa (separadores «Mapa» e «Rota do dia»), com a pessoa e o dia no
+    endereço;
+  - as visitas e as assistências por omissão, juntas por empresa, com as concluídas marcadas «Feita» e as listas
+    «Sem posição no mapa» e «Sem empresa»; no máximo 25 paragens, com aviso;
+  - a ordem pela hora ou a mais curta (vizinho mais próximo e 2-opt sobre a matriz do OSRM), a partida da sede, da
+    posição do browser ou da primeira paragem, e o regresso;
+  - o OSRM público (ao ritmo de 1 pedido por segundo) ou o próprio, só com coordenadas, com 10 minutos de memória e a
+    queda para a linha reta com aviso;
+  - o aviso de ausência pelas regras das férias, as ligações para o Google Maps partidas em troços, e «Navegar» por
+    paragem.
+- **Ajustes durante a execução:**
+  - o vizinho mais próximo e o 2-opt ficaram em funções separadas, para se poderem testar sozinhos: a prova por
+    mutação mostrou que o teste da ordem mais curta não distinguia um vizinho errado nem um 2-opt de uma só volta;
+  - saiu código que não fazia nada: a chave da memória do OSRM já não leva os parâmetros (são fixos por serviço), as
+    ligações do Google já não têm um caso especial para a partida sozinha, e o erro de fuso desconhecido da base de
+    dados não pode acontecer (o fuso é validado antes);
+  - no browser, com uma só paragem e sem partida aparecia «1 paragem · 0 m» e a atribuição do OSRM sem rota nenhuma:
+    os totais só aparecem com troços, e a atribuição só quando o OSRM desenhou o caminho;
+  - no seletor da pessoa, limpar a escolha volta à própria pessoa («Eu»), em vez de «Sem responsável».
+- **Validação:**
+  - unitários 745/745 (16 novos da rota). Numa das corridas, um teste da faturação por ficheiros excedeu os 5 s com o
+    disco ocupado; sozinho passa;
+  - e2e 888 (7 testes novos da rota, com um OSRM falso). A corrida completa teve 3 falhas em duplicados e contratos
+    (um `beforeEach` a exceder os 30 s ao limpar a base, e o que veio daí); as duas suites passam sozinhas (16/16) e
+    não tocam no código do 10g2;
+  - a base de testes igual ao schema (o 10g2 não tem migração);
+  - prova por mutação: 92 de 92 apanhadas. Quatro ficaram de fora por serem equivalentes: o `Math.min(1, …)` do
+    haversine, o 2-opt a aceitar trocas iguais, a chave da memória sem o endereço (há uma memória por serviço) e as
+    posições não encontradas (não têm coordenadas);
+  - browser (o Carlos, comercial, com um OSRM falso):
+    - a rota pela hora (6 paragens, 63 km, 1 h 57 min) e a mais curta com regresso (43,1 km), com o caminho no mapa,
+      os troços, «Feita», «Posição aproximada: código postal», o regresso, «Sem posição no mapa» e «Sem empresa»;
+    - a ligação do Google com a sede como origem, «Navegar» só com o destino, ambas num separador novo;
+    - o Tiago (equipa do Carlos): «Ausente neste dia» sem o tipo (doença, sensível), e a assistência a abrir a página
+      dela;
+    - o dia seguinte pelo botão e a partida na primeira paragem;
+    - o OSRM desligado: o aviso, as linhas tracejadas, «(em linha reta)» sem duração e sem a atribuição do OSRM;
+    - as definições (como administradora): a sede mal escrita recusada com a mensagem certa;
+  - Docker: as imagens do backend e do frontend constroem;
+  - `pnpm audit`: 5 moderadas, nenhuma alta.

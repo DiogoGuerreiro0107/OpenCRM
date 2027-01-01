@@ -24,6 +24,7 @@ import { CompanyPicker, UserPicker } from "@/components/pickers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { L, clusterIcon, companyDot, createMap, dragPin } from "./leaflet-base";
+import { MapTabs } from "./MapTabs";
 
 /**
  * Página do mapa (Fase 10g1): as empresas pela posição, agrupadas no servidor por quadrículas; os filtros por cima; a
@@ -238,7 +239,8 @@ function MapsScreen({ config }: { config: MapConfig }) {
   return (
     <div className="flex h-[calc(100vh-4rem)] flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-2 text-xl font-semibold">Mapa</h1>
+        <h1 className="sr-only">Mapa</h1>
+        <MapTabs />
         <select aria-label="Estado da empresa" className="h-10 rounded-md border bg-background px-2 text-sm" value={status} onChange={(e) => setStatus(e.target.value as CompanyStatus | "")}>
           <option value="">Todos os estados</option>
           {(Object.keys(COMPANY_STATUS_LABEL) as CompanyStatus[]).map((s) => (

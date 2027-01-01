@@ -14,13 +14,13 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   deals: ["deals", "pipelines", "dashboard-summary", "automation-runs"],
   pipelines: ["pipelines", "deals", "dashboard-summary"],
   // Fechar uma tarefa para os cronómetros que corram nela (Fase 4b).
-  tasks: ["tasks", "dashboard-summary", "work-item-types", "agenda", "automation-runs", "service-cases", "time-entries"],
+  tasks: ["tasks", "dashboard-summary", "work-item-types", "agenda", "automation-runs", "service-cases", "time-entries", "maps-route"],
   // Registo de tempo (Fase 4b): cronómetro, registos, totais; acertar e apagar escrevem na timeline.
   "time-entries": ["time-entries", "timeline", "automation-runs", "tasks"],
   // Assistências (Fase 4a): cada uma é uma tarefa; a ficha só recarrega o formulário quando muda de assistência.
   // As peças do catálogo gastam stock (Fase 5c).
   // Ligar a um equipamento (Fase 9a) muda a ficha dele.
-  "service-cases": ["service-cases", "tasks", "agenda", "dashboard-summary", "automation-runs", "timeline", "products", "stock", "orders", "purchase-suggestions", "equipment"],
+  "service-cases": ["service-cases", "tasks", "agenda", "dashboard-summary", "automation-runs", "timeline", "products", "stock", "orders", "purchase-suggestions", "equipment", "maps-route"],
   // Um administrador mudou os tipos de tarefa: formulários, filtros e listas atualizam-se.
   "work-item-types": ["work-item-types", "tasks", "custom-fields", "agenda", "automation-rules"],
   // Passos de um fluxo (tipos de tarefa ou funis) mudaram: tipos, tarefas, quadros e funis atualizam-se.
@@ -32,9 +32,10 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // A anonimização de uma lead (Fase 10c2) limpa também os emails da entrada por email.
   leads: ["leads", "dashboard-summary", "agenda", "automation-runs", "email-intake"],
   // Fornecedor marcado ou não: os seletores de fornecedores e os produtos (Fase 5a).
-  // A morada muda a posição no mapa (Fase 10g1); a fila e as correções avisam «maps».
-  companies: ["dashboard-summary", "products", "maps"],
-  maps: ["maps"],
+  // A morada muda a posição no mapa (Fase 10g1); a fila e as correções avisam «maps». A rota do dia (10g2) segue as
+  // tarefas, as posições e as ausências.
+  companies: ["dashboard-summary", "products", "maps", "maps-route"],
+  maps: ["maps", "maps-route"],
   // A anonimização de um contacto (Fase 10c2) leva as leads e limpa os emails e as chamadas.
   contacts: ["dashboard-summary", "leads", "email-messages", "email-intake", "call-records", "duplicates"],
   timeline: ["timeline"],
@@ -91,7 +92,7 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   "supplier-returns": ["supplier-returns", "returns", "orders", "timeline", "products", "stock", "tasks"],
   // Férias e ausências (Fase 10d1): pedidos, decisões, saldos, tipos, feriados e política (tudo debaixo de «leave»); as
   // ausências aprovadas aparecem na agenda (Fase 10d2).
-  leave: ["leave", "agenda"],
+  leave: ["leave", "agenda", "maps-route"],
   // Ponto (Fase 10e1): os registos, os dias e as correções (tudo debaixo de «timeclock»).
   timeclock: ["timeclock"],
   // Equipamentos dos clientes (Fase 9a); a ficha mostra os contratos e as leituras (9b).

@@ -1,4 +1,17 @@
-import type { CompanyMapLocation, CompanyStatus, MapAccuracy, MapCompaniesResponse, MapConfig, MapLocationStatus, MapPendingItem, MapPendingProblem, Page } from "@opencrm/shared-types";
+import type {
+  CompanyMapLocation,
+  CompanyStatus,
+  MapAccuracy,
+  MapCompaniesResponse,
+  MapConfig,
+  MapLocationStatus,
+  MapPendingItem,
+  MapPendingProblem,
+  MapRouteOrder,
+  MapRouteResponse,
+  MapRouteStart,
+  Page,
+} from "@opencrm/shared-types";
 import type { PageParams } from "./pagination";
 import { api } from "./api";
 
@@ -49,6 +62,47 @@ export async function getCompanyLocation(companyId: string) {
 export async function setCompanyLocation(companyId: string, latitude: number, longitude: number) {
   const { data } = await api.put<CompanyMapLocation>(`/maps/companies/${companyId}/location`, { latitude, longitude });
   return data;
+}
+
+export interface MapRouteQuery {
+  userId?: string;
+  /** AAAA-MM-DD, no fuso do browser. */
+  date: string;
+  typeIds?: string[];
+  order: MapRouteOrder;
+  start?: MapRouteStart;
+  here?: { latitude: number; longitude: number } | null;
+  roundTrip: boolean;
+}
+
+/** A rota do dia (Fase 10g2). A chave começa por ["maps-route"]: as tarefas, as posições e as ausências invalidam-na. */
+export async function getMapRoute(q: MapRouteQuery) {
+  const { data } = await api.get<MapRouteResponse>("/maps/route", {
+    params: {
+      userId: q.userId || undefined,
+      date: q.date,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      typeIds: q.typeIds?.length ? q.typeIds.join(",") : undefined,
+      order: q.order,
+      start: q.start,
+      lat: q.start === "HERE" ? q.here?.latitude : undefined,
+      lng: q.start === "HERE" ? q.here?.longitude : undefined,
+      roundTrip: q.roundTrip ? "true" : undefined,
+    },
+  });
+  return data;
+}
+
+/** «12,3 km» / «850 m». */
+export function formatDistance(meters: number) {
+  return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} km`;
+}
+
+/** «1 h 05 min» / «12 min». */
+export function formatDuration(seconds: number) {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
 }
 
 export async function relocateCompany(companyId: string) {

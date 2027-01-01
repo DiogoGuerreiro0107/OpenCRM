@@ -105,6 +105,9 @@ describe("Mapas: moradas no mapa (e2e)", () => {
       geocoderReady: false,
       geocoderProblem: "Sem fornecedor de localização: posiciona à mão",
       serviceCases: true,
+      router: "NONE",
+      routerProblem: null,
+      hasRouteBase: false,
     });
     await useOwn();
     await settings({ tileAttribution: "Mosaicos da casa" }).expect(200);
