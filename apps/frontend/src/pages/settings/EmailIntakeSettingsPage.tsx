@@ -28,8 +28,10 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { LeadOpener, TaskOpener } from "@/pages/agenda/openers";
 
-const TARGETS: EmailIntakeTarget[] = ["SERVICE_CASE", "LEAD", "TASK"];
+const TARGETS: EmailIntakeTarget[] = ["SERVICE_CASE", "SERVICE_REQUEST", "LEAD", "TASK"];
 const SERVICE_CASE_TYPE = "ASSISTENCIA";
+/** Os pedidos de atendimento (Fase 10h1) criam-se só pelo destino próprio, não como tipo de tarefa. */
+const SERVICE_REQUEST_TYPE = "PEDIDO";
 const formatDate = (iso: string) => new Date(iso).toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "short" });
 
 /** As condições de uma regra, em texto curto («Qualquer email» se não tiver nenhuma). */
@@ -53,6 +55,7 @@ function RuleDialog({ rule, onClose }: { rule: EmailIntakeRule | null; onClose: 
   const queryClient = useQueryClient();
   const servicesOn = useModuleEnabled("assistencias");
   const leadsOn = useModuleEnabled("leads");
+  const requestsOn = useModuleEnabled("atendimento");
   const [form, setForm] = useState({
     name: rule?.name ?? "",
     active: rule?.active ?? true,
@@ -67,8 +70,8 @@ function RuleDialog({ rule, onClose }: { rule: EmailIntakeRule | null; onClose: 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
   const { data: accounts } = useQuery({ queryKey: ["email-intake", "accounts"], queryFn: listEmailAccounts });
   const { data: types } = useQuery({ queryKey: ["work-item-types", "active"], queryFn: () => listWorkItemTypes(true) });
-  const taskTypes = (types ?? []).filter((t) => t.id !== SERVICE_CASE_TYPE);
-  const targetOff = (t: EmailIntakeTarget) => (t === "SERVICE_CASE" && !servicesOn) || (t === "LEAD" && !leadsOn);
+  const taskTypes = (types ?? []).filter((t) => t.id !== SERVICE_CASE_TYPE && t.id !== SERVICE_REQUEST_TYPE);
+  const targetOff = (t: EmailIntakeTarget) => (t === "SERVICE_CASE" && !servicesOn) || (t === "LEAD" && !leadsOn) || (t === "SERVICE_REQUEST" && !requestsOn);
 
   const done = () => {
     queryClient.invalidateQueries({ queryKey: ["email-intake"] });
@@ -225,7 +228,10 @@ const STATUS_STYLES: Record<EmailIntakeStatus, string> = {
 
 /** O que a entrada criou (ou onde se juntou), para abrir. */
 function resultText(entry: EmailIntakeLogEntry): string | null {
-  if (entry.workItem) return entry.workItem.typeId === SERVICE_CASE_TYPE ? `Assistência: ${entry.workItem.title}` : `Tarefa: ${entry.workItem.title}`;
+  if (entry.workItem) {
+    const kind = entry.workItem.typeId === SERVICE_CASE_TYPE ? "Assistência" : entry.workItem.typeId === SERVICE_REQUEST_TYPE ? "Pedido de atendimento" : "Tarefa";
+    return `${kind}: ${entry.workItem.title}`;
+  }
   if (entry.lead) return `Lead: ${entry.lead.name}`;
   return null;
 }
@@ -338,7 +344,7 @@ export function EmailIntakeSettingsPage() {
         <div>
           <h1 className="text-2xl font-semibold">Entrada por email</h1>
           <p className="text-sm text-muted-foreground">
-            Cada email recebido passa pelas regras, por esta ordem: a primeira que serve cria uma assistência, uma lead ou uma tarefa, ligada ao contacto do remetente, com o email e os anexos na ficha.
+            Cada email recebido passa pelas regras, por esta ordem: a primeira que serve cria uma assistência, um pedido de atendimento, uma lead ou uma tarefa, ligada ao contacto do remetente, com o email e os anexos na ficha.
             As respostas a esse email juntam-se à mesma ficha. As respostas automáticas e os emails das próprias caixas não criam nada.
           </p>
         </div>

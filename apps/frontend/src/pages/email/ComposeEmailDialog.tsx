@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { sendEmail } from "@/lib/email-api";
-import { listEmailTemplates } from "@/lib/email-templates-api";
+import { applyTemplateVariables, listEmailTemplates } from "@/lib/email-templates-api";
 import { getContact } from "@/lib/contacts-api";
 import { getCompany } from "@/lib/companies-api";
 import { useAuth } from "@/lib/AuthContext";
@@ -18,21 +18,6 @@ interface ComposeEmailDialogProps {
   defaultTo?: string;
   contactId?: string;
   companyId?: string;
-}
-
-function applyTemplateVariables(
-  text: string,
-  vars: { nome_cliente: string; empresa: string; responsavel: string; telefone: string; email: string },
-) {
-  const replacements: Record<string, string> = {
-    "{nome_cliente}": vars.nome_cliente,
-    "{empresa}": vars.empresa,
-    "{responsavel}": vars.responsavel,
-    "{telefone}": vars.telefone,
-    "{email}": vars.email,
-    "{link_proposta}": "",
-  };
-  return Object.entries(replacements).reduce((acc, [key, value]) => acc.split(key).join(value), text);
 }
 
 export function ComposeEmailDialog({ open, onClose, defaultTo, contactId, companyId }: ComposeEmailDialogProps) {

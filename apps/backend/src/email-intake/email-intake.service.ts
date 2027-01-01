@@ -6,8 +6,9 @@ import { EmailService, IngestExtras, IngestedMessage } from "../email/email.serv
 import { TasksService } from "../tasks/tasks.service";
 import { LeadsService } from "../leads/leads.service";
 import { ServiceCasesService } from "../service-cases/service-cases.service";
+import { ServiceRequestsService } from "../service-requests/service-requests.service";
 import { WorkItemTypesService } from "../work-item-types/work-item-types.service";
-import { DEFAULT_WORK_ITEM_TYPE, SERVICE_CASE_TYPE } from "../work-item-types/system-types";
+import { DEFAULT_WORK_ITEM_TYPE, SERVICE_CASE_TYPE, SERVICE_REQUEST_TYPE } from "../work-item-types/system-types";
 import { lockedTransaction } from "../common/locked-transaction";
 import { monotonicNow } from "../common/monotonic-clock";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
@@ -72,6 +73,7 @@ export class EmailIntakeService implements OnModuleInit {
     private readonly serviceCases: ServiceCasesService,
     private readonly types: WorkItemTypesService,
     private readonly scopes: ScopesService,
+    private readonly requests: ServiceRequestsService,
   ) {}
 
   onModuleInit() {
@@ -168,6 +170,9 @@ export class EmailIntakeService implements OnModuleInit {
     if (data.taskTypeId && data.taskTypeId === SERVICE_CASE_TYPE) {
       throw new BadRequestException("Para criar assistências, escolhe «Assistência» no que a regra cria");
     }
+    if (data.taskTypeId && data.taskTypeId === SERVICE_REQUEST_TYPE) {
+      throw new BadRequestException("Para criar pedidos de atendimento, escolhe «Pedido de atendimento» no que a regra cria");
+    }
     if (data.taskTypeId) await this.types.assertUsable(data.taskTypeId, existing?.taskTypeId ?? undefined);
     const module = TARGET_MODULE[data.target];
     if (module && data.target !== existing?.target && !this.modules.isEnabled(module.id)) {
@@ -245,6 +250,8 @@ export class EmailIntakeService implements OnModuleInit {
     if (extras.autoReply) return;
     const own = await this.prisma.emailAccount.findFirst({ where: { email: { equals: message.fromAddress, mode: "insensitive" } }, select: { id: true } });
     if (own) return; // as mensagens das próprias caixas do CRM (evita ciclos)
+    // A resposta a um pedido de atendimento (Fase 10h1) vai para a conversa, antes das outras fichas e das regras.
+    if (await this.requests.joinReply(message, extras)) return;
 
     const parents = parentIds(extras.inReplyTo, extras.references);
     if (parents.length > 0) {
@@ -305,7 +312,7 @@ export class EmailIntakeService implements OnModuleInit {
   }
 
   /** Cria o que a regra diz, em nome do responsável dela; qualquer recusa fica registada na entrada como falha. */
-  private async run(intakeId: string, rule: EmailIntakeRule, message: Pick<IngestedMessage, "fromAddress" | "fromName" | "subject" | "textBody">, sender: Sender) {
+  private async run(intakeId: string, rule: EmailIntakeRule, message: IngestedMessage, sender: Sender) {
     try {
       const module = TARGET_MODULE[rule.target];
       if (module && !this.modules.isEnabled(module.id)) throw new BadRequestException(`O módulo «${module.label}» está desligado`);
@@ -319,6 +326,9 @@ export class EmailIntakeService implements OnModuleInit {
         // O responsável da regra é quem «cria», mas a assistência é novidade para ele: avisa-se sempre (Fase 10a).
         const created = await this.serviceCases.create({ ...serviceCaseData(message), ...links, assigneeId: actorId }, actorId, { notify: "always" });
         link = { workItemId: created.workItemId };
+      } else if (rule.target === "SERVICE_REQUEST") {
+        // O pedido fica com o contacto e a empresa do remetente e com a caixa de onde se responde.
+        link = await this.requests.createFromEmail({ ...message, contactId: sender.contactId, companyId: sender.companyId }, actorId);
       } else if (rule.target === "LEAD") {
         const data = leadData(message, this.leads.mode(), sender.companyName);
         const created = await this.leads.create({ ...data, ...links, responsavelId: actorId }, actorId);

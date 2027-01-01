@@ -37,6 +37,9 @@ export const SERVICE_CASE_TYPE = "ASSISTENCIA";
 /** Tipo da tarefa criada quando uma encomenda à espera fica com todo o stock reservado (Fase 6c). */
 export const PREPARE_ORDER_TYPE = "PREPARAR_ENCOMENDA";
 
+/** Tipo dos pedidos de atendimento (Fase 10h1): cada item deste tipo tem os dados próprios em `ServiceRequest`. */
+export const SERVICE_REQUEST_TYPE = "PEDIDO";
+
 export const SYSTEM_WORK_ITEM_TYPES: SystemWorkItemType[] = [
   { id: "TAREFA", name: "Tarefa", icon: "check-square", color: "slate" },
   { id: "CHAMADA", name: "Chamada", icon: "phone", color: "blue" },
@@ -47,6 +50,7 @@ export const SYSTEM_WORK_ITEM_TYPES: SystemWorkItemType[] = [
   { id: "ASSISTENCIA", name: "Assistência", icon: "wrench", color: "teal" },
   { id: "OUTRO", name: "Outro", icon: "circle-dot", color: "gray" },
   { id: "PREPARAR_ENCOMENDA", name: "Preparar encomenda", icon: "package", color: "orange" },
+  { id: "PEDIDO", name: "Pedido de atendimento", icon: "headphones", color: "indigo" },
 ];
 
 /** Cria os tipos de sistema que faltem (nunca altera os que existem). Corre no arranque e depois de limpar a base de testes. */

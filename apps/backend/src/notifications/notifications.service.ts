@@ -101,10 +101,13 @@ export class NotificationsService implements OnModuleInit {
     return users.map((u) => u.id);
   }
 
-  /** A ligação de uma tarefa: a ficha da assistência ou a lista das tarefas com ela aberta. */
+  /** A ligação de uma tarefa: a ficha da assistência, o pedido no atendimento ou a lista das tarefas com ela aberta. */
   async taskLink(taskId: string) {
-    const isCase = (await this.prisma.serviceCase.count({ where: { workItemId: taskId } })) > 0;
-    return { link: entityLink("WORK_ITEM", taskId, { serviceCase: isCase }), isCase };
+    const [isCase, isRequest] = await Promise.all([
+      this.prisma.serviceCase.count({ where: { workItemId: taskId } }).then((n) => n > 0),
+      this.prisma.serviceRequest.count({ where: { workItemId: taskId } }).then((n) => n > 0),
+    ]);
+    return { link: entityLink("WORK_ITEM", taskId, { serviceCase: isCase, serviceRequest: isRequest }), isCase, isRequest };
   }
 
   /**
@@ -121,12 +124,12 @@ export class NotificationsService implements OnModuleInit {
   private async assigned(taskId: string, actorId: string | null, opts: { always?: boolean }) {
     const task = await this.prisma.workItem.findUnique({ where: { id: taskId }, select: { title: true, assigneeId: true } });
     if (!task?.assigneeId) return 0;
-    const { link, isCase } = await this.taskLink(taskId);
+    const { link, isCase, isRequest } = await this.taskLink(taskId);
     const actor = actorId && actorId !== task.assigneeId ? await this.prisma.user.findUnique({ where: { id: actorId }, select: { name: true } }) : null;
     return this.notify({
       userIds: [task.assigneeId],
       type: "TASK_ASSIGNED",
-      title: `${isCase ? "Assistência atribuída" : "Tarefa atribuída"}: «${task.title}»`,
+      title: `${isCase ? "Assistência atribuída" : isRequest ? "Pedido de atendimento atribuído" : "Tarefa atribuída"}: «${task.title}»`,
       body: opts.always ? "Chegou pela entrada por email." : actor ? `Por ${actor.name}.` : null,
       link,
       entityType: "WORK_ITEM",

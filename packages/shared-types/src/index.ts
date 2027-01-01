@@ -1773,7 +1773,7 @@ export interface TaskChecklist {
 
 // ---- Entrada por email (Fase 9f) ----
 
-export type EmailIntakeTarget = "SERVICE_CASE" | "LEAD" | "TASK";
+export type EmailIntakeTarget = "SERVICE_CASE" | "LEAD" | "TASK" | "SERVICE_REQUEST";
 export type EmailIntakeStatus = "PROCESSING" | "CREATED" | "REPLY" | "FAILED";
 
 /** Regra: as condições preenchidas têm de servir todas; a primeira regra ativa que serve ganha. */
@@ -2845,4 +2845,74 @@ export interface MapRouteResponse {
   warnings: string[];
   noCompany: MapRouteItem[];
   noPosition: Array<{ company: MapRouteCompany; items: MapRouteItem[] }>;
+}
+
+// ---- Atendimento (Fase 10h1) ----
+
+export type ServiceChannel = "EMAIL";
+export type ServiceMessageKind = "INBOUND" | "OUTBOUND" | "NOTE";
+/** De quem se está à espera: de nós (US) ou do cliente (CUSTOMER). */
+export type ServiceAwaiting = "US" | "CUSTOMER";
+/** Os separadores da caixa: em aberto (todos, à espera de nós, à espera do cliente), resolvidos e fechados. */
+export type ServiceRequestView = "OPEN" | "WAITING_US" | "WAITING_CUSTOMER" | "DONE" | "CANCELLED";
+
+/** Um pedido de atendimento: um item de trabalho do tipo «Pedido de atendimento» com a conversa à parte. */
+export interface ServiceRequest {
+  /** O id do item de trabalho (estado, responsável e prioridade mudam-se pela API das tarefas). */
+  id: string;
+  number: number;
+  /** AT-0001 */
+  code: string;
+  channel: ServiceChannel;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  assignee: { id: string; name: string };
+  contact: { id: string; name: string; email: string | null; phone: string | null } | null;
+  company: { id: string; name: string } | null;
+  /** Quem escreveu (nulo depois de anonimizado). */
+  customerName: string | null;
+  customerAddress: string | null;
+  /** A caixa por onde o pedido entrou e por onde saem as respostas. */
+  account: { id: string; email: string } | null;
+  awaiting: ServiceAwaiting;
+  firstResponseAt: string | null;
+  lastMessageAt: string;
+  createdAt: string;
+  serviceCase: { id: string; code: string } | null;
+}
+
+export interface ServiceRequestMessage {
+  id: string;
+  kind: ServiceMessageKind;
+  channel: ServiceChannel;
+  createdAt: string;
+  /** Quem respondeu ou anotou (nulo nas mensagens do cliente). */
+  author: { id: string; name: string } | null;
+  /** O texto das notas internas. */
+  body: string | null;
+  /** O email (recebido ou enviado); sem texto depois de anonimizado ou de passado o prazo de conservação. */
+  email: {
+    id: string;
+    fromAddress: string;
+    fromName: string | null;
+    toAddresses: string[];
+    subject: string | null;
+    textBody: string | null;
+    sentAt: string;
+    redacted: boolean;
+    attachments: Array<{ id: string; filename: string; mimeType: string; size: number }>;
+  } | null;
+}
+
+export interface ServiceRequestReplyResult {
+  message: ServiceRequestMessage;
+  /** A resposta saiu mas o estado não mudou (uma regra ou uma checklist). */
+  warning: string | null;
+}
+
+export interface ServiceRequestConvertResult {
+  request: ServiceRequest;
+  serviceCase: { id: string; code: string };
+  warning: string | null;
 }

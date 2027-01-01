@@ -135,8 +135,13 @@ export class EmailService {
     return created;
   }
 
-  async send(dto: SendEmailDto) {
-    const account = await this.prisma.emailAccount.findFirst();
+  /**
+   * Envia e grava o email enviado. `opts` só por código (Fase 10h1, o atendimento): a caixa de onde sai (se já não
+   * existir, a primeira) e os cabeçalhos de resposta, para o cliente ver a conversa no mesmo fio.
+   */
+  async send(dto: SendEmailDto, opts: { accountId?: string | null; inReplyTo?: string; references?: string[] } = {}) {
+    const chosen = opts.accountId ? await this.prisma.emailAccount.findUnique({ where: { id: opts.accountId } }) : null;
+    const account = chosen ?? (await this.prisma.emailAccount.findFirst({ orderBy: { createdAt: "asc" } }));
     if (!account) throw new BadRequestException("Nenhuma conta de email configurada");
 
     const transporter = nodemailer.createTransport({
@@ -151,6 +156,8 @@ export class EmailService {
       to: dto.to,
       subject: dto.subject,
       text: dto.text,
+      ...(opts.inReplyTo ? { inReplyTo: opts.inReplyTo } : {}),
+      ...(opts.references?.length ? { references: opts.references } : {}),
     });
 
     const { contactId, companyId } =

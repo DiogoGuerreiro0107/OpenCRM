@@ -9,6 +9,22 @@ export interface EmailTemplateInput {
   active?: boolean;
 }
 
+/** As variáveis dos modelos (Fase 4), substituídas no navegador antes de enviar (o novo email e o atendimento). */
+export function applyTemplateVariables(
+  text: string,
+  vars: { nome_cliente: string; empresa: string; responsavel: string; telefone: string; email: string },
+) {
+  const replacements: Record<string, string> = {
+    "{nome_cliente}": vars.nome_cliente,
+    "{empresa}": vars.empresa,
+    "{responsavel}": vars.responsavel,
+    "{telefone}": vars.telefone,
+    "{email}": vars.email,
+    "{link_proposta}": "",
+  };
+  return Object.entries(replacements).reduce((acc, [key, value]) => acc.split(key).join(value), text);
+}
+
 export async function listEmailTemplates() {
   const { data } = await api.get<EmailTemplate[]>("/email-templates");
   return data;

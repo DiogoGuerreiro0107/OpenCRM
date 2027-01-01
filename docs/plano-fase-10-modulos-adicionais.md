@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30; 10g1 feito a 2026-12-31; 10g2 feito a 2027-01-01). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30; 10g1 feito a 2026-12-31; 10g2 e 10h1 feitos a 2027-01-01). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -2772,3 +2772,200 @@ As visitas de um dia de uma pessoa, por ordem, no mapa, com a distância e a dur
     - as definições (como administradora): a sede mal escrita recusada com a mensagem certa;
   - Docker: as imagens do backend e do frontend constroem;
   - `pnpm audit`: 5 moderadas, nenhuma alta.
+
+---
+
+## Pacote 10h — Atendimento (plano, 2027-01-01)
+
+A caixa dos pedidos dos clientes (decisão M1, leitura 1): cada pedido é um item de trabalho do tipo «Pedido de
+atendimento», com a conversa à parte, independente do canal. É grande de mais para um pacote só:
+
+| Pacote | Entrega |
+|---|---|
+| **10h1 — Pedidos por email** | O módulo, o tipo, a conversa; a entrada pelas regras da entrada por email; as respostas do cliente a juntarem-se ao pedido; responder e notas internas a partir do CRM, com os modelos de email; a caixa com os separadores; a conversão em assistência |
+| **10h2 — Outros canais** | O contrato `ChannelProvider` (email + WhatsApp, regra de dois); WhatsApp a entrar e a sair pela API pública (o n8n + WAHA que já existe); a chamada perdida (Zadarma) a criar pedido; o formulário pela API pública; o pedido criado à mão (telefone, balcão) |
+| **10h3 — Fila e prazos** | Os pedidos por atribuir e a atribuição por regra (rotativa); etiquetas; prazos de primeira resposta e de resolução (as políticas de SLA); métricas (primeira resposta, resolução, volume por canal e por pessoa); a conversão em lead e em encomenda |
+
+### 10h1 — Pedidos por email
+
+**Módulo `atendimento`** («Atendimento»): desligado por omissão, depende de «Entrada por email» (que depende de
+«Email»). Desligado:
+- não há API;
+- as regras que criam pedidos falham no registo das entradas, com o motivo, como os outros destinos;
+- as respostas aos pedidos juntam-se à ficha como nota na timeline, como na entrada por email.
+
+**O tipo:**
+- tipo de sistema `PEDIDO`, «Pedido de atendimento» (ícone `headphones`, cor `indigo`);
+- só o atendimento cria itens deste tipo: as tarefas não se criam com ele nem mudam de ou para ele (os pedidos
+  precisam do canal e do cliente);
+- apagar o pedido apaga a conversa; os emails ficam na caixa.
+
+**Modelo:**
+- `ServiceRequest`, com chave = o item de trabalho:
+  - `number` sequencial (`AT-0001`) e `channel` (`EMAIL`; os outros no 10h2);
+  - o cliente: `customerName` e `customerAddress` (o email, em minúsculas);
+  - a caixa de onde se responde (`accountId`);
+  - `firstResponseAt`, `lastMessageAt` e `awaiting` (`US`: a última mensagem é do cliente; `CUSTOMER`: é nossa);
+  - a assistência em que se converteu (`serviceCaseId`).
+- `ServiceRequestMessage`:
+  - o pedido, o tipo (`INBOUND`, `OUTBOUND`, `NOTE`), o canal e o autor (nas nossas);
+  - o email (`emailMessageId`, único) ou o texto (`body`, só nas notas);
+  - a data.
+- **O texto dos emails não se copia:** lê-se do email. Assim a conservação e a anonimização dos emails (10c2) valem
+  também para a conversa.
+- O contacto e a empresa são os do item de trabalho (`contactId`, `companyId`); a prioridade, o responsável e o
+  estado também.
+
+**Estados** (os do item de trabalho, com nomes de atendimento):
+- `PENDING` «Novo»: ainda sem resposta nossa;
+- `IN_PROGRESS` «Em curso»;
+- `DONE` «Resolvido»;
+- `CANCELLED` «Fechado» (lixo, sem tratamento).
+
+**Transições:**
+- a primeira resposta passa «Novo» a «Em curso»;
+- uma resposta do cliente a um pedido resolvido reabre-o («Em curso»);
+- num pedido fechado, a resposta só se junta;
+- «À espera de nós» e «À espera do cliente» vêm de `awaiting`, nos pedidos em aberto.
+
+**A entrada:**
+- **Regras:** a entrada por email ganha o destino «Pedido de atendimento».
+- **O que se cria:**
+  - o título é o assunto (ou «Email de …»);
+  - o cliente é o remetente, com o contacto e a empresa que o email já encontrou;
+  - a caixa é a da mensagem, e o responsável é o da regra, avisado como nas outras entradas;
+  - a mensagem fica como primeira da conversa, e o registo das entradas fica como hoje.
+- **As respostas do cliente:** antes das regras e das outras fichas, a mensagem junta-se ao pedido em dois casos.
+  1. O `In-Reply-To` ou as `References` apontam para qualquer email da conversa, nosso ou dele.
+  2. O assunto tem `[AT-0001]` e o remetente é o cliente do pedido (sem isto, qualquer pessoa entrava na conversa de
+     outra).
+- **Ao juntar-se:**
+  - a mensagem fica na conversa e o pedido passa a «À espera de nós»;
+  - reabre se estava resolvido;
+  - o responsável é avisado (notificação nova «Respostas nos meus pedidos»), exceto se foi ele a escrever.
+
+**Responder** (`POST /service-requests/:id/reply`, texto até 20 000 caracteres, com «e resolver» opcional):
+- sai da caixa do pedido (ou da primeira, se a do pedido já não existir) para o cliente;
+- o assunto é `Re: <assunto> [AT-0001]`, com a marca uma só vez;
+- os cabeçalhos: `In-Reply-To` = o último email do cliente, e `References` = os emails da conversa (os últimos 20);
+- fica como email enviado na caixa, ligado ao contacto e à empresa do pedido, e como mensagem nossa na conversa;
+- se o SMTP falhar: `502` «O email não saiu: …» e nada se grava;
+- texto simples, sem anexos nem Cc (fica para depois).
+
+**O resto do pedido:**
+- **Notas internas** (`POST /service-requests/:id/notes`, até 5 000 caracteres): ficam na conversa, marcadas, e
+  nunca saem.
+- **Modelos:** o compositor insere um modelo de email ativo com as variáveis de sempre (`{nome_cliente}`, `{empresa}`,
+  `{responsavel}`, `{telefone}`, `{email}`), como no «Novo email».
+- **Responsável, prioridade, estado, contacto e empresa:** mudam-se pela API das tarefas (`PATCH /tasks/:id`), com
+  as regras, as automações e os avisos de sempre.
+- **Converter em assistência** (`POST /service-requests/:id/convert`, com o módulo das assistências ligado):
+  - cria a assistência pelo serviço das assistências: o título do pedido, o problema = o texto do primeiro email, o
+    contacto, a empresa, a prioridade e o responsável escolhido (por omissão, o do pedido);
+  - guarda a ligação, deixa uma nota «Convertido na assistência AS-0007» e resolve o pedido (opcional, ligado por
+    omissão);
+  - só uma vez por pedido (`409`).
+
+**A caixa:**
+- `GET /service-requests`, com os separadores:
+  - «Em aberto», «À espera de nós», «À espera do cliente», «Resolvidos» e «Fechados»;
+  - «Só os meus»;
+  - pesquisa sem acentos (número, título, cliente);
+  - paginada por cursor, a mais recente primeiro (`lastMessageAt`).
+- `GET /service-requests/counts`: os meus à espera de nós (no menu).
+- `GET /service-requests/:id`: o pedido.
+- `GET /service-requests/:id/messages`: a conversa, paginada (50 de cada vez, das mais recentes para trás), com os
+  anexos e a marca «conteúdo apagado».
+
+**Permissões:**
+- ver um pedido = ver a tarefa (o âmbito das tarefas, 10b2);
+- responder, notas e converter = a área «Tarefas» para escrever, mais ver o pedido;
+- a leitura apenas lê.
+
+**Tempo real:** o recurso `service-requests` (e `tasks`), a cada mensagem e mudança.
+
+**Dados pessoais:**
+- o autor das mensagens entra no registo das referências a utilizadores (autor);
+- anonimizar um contacto apaga o nome e o endereço do cliente nos pedidos dele;
+- as notas são texto livre: a exportação do contacto já lista as tarefas (os pedidos incluídos), para se reverem.
+
+**Campos configuráveis:**
+- o pedido é um item de trabalho: o título, a descrição, a prioridade e os campos personalizados das tarefas passam
+  pelas regras;
+- as colunas do `ServiceRequest` são de sistema e não entram no dicionário.
+
+**Migração:**
+- o destino novo nas regras e o tipo `PEDIDO`;
+- as duas tabelas, com a sequência do número e as restrições (uma mensagem tem email ou texto).
+
+**Interface:**
+- `/atendimento` (menu «Atendimento», com o número dos meus à espera de nós);
+- **a caixa** à esquerda;
+- **à direita, a conversa:** os emails com os anexos, as nossas respostas e as notas com outra cor;
+- **o compositor:** «Responder» ou «Nota interna», o modelo, e «Responder e resolver»;
+- **o painel do pedido:**
+  - o cliente (ligações e seletores do contacto e da empresa), o responsável, a prioridade e o estado;
+  - «Resolver», «Fechar» e «Reabrir», e «Converter em assistência»;
+- abrir um pedido a partir da agenda ou das tarefas leva ao atendimento;
+- nas regras da entrada por email, o destino «Pedido de atendimento».
+
+**Fora do 10h1:**
+- os outros canais e o pedido à mão (10h2);
+- os pedidos por atribuir, as etiquetas, o SLA e as métricas (10h3);
+- anexos, HTML e Cc nas respostas;
+- juntar dois pedidos.
+
+**Validação:**
+- unitários: a marca do assunto, os cabeçalhos da resposta, o «à espera de» e as transições;
+- e2e:
+  - a entrada pela regra;
+  - as respostas pelos cabeçalhos e pela marca (e a marca de outro remetente não junta);
+  - responder, com o SMTP falso, os cabeçalhos e a falha;
+  - as notas, a reabertura, o fechado que não reabre;
+  - os separadores e a pesquisa, o âmbito, a leitura apenas, o módulo desligado;
+  - a conversão, a notificação, a anonimização;
+- prova por mutação, a base de testes igual ao schema, a migração contra a base sombra, o Docker e o browser.
+
+### Execução do 10h1
+
+- **Feito como planeado:**
+  - o módulo `atendimento` (desligado por omissão, depende da entrada por email), o tipo fechado `PEDIDO` e as duas
+    tabelas, com a restrição «email ou texto» e a pesquisa sem acentos por trigger;
+  - a entrada pelo destino novo das regras, as respostas do cliente pelos cabeçalhos ou pela marca do próprio cliente,
+    a reabertura do resolvido e o aviso ao responsável;
+  - responder da caixa do pedido (assunto, `In-Reply-To` e `References`), o `502` sem gravar nada quando o SMTP falha,
+    as notas internas, os modelos e «Enviar e resolver»;
+  - a caixa com os separadores, «Só os meus», a pesquisa pelo cliente, pelo assunto e pelo número, as contagens no menu
+    e a conversa paginada;
+  - converter em assistência uma só vez, com o texto do primeiro email, a nota e a ligação;
+  - a anonimização do cliente e dos emails da conversa, o autor das mensagens nas referências a utilizadores.
+- **Ajustes durante a execução:**
+  - «Enviar e resolver» recusado por uma regra ou por uma checklist obrigatória deixa a resposta gravada com aviso, e o
+    pedido passa pelo menos a «Em curso», como numa resposta simples;
+  - a anonimização limpa também os emails da conversa que chegaram antes de o pedido estar ligado ao contacto (esses
+    emails não tinham o contacto);
+  - a substituição das variáveis dos modelos passou para `lib/email-templates-api.ts`, partilhada pelo «Novo email» e
+    pelo atendimento;
+  - no diálogo das tarefas, o tipo de um pedido fica fixo e o tipo «Pedido de atendimento» não se oferece nas outras
+    tarefas; abrir um pedido a partir das tarefas, da agenda ou do registo das entradas leva ao atendimento;
+  - no browser, a caixa, a conversa e o painel só cabem lado a lado em ecrãs largos (2xl): abaixo disso, com um pedido
+    aberto, a caixa esconde-se e «← Pedidos» volta a ela;
+  - a conversa pede 30 mensagens de cada vez (o plano dizia 50).
+  - Não ficou feito: o aviso ao responsável é sempre enviado, mesmo que seja ele o remetente (caso raro, fica para o
+    10h3).
+- **Validação:**
+  - unitários 751/751 (6 novos das regras do atendimento);
+  - e2e 895/895 na corrida completa; depois disso, 1 teste novo (a resposta sai da primeira caixa quando a do pedido já
+    não existe) e testes reforçados pela prova por mutação, com as 8 do atendimento a passar;
+  - a base de testes igual ao schema e a migração contra a base sombra sem diferenças;
+  - prova por mutação: 76 apanhadas e 2 equivalentes. Uma é a mensagem repetida (a entrada de emails já descarta o
+    `messageId` repetido antes de juntar), e a outra a caixa inexistente (a chave estrangeira põe a caixa a nulo, por
+    isso nunca fica um id sem caixa). A primeira corrida deixou 6 sobreviventes por testes fracos: o último email do
+    cliente nos cabeçalhos, a resposta com o módulo desligado, a marca com o remetente em maiúsculas, a contagem sem os
+    resolvidos, o assunto vindo do email e o responsável escolhido na conversão;
+  - Docker: as imagens do backend e do frontend constroem-se;
+  - browser (com um SMTP falso): a caixa e o contador no menu, responder com um modelo (assunto e cabeçalhos
+    verificados no SMTP), a resposta do cliente a chegar em tempo real, a nota, a conversão em assistência, o destino
+    novo nas regras, e a leitura apenas sem compositor nem botões;
+  - a migração não foi ensaiada numa cópia da base de desenvolvimento (o modo automático não o permite); ficou
+    verificada contra a base sombra.

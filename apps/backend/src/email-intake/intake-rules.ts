@@ -87,6 +87,7 @@ export const TARGET_MODULE: Record<EmailIntakeTarget, { id: string; label: strin
   SERVICE_CASE: { id: "assistencias", label: "Assistências" },
   LEAD: { id: "leads", label: "Leads" },
   TASK: null,
+  SERVICE_REQUEST: { id: "atendimento", label: "Atendimento" },
 };
 
 /** Os `Message-ID` a que a mensagem responde (In-Reply-To e References), sem repetidos nem vazios. */

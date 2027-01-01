@@ -7,7 +7,7 @@ import { WorkItemTypesService } from "../work-item-types/work-item-types.service
 import { OPEN_WORK_ITEM_STATUSES, isOpenStatus } from "./work-item-status";
 import { resolveWorkItemStep } from "./work-item-steps";
 import { Chain, newChain } from "../automations/registry/engine";
-import { DEFAULT_WORK_ITEM_TYPE, SERVICE_CASE_TYPE } from "../work-item-types/system-types";
+import { DEFAULT_WORK_ITEM_TYPE, SERVICE_CASE_TYPE, SERVICE_REQUEST_TYPE } from "../work-item-types/system-types";
 import { stopRunningTimers } from "../time-entries/time-entry-rules";
 import { CreateTaskDto } from "./dto/create-task.dto";
 import { UpdateTaskDto } from "./dto/update-task.dto";
@@ -275,16 +275,20 @@ export class TasksService implements OnModuleInit {
     /**
      * `leadId` e `salesOrderId` (Fase 6c), a série (9d) e `notify` (10a) só por código: a API não os aceita. `notify`:
      * "always" avisa o responsável mesmo quando é quem cria (a entrada por email); sem ele, só se for outra pessoa.
+     * `serviceRequest` (10h1): só o atendimento cria itens do tipo «Pedido de atendimento».
      */
-    dto: CreateTaskDto & { leadId?: string; salesOrderId?: string; recurrenceId?: string; occurrence?: number; notify?: "always" },
+    dto: CreateTaskDto & { leadId?: string; salesOrderId?: string; recurrenceId?: string; occurrence?: number; notify?: "always"; serviceRequest?: true },
     creatorId: string,
     chain?: Chain,
     /** Grava dados ligados (ex.: os da assistência) antes das automações, para o «criado» já os ver. */
     beforeEvents?: (taskId: string) => Promise<void>,
   ) {
     if (dto.typeId) await this.types.assertUsable(dto.typeId);
+    if ((dto.typeId === SERVICE_REQUEST_TYPE) !== (dto.serviceRequest === true)) {
+      throw new BadRequestException("Os pedidos de atendimento criam-se no atendimento");
+    }
     await this.assertProposal(dto.proposalId);
-    const { reminders, scheduledStart, scheduledEnd, notify, ...rest } = dto;
+    const { reminders, scheduledStart, scheduledEnd, notify, serviceRequest: _request, ...rest } = dto;
     const schedule = { scheduledStart: toDate(scheduledStart), scheduledEnd: toDate(scheduledEnd) };
     assertSchedule(schedule.scheduledStart, schedule.scheduledEnd);
     // Num tipo com passos, o passo decide o estado (docs/plano-fase-2-itens-de-trabalho.md, pacote 2b).
@@ -321,6 +325,10 @@ export class TasksService implements OnModuleInit {
     // Uma assistência (Fase 4a) tem dados próprios que só fazem sentido nesse tipo: não muda de tipo.
     if (dto.typeId && dto.typeId !== existing.typeId && (await this.prisma.serviceCase.count({ where: { workItemId: id } })) > 0) {
       throw new BadRequestException("Uma assistência não pode mudar de tipo");
+    }
+    // Um pedido de atendimento (Fase 10h1) precisa do canal e do cliente: nem muda de tipo, nem uma tarefa passa a pedido.
+    if (dto.typeId && dto.typeId !== existing.typeId && (existing.typeId === SERVICE_REQUEST_TYPE || dto.typeId === SERVICE_REQUEST_TYPE)) {
+      throw new BadRequestException(existing.typeId === SERVICE_REQUEST_TYPE ? "Um pedido de atendimento não pode mudar de tipo" : "Os pedidos de atendimento criam-se no atendimento");
     }
     if (dto.proposalId !== existing.proposalId) await this.assertProposal(dto.proposalId);
     const { reminders, scheduledStart, scheduledEnd, ...rest } = dto;

@@ -1,9 +1,10 @@
 import { lazy } from "react";
-import { BadgeCheck, Map as MapIcon, BadgePercent, Clock, FileSignature, MessagesSquare, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, Headphones, Map as MapIcon, BadgePercent, Clock, FileSignature, MessagesSquare, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 import { ChatUnreadBadge } from "@/pages/chat/ChatUnreadBadge";
 import { ChatRealtime } from "@/pages/chat/ChatRealtime";
+import { ServiceRequestsBadge } from "@/pages/service-requests/ServiceRequestsBadge";
 
 /**
  * Contribuições dos módulos opcionais atuais (Fase 2c). Cada módulo novo (assistências, encomendas, férias...)
@@ -455,5 +456,21 @@ export const mapsModule: FrontendModule = {
       order: 8,
       component: lazy(() => import("@/pages/maps/CompanyMapPanel").then((m) => ({ default: m.CompanyMapPanel }))),
     },
+  ],
+};
+
+/** A mesma página para a caixa e para o pedido aberto: mudar de pedido não a volta a montar. */
+const ServiceRequestsPage = lazy(() => import("@/pages/service-requests/ServiceRequestsPage").then((m) => ({ default: m.ServiceRequestsPage })));
+
+/**
+ * Atendimento (Fase 10h1): a caixa dos pedidos dos clientes por email, com os meus à espera de resposta no menu. Os
+ * pedidos entram pelas regras da entrada por email (destino «Pedido de atendimento»).
+ */
+export const serviceRequestsModule: FrontendModule = {
+  id: "atendimento",
+  nav: [{ id: "atendimento:page", label: "Atendimento", icon: Headphones, to: "/atendimento", section: "main", order: 33.5, badge: ServiceRequestsBadge }],
+  routes: [
+    { path: "/atendimento", page: ServiceRequestsPage },
+    { path: "/atendimento/:id", page: ServiceRequestsPage },
   ],
 };

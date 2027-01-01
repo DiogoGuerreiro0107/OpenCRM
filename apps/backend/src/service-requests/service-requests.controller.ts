@@ -1,0 +1,57 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
+import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
+import { RolesGuard } from "../auth/guards/roles.guard";
+import { WriteArea } from "../auth/decorators/roles.decorator";
+import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { ModuleGuard } from "../modules/module.guard";
+import { RequireModule } from "../modules/require-module.decorator";
+import { Viewer } from "../auth/read-scopes";
+import { ConvertServiceRequestDto, NoteServiceRequestDto, QueryServiceRequestsDto, ReplyServiceRequestDto } from "./dto/service-requests.dto";
+import { ServiceRequestsService } from "./service-requests.service";
+
+/**
+ * Atendimento (Fase 10h1, docs/plano-fase-10-modulos-adicionais.md). Ver segue o âmbito das tarefas; responder,
+ * escrever notas e converter é da área de escrita «Trabalho do dia» (a das tarefas), sobre um pedido que se vê.
+ */
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
+@RequireModule("atendimento")
+@WriteArea("dailyWork")
+@Controller("service-requests")
+export class ServiceRequestsController {
+  constructor(private readonly requests: ServiceRequestsService) {}
+
+  @Get()
+  list(@Query() q: QueryServiceRequestsDto, @CurrentUser() user: Viewer) {
+    return this.requests.list(q, user);
+  }
+
+  @Get("counts")
+  counts(@CurrentUser() user: Viewer) {
+    return this.requests.counts(user);
+  }
+
+  @Get(":id")
+  findOne(@Param("id", ParseUUIDPipe) id: string, @CurrentUser() user: Viewer) {
+    return this.requests.findOne(id, user);
+  }
+
+  @Get(":id/messages")
+  messages(@Param("id", ParseUUIDPipe) id: string, @Query() q: QueryServiceRequestsDto, @CurrentUser() user: Viewer) {
+    return this.requests.messages(id, q, user);
+  }
+
+  @Post(":id/reply")
+  reply(@Param("id", ParseUUIDPipe) id: string, @Body() dto: ReplyServiceRequestDto, @CurrentUser() user: Viewer) {
+    return this.requests.reply(id, dto, user);
+  }
+
+  @Post(":id/notes")
+  note(@Param("id", ParseUUIDPipe) id: string, @Body() dto: NoteServiceRequestDto, @CurrentUser() user: Viewer) {
+    return this.requests.note(id, dto, user);
+  }
+
+  @Post(":id/convert")
+  convert(@Param("id", ParseUUIDPipe) id: string, @Body() dto: ConvertServiceRequestDto, @CurrentUser() user: Viewer) {
+    return this.requests.convert(id, dto, user);
+  }
+}

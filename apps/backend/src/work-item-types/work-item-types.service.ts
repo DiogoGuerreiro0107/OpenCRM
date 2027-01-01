@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { WorkflowStepCategory } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { statusForCategory } from "../tasks/work-item-status";
-import { DEFAULT_WORK_ITEM_TYPE, ensureSystemWorkItemTypes, workItemTypeIdFor } from "./system-types";
+import { DEFAULT_WORK_ITEM_TYPE, SERVICE_REQUEST_TYPE, ensureSystemWorkItemTypes, workItemTypeIdFor } from "./system-types";
 import { CreateWorkItemTypeDto, UpdateWorkItemTypeDto } from "./dto/work-item-type.dto";
 
 /** Passos com que um tipo fica ao «dar passos» (Fase 2b): um por categoria, para todo o estado ter onde ficar. */
@@ -100,6 +100,8 @@ export class WorkItemTypesService implements OnApplicationBootstrap {
   async addWorkflow(id: string, steps: Array<{ name: string; category: WorkflowStepCategory }> = DEFAULT_WORK_ITEM_STEPS) {
     const type = await this.findOrThrow(id);
     if (type.workflowId) throw new ConflictException(`«${type.name}» já tem passos`);
+    // O atendimento muda o estado dos pedidos (a primeira resposta, a reabertura): com passos, o passo mandava nele.
+    if (id === SERVICE_REQUEST_TYPE) throw new BadRequestException(`«${type.name}» não tem passos: o estado segue a conversa`);
     await this.prisma.$transaction(async (tx) => {
       const workflow = await tx.workflow.create({
         data: { entityType: "WORK_ITEM", name: type.name, steps: { create: steps.map((s, order) => ({ ...s, order })) } },

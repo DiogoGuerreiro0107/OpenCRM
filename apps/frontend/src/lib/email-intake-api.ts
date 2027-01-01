@@ -8,6 +8,7 @@ export const TARGET_LABELS: Record<EmailIntakeTarget, string> = {
   SERVICE_CASE: "Assistência",
   LEAD: "Lead",
   TASK: "Tarefa",
+  SERVICE_REQUEST: "Pedido de atendimento",
 };
 
 export const STATUS_LABELS: Record<EmailIntakeStatus, string> = {

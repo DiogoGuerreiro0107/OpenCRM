@@ -2162,3 +2162,39 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
   telemóveis o Google aceita só 3; a aplicação do Google Maps, que é o que normalmente abre, aceita as 9. O Waze fica de
   fora porque só aceita um destino.
 - **Sem migração:** as definições novas (o fornecedor das rotas, o OSRM próprio e a sede) ficam nas do módulo.
+
+## Fase 10h1: atendimento — pedidos por email (2027-01-01)
+
+- **Um pedido é um item de trabalho do tipo de sistema `PEDIDO`**, com a conversa numa tabela à parte
+  (`ServiceRequest` e `ServiceRequestMessage`).
+  - Herda das tarefas o responsável, a prioridade, o estado, o contacto e a empresa, o âmbito de leitura (10b2), as
+    regras dos campos, os campos personalizados, as automações, a agenda e as notificações.
+  - Por isso o estado, o responsável, a prioridade e o cliente mudam-se pela API das tarefas, e não por rotas novas.
+  - O tipo é fechado: só o atendimento o cria, não muda de tipo nem uma tarefa passa a ele, não tem passos e não se
+    repete. Um pedido sem canal nem cliente não faria sentido.
+- **O texto dos emails não se copia para a conversa:** a mensagem aponta para o email. A conservação e a anonimização
+  dos emails (10c2) valem assim também para o atendimento, sem uma segunda cópia a esquecer.
+- **As respostas do cliente juntam-se antes das regras:**
+  - pelos cabeçalhos (`In-Reply-To`/`References` a apontar para qualquer email da conversa, nosso ou dele);
+  - ou pela marca `[AT-0001]` no assunto, mas só quando o remetente é o cliente do pedido. Sem esta condição,
+    qualquer pessoa que soubesse o número entrava na conversa de outra;
+  - uma resposta a um pedido resolvido reabre-o; num pedido fechado só se junta (o fechado é lixo).
+  - Com o módulo desligado, as respostas seguem o caminho da entrada por email (nota na timeline do pedido).
+- **Responder envia primeiro e grava depois.** Se o SMTP falhar, responde `502` «O email não saiu: …» e nada fica
+  gravado, para a conversa nunca mostrar uma resposta que o cliente não recebeu. Se o envio correu bem mas o estado não
+  pode mudar (por exemplo, uma checklist obrigatória em «Enviar e resolver»), a resposta fica e volta um aviso; o
+  pedido passa pelo menos a «Em curso», como numa resposta simples.
+- **A resposta sai da caixa por onde o pedido entrou** (ou da primeira, se essa já não existir), com `Re: <assunto>
+  [AT-0001]` e os cabeçalhos da conversa, para o cliente a ver no mesmo fio.
+- **Converter em assistência** cria-a pelo serviço das assistências (com as regras e o SLA de sempre), com o texto do
+  primeiro email como problema reportado, e só uma vez por pedido. Dois cliques ao mesmo tempo param num bloqueio em
+  memória (`409`): chega com um só backend, como hoje. **Decisão a rever** se o backend passar a ter várias instâncias.
+- **Ainda não há pedidos «por atribuir»:** o item de trabalho exige responsável, por isso o pedido fica com o da regra.
+  A fila por atribuir e a atribuição rotativa ficam para o 10h3.
+- **Permissões:** ver um pedido é ver a tarefa; responder, anotar e converter são da área «Trabalho diário»
+  (`dailyWork`), a mesma das tarefas. A leitura apenas lê.
+- **Notificação nova «Respostas nos meus pedidos de atendimento»** (só na aplicação, por omissão), com o número e o
+  remetente, sem o texto do email.
+- **Anonimizar um contacto** apaga o nome e o endereço do cliente nos pedidos dele e limpa os emails da conversa,
+  também os que chegaram antes de o pedido estar ligado ao contacto. Sem endereço, o pedido já não se responde.
+- **O módulo depende da entrada por email** (as regras são a porta de entrada) e fica desligado por omissão.
