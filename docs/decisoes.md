@@ -2075,6 +2075,54 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
   página com o módulo ligado, mas um prazo já definido aplica-se sempre (as mensagens continuam guardadas com o módulo
   desligado).
 
+## Fase 10g1: mapas — moradas no mapa (2026-12-31)
+
+- **Módulo `mapas`, desligado por omissão, e «Só à mão» como fornecedor por omissão:** ligar o módulo não faz sair
+  nenhuma morada da rede. O Nominatim público é para testes (a descrição diz que as moradas vão para a OSM
+  Foundation); em produção, o próprio (M4). Com «Só à mão», as posições põem-se arrastando um marcador.
+- **O ritmo do Nominatim público segue a política da OSM Foundation** (lida a 2026-12-31):
+  - 4 pedidos por passagem de minuto a minuto, porque os pedidos periódicos contam como geocodificação em massa;
+  - 1 s entre quaisquer dois pedidos, num só caminho partilhado pela fila e pelo «Localizar agora»;
+  - uma identificação própria no `User-Agent`;
+  - um 429 ou 403 para a passagem.
+- **A mesma pesquisa nunca vai duas vezes ao fornecedor:**
+  - o resultado fica guardado por empresa, com a chave da morada (`maps_address_key`: a morada, o código postal, a
+    localidade e o país, sem maiúsculas nem espaços a mais);
+  - outra empresa com a mesma chave copia-o, «não encontrada» incluída;
+  - uma «não encontrada» só volta a ser pedida se a morada mudar ou alguém pedir «Localizar outra vez».
+- **Só vai a morada:** nunca o nome da empresa. Sem resultado com a morada completa, tenta só com o código postal e a
+  localidade; a precisão diz qual foi («Porta», «Rua», «Código postal», «Localidade», «Região»).
+- **Uma tabela do módulo (`MapLocation`), não colunas na empresa:** o módulo não altera as tabelas do núcleo, e as
+  posições apagam-se com a empresa.
+- **A fila descobre as moradas mudadas por SQL**, comparando a chave guardada com a da empresa, em vez de o serviço
+  das empresas avisar o módulo. O núcleo não sabe nada dos mapas, e uma morada mudada por qualquer caminho
+  (importação, API, junção) é apanhada no minuto seguinte.
+- **Uma morada mudada tira a posição, mesmo a posta à mão:** era a posição da morada antiga. Decisão a rever:
+  - uma gralha corrigida na morada obriga a voltar a posicionar à mão;
+  - só espaços e maiúsculas não contam como mudança.
+- **Juntar empresas duplicadas:** a que fica guarda a sua posição; as das outras apagam-se com elas (não passam,
+  porque só há uma por empresa). Se a morada escolhida for a de outra, a fila volta a localizá-la.
+- **Agrupamento no servidor, por quadrículas de uns 64 píxeis** do zoom pedido:
+  - a resposta tem limite (1000 quadrículas), seja qual for o número de empresas;
+  - não é preciso o plug-in de agrupamento do Leaflet;
+  - acima do zoom 17, cada empresa é um ponto.
+- **A posição não entra no dicionário dos campos:** não é escrita num formulário (vem do fornecedor ou do arrastar),
+  como a coluna de pesquisa. A morada, de onde vem, já tem as suas regras. Decisão a rever.
+- **Permissões:**
+  - ver o mapa é de todos os papéis (as empresas não têm âmbitos);
+  - corrigir e pedir a localização é da área «Empresas».
+- **Os mosaicos são do navegador:**
+  - o servidor não lhes toca;
+  - a atribuição «© OpenStreetMap» é fixa, porque os mosaicos auto-alojados também vêm dos dados da OSM;
+  - o texto das definições junta-se a ela como texto, nunca como HTML.
+- **O Leaflet só se carrega com o mapa** (a página e o cartão da ficha): o resto da aplicação não fica mais pesado.
+- **«Perto de mim»** usa a posição do navegador só para centrar o mapa. Não vai ao servidor, e só aparece onde o
+  navegador a dá (HTTPS ou localhost).
+- **O mapa junta os marcadores que se sobrepõem** (a menos de 40 píxeis), por cima do agrupamento do servidor: as
+  quadrículas são fixas e duas vizinhas podiam ficar quase no mesmo sítio, com o número à vista errado.
+- **«Localizar outra vez» pede confirmação** quando a posição foi posta à mão.
+- **Fica para o 10g2:** a rota do dia (as visitas por ordem, a distância e a duração, a ligação para a navegação).
+
 ## Auditoria: ws 8.23.4 pelo override (2026-12-31)
 
 - A auditoria (`pnpm audit --prod --audit-level=high`) passou a dar quatro avisos altos no `ws` 8.23.1, todos de

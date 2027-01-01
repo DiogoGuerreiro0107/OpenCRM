@@ -98,6 +98,8 @@ model User {
   chatMessages          ChatMessage[]                 @relation("ChatMessageAuthor")
   chatMessagesDeleted   ChatMessage[]                 @relation("ChatMessageDeletedBy")
   chatAttachments       ChatAttachment[]              @relation("ChatAttachmentUploader")
+  /// Posições de empresas postas à mão (Fase 10g1).
+  mapLocationsSet       MapLocation[]                 @relation("MapLocationSetBy")
   chatMentions          ChatMention[]                 @relation("ChatMentionUser")
   // Responsável direto (Fase 10b1): a equipa de alguém são todos os que estão abaixo dele.
   managerId             String?
@@ -228,6 +230,8 @@ model Company {
   priceList      PriceList?       @relation(fields: [priceListId], references: [id], onDelete: SetNull)
   /// Canais do chat ligados a esta empresa (Fase 10f2).
   chatChannels   ChatChannel[]
+  /// Posição no mapa (módulo mapas, Fase 10g1).
+  mapLocation    MapLocation?
 
   @@index([ownerId])
   @@index([name, id])
@@ -2995,4 +2999,59 @@ model ChatMention {
 
   @@id([messageId, userId])
   @@index([userId])
+}
+
+// --- Mapas (Fase 10g1, docs/plano-fase-10-modulos-adicionais.md) ---
+
+enum MapLocationStatus {
+  /// À espera de ser localizada (ou de voltar a tentar).
+  PENDING
+  FOUND
+  NOT_FOUND
+  /// Falhou cinco vezes seguidas (erros do fornecedor, não «não encontrada»).
+  FAILED
+}
+
+/// Precisão da posição: porta, rua, código postal, localidade, região.
+enum MapAccuracy {
+  EXACT
+  STREET
+  POSTCODE
+  LOCALITY
+  REGION
+}
+
+enum MapLocationSource {
+  GEOCODER
+  MANUAL
+}
+
+/// Posição de uma empresa no mapa (Fase 10g1). Tabela do módulo: não altera a empresa e apaga-se com ela.
+model MapLocation {
+  id            String             @id @default(uuid())
+  companyId     String             @unique
+  company       Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// `maps_address_key(morada, código postal, localidade, país)`: quando a morada da empresa muda, deixa de bater.
+  addressKey    String
+  status        MapLocationStatus  @default(PENDING)
+  /// Só numa posição encontrada (CHECK), e dentro dos limites (CHECK).
+  latitude      Float?
+  longitude     Float?
+  accuracy      MapAccuracy?
+  source        MapLocationSource?
+  /// O fornecedor que a localizou (NOMINATIM_PUBLIC, NOMINATIM_OWN).
+  provider      String?
+  /// Quem a pôs à mão.
+  setById       String?
+  setBy         User?              @relation("MapLocationSetBy", fields: [setById], references: [id], onDelete: SetNull)
+  locatedAt     DateTime?
+  /// Falhas seguidas do fornecedor (à quinta fica FAILED).
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now())
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([latitude, longitude])
+  @@index([setById])
 }

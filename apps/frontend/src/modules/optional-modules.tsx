@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { BadgeCheck, BadgePercent, Clock, FileSignature, MessagesSquare, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
+import { BadgeCheck, Map as MapIcon, BadgePercent, Clock, FileSignature, MessagesSquare, PackageX, Undo2, FileText, Gauge, HandCoins, Timer, Inbox, KanbanSquare, Mail, Package, PackageCheck, Phone, Printer, Receipt, Repeat, Scale, ShoppingCart, Tags, TreePalm, Truck, UserPlus, Wrench, Zap } from "lucide-react";
 import { ADMIN_ONLY } from "@/lib/permissions";
 import type { FrontendModule, RecordPanelProps } from "./types";
 import { ChatUnreadBadge } from "@/pages/chat/ChatUnreadBadge";
@@ -432,6 +432,25 @@ export const billingModule: FrontendModule = {
       path: "/configuracoes/comparacao-stock",
       writeArea: "billing",
       page: lazy(() => import("@/pages/settings/StockReconciliationPage").then((m) => ({ default: m.StockReconciliationPage }))),
+    },
+  ],
+};
+
+/**
+ * Mapas e rotas (Fase 10g1): a página do mapa e o cartão «Mapa» na ficha da empresa. Ver é para todos; corrigir a
+ * posição é da área «Empresas» (o backend impõe).
+ */
+export const mapsModule: FrontendModule = {
+  id: "mapas",
+  nav: [{ id: "mapas:map", label: "Mapa", icon: MapIcon, to: "/mapa", section: "main", order: 34.5 }],
+  routes: [{ path: "/mapa", page: lazy(() => import("@/pages/maps/MapsPage").then((m) => ({ default: m.MapsPage }))) }],
+  recordPanels: [
+    {
+      id: "mapas:company",
+      title: "Mapa",
+      entities: ["company"],
+      order: 8,
+      component: lazy(() => import("@/pages/maps/CompanyMapPanel").then((m) => ({ default: m.CompanyMapPanel }))),
     },
   ],
 };

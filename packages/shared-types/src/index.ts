@@ -2689,3 +2689,87 @@ export interface ChatMemberRow {
   role: ChatMemberRole;
   joinedAt: string;
 }
+
+// --- Mapas (Fase 10g1, docs/plano-fase-10-modulos-adicionais.md) ---
+
+export type MapLocationStatus = "PENDING" | "FOUND" | "NOT_FOUND" | "FAILED";
+export type MapAccuracy = "EXACT" | "STREET" | "POSTCODE" | "LOCALITY" | "REGION";
+export type MapLocationSource = "GEOCODER" | "MANUAL";
+export type MapGeocoder = "NONE" | "NOMINATIM_PUBLIC" | "NOMINATIM_OWN";
+export type MapPendingProblem = "PENDING" | "NOT_FOUND" | "FAILED" | "IMPRECISE";
+
+export interface MapConfig {
+  /** Com {z}, {x} e {y}; null se o das definições não servir. */
+  tileUrl: string | null;
+  tileProblem: string | null;
+  /** Junta-se a «© OpenStreetMap» (texto, nunca HTML). */
+  tileAttribution: string | null;
+  geocoder: MapGeocoder;
+  geocoderReady: boolean;
+  geocoderProblem: string | null;
+  /** O módulo das assistências está ligado (o filtro «Com assistências em aberto»). */
+  serviceCases: boolean;
+}
+
+export interface MapLocationView {
+  status: MapLocationStatus;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy: MapAccuracy | null;
+  source: MapLocationSource | null;
+  provider: string | null;
+  setBy: { id: string; name: string } | null;
+  locatedAt: string | null;
+  attempts: number;
+  nextAttemptAt: string | null;
+}
+
+export interface CompanyMapLocation {
+  companyId: string;
+  name: string;
+  hasAddress: boolean;
+  location: MapLocationView | null;
+}
+
+export interface MapPoint {
+  companyId: string;
+  name: string;
+  status: CompanyStatus;
+  address: string | null;
+  postalCode: string | null;
+  city: string | null;
+  latitude: number;
+  longitude: number;
+  accuracy: MapAccuracy | null;
+  source: MapLocationSource | null;
+}
+
+export interface MapCluster {
+  latitude: number;
+  longitude: number;
+  count: number;
+}
+
+export interface MapCompaniesResponse {
+  clusters: MapCluster[];
+  points: MapPoint[];
+  total: number;
+  /** Havia mais quadrículas do que as devolvidas: aproximar. */
+  truncated: boolean;
+}
+
+export interface MapPendingItem {
+  id: string;
+  companyId: string;
+  name: string;
+  address: string | null;
+  postalCode: string | null;
+  city: string | null;
+  country: string | null;
+  status: MapLocationStatus;
+  accuracy: MapAccuracy | null;
+  latitude: number | null;
+  longitude: number | null;
+  attempts: number;
+  updatedAt: string;
+}

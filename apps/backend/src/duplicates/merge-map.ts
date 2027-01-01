@@ -16,6 +16,11 @@ export interface ForeignRef {
   many: string;
   /** Recurso do tempo real a avisar quando alguma linha passa. */
   resource?: string;
+  /**
+   * Não passa para o que fica: é do próprio registo e apaga-se com os que desaparecem (Fase 10g1: a posição no mapa,
+   * uma por empresa; a do que fica segue a morada escolhida, e a fila volta a localizá-la se mudar).
+   */
+  notMoved?: boolean;
 }
 
 export interface MergeField {
@@ -71,6 +76,8 @@ export const MERGE_MAP: Record<DuplicateType, MergeEntity> = {
       { table: "SupplierReturn", column: "supplierId", one: "devolução ao fornecedor", many: "devoluções ao fornecedor", resource: "supplier-returns" },
       // Fase 10f2: sem recurso de tempo real (o do chat só vai para os membros de cada conversa).
       { table: "ChatChannel", column: "companyId", one: "canal do chat", many: "canais do chat" },
+      // Fase 10g1: a posição no mapa não passa (o que fica guarda a sua).
+      { table: "MapLocation", column: "companyId", one: "posição no mapa", many: "posições no mapa", notMoved: true },
     ],
     fields: [
       { key: "name", label: "Nome comercial", kind: "text" },

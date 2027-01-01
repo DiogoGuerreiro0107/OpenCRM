@@ -14,7 +14,7 @@ describe("manifestos reais", () => {
     // cobranças (9g) dependem dela. As aprovações (9h) mudam o fluxo das propostas e encomendas: liga-se quando se quiser.
     // As listas de preços (9i) mudam os preços das linhas novas: ligam-se quando houver listas.
     // As devoluções (9j1, 9j2) mexem no stock e pedem notas de crédito: ligam-se quando for preciso.
-    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao", "cobrancas", "aprovacoes", "listas-precos", "devolucoes", "devolucoes-fornecedor", "ferias", "ponto", "chat"]);
+    expect(MODULE_MANIFESTS.filter((x) => !x.defaultEnabled).map((x) => x.id)).toEqual(["faturacao", "cobrancas", "aprovacoes", "listas-precos", "devolucoes", "devolucoes-fornecedor", "ferias", "ponto", "chat", "mapas"]);
   });
 
   it("cada módulo tem etiqueta e descrição", () => {

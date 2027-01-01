@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30; 10g1 feito a 2026-12-31). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -2321,3 +2321,261 @@ entram no 10f2, para não encher o sino com cada mensagem.
     - o Carlos a escrever chega ao Tiago com o nome, e apagar o texto avisa que parou;
     - a categoria «Mensagens do chat» na página dos prazos;
   - Docker: as imagens do backend e do frontend constroem; `pnpm audit`: 5 moderadas (as de antes).
+
+---
+
+## Pacote 10g — Mapas e rotas (divisão, 2026-12-31)
+
+Moradas no mapa e a rota do dia (§9 do plano dos módulos adicionais). Segue a decisão M4: **os contratos já, o
+fornecedor público só para testes e o auto-alojado em produção**.
+
+**O que existe:** só as **empresas** têm morada (morada, código postal, localidade, país). Os contactos e as leads não
+têm. As visitas são tarefas do tipo «Visita» (e as assistências, do tipo «Assistência»), com o horário marcado e a
+empresa.
+
+**As regras dos serviços públicos** (lidas a 2026-12-31 nas páginas da OSM Foundation, que podem mudar sem aviso):
+- **Nominatim público:**
+  - no máximo 1 pedido por segundo, somando todos os utilizadores da aplicação;
+  - os pedidos periódicos contam como geocodificação em massa: no máximo 4 por minuto;
+  - um único processo, os resultados guardados do nosso lado, e nunca a mesma pesquisa repetida;
+  - sem autocompletar;
+  - uma identificação própria da aplicação no `User-Agent`.
+- **Mosaicos do openstreetmap.org:**
+  - o endereço `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, sem descarregar para usar sem rede;
+  - a atribuição «© OpenStreetMap» sempre à vista no mapa;
+  - o navegador envia o `Referer` (a página não o pode esconder).
+
+O módulo fica dividido em dois:
+
+| Pacote | Entrega |
+|---|---|
+| **10g1 — Moradas no mapa** | O módulo e os fornecedores (Nominatim público ou próprio, mosaicos configuráveis), a posição de cada empresa (fila com ritmo, guardada e reaproveitada), a correção à mão, a página do mapa com agrupamento e filtros, a lista «Por localizar» e o cartão «Mapa» na ficha |
+| **10g2 — Rota do dia** | As visitas do dia de uma pessoa por ordem, a distância e a duração (OSRM público ou próprio; sem fornecedor, em linha reta), a ligação para a navegação (Google Maps), o aviso de quem está ausente |
+
+---
+
+## Pacote 10g1 — Mapas: moradas no mapa (plano, 2026-12-31)
+
+### Módulo e definições
+- **Módulo `mapas`** («Mapas e rotas»): desligado por omissão (pode enviar as moradas dos clientes a um serviço de
+  fora: liga-se quando se escolher o fornecedor). Declara `net:egress:configured` e `jobs:schedule`.
+- **Definições** (Configurações › Extensões, o formulário do manifesto):
+  - **«Localização das moradas»:**
+    - «Só à mão» (por omissão: nenhuma morada sai da rede);
+    - «Nominatim público (só para testes)»: a descrição diz que as moradas vão para a OSM Foundation e que o ritmo é
+      de 4 por minuto;
+    - «Nominatim próprio (auto-alojado)».
+  - **«Endereço do Nominatim próprio»** (ex.: `http://nominatim:8080`).
+  - **«País por omissão»** (Portugal), para as empresas sem país.
+  - **«Endereço dos mosaicos»**, por omissão o da OSM, com `{z}`, `{x}` e `{y}`.
+  - **«Atribuição dos mosaicos»** (texto, opcional): junta-se à atribuição fixa «© OpenStreetMap», que fica sempre
+    (os mosaicos auto-alojados também vêm dos dados da OSM).
+- **Endereços inválidos** (sem `http(s)://`, ou mosaicos sem `{z}`/`{x}`/`{y}`): o mapa e a localização avisam e não
+  os usam. A página das definições não valida endereços (é texto, como nas outras extensões).
+
+### Os fornecedores (contratos)
+- **`GeocodingProvider`:** `geocode(morada) → { latitude, longitude, precisão } | null`, com um erro próprio para as
+  falhas que se repetem mais tarde (tempo esgotado, 5xx, 429). O adaptador do **Nominatim** serve os dois (o
+  público e o próprio falam a mesma API).
+- **`TileProvider`:** só o endereço e a atribuição, que o navegador usa; o servidor não toca nos mosaicos.
+- **Regra de dois:** o contrato da geocodificação fixa-se quando houver um segundo fornecedor real (um comercial, se
+  algum dia for preciso). Até lá vive no módulo.
+- **O pedido ao Nominatim:**
+  - `GET /search?format=jsonv2&limit=1` com a morada estruturada (`street`, `postalcode`, `city`, `country`) e
+    `accept-language=pt`;
+  - sem resultado, uma segunda tentativa só com o código postal, a localidade e o país;
+  - `User-Agent: OpenCRM/1 (geocodificação)`, 10 s de tempo máximo, sem redireções, resposta até 1 MB;
+  - não vai nenhum dado além da morada (nem o nome da empresa).
+- **A precisão** vem do `place_rank` e do `addresstype` da resposta:
+  - «Porta» (30 ou mais);
+  - «Rua» (26 a 29);
+  - «Código postal» (o tipo `postcode`);
+  - «Localidade» (13 a 25);
+  - «Região» (abaixo de 13).
+
+### A posição de cada empresa
+- **Tabela própria `MapLocation`**, uma linha por empresa (apaga-se com ela). Guarda:
+  - o estado: «À espera», «Encontrada», «Não encontrada» ou «Falhou»;
+  - a latitude, a longitude e a precisão;
+  - a origem: «Localizada» ou «À mão», e quem a pôs à mão;
+  - o fornecedor e a data;
+  - as tentativas e quando tentar outra vez.
+- **O módulo não altera as tabelas do núcleo:** desligado, as posições ficam guardadas e não aparecem em lado nenhum.
+- **A chave da morada:** é a morada, o código postal, a localidade e o país, em minúsculas e sem espaços a mais (uma
+  função SQL, `maps_address_key`). Quando a morada da empresa muda, a posição antiga deixa de valer:
+  - a linha volta a «À espera», sem coordenadas;
+  - mesmo que tivesse sido posta à mão, porque era a posição da morada antiga.
+- **Empresas sem morada nenhuma** não entram (a linha apaga-se), exceto se alguém as posicionar à mão.
+
+### A fila (tarefa agendada `maps.geocode`, de minuto a minuto)
+1. **Acerta as linhas com as empresas**, por SQL e sem pedidos para fora:
+   - cria as que faltam;
+   - volta a pôr «À espera» as de morada mudada;
+   - apaga as de empresas sem morada.
+2. **Localiza as que estão «À espera»** e chegou a hora:
+   - **Público:** no máximo 4 pedidos por passagem, com 1 s entre eles. Cada empresa gasta 1 ou 2 pedidos.
+   - **Próprio:** até 120 por passagem.
+   - **«Só à mão»:** não localiza nenhuma.
+3. **Antes de pedir, procura a mesma morada já localizada** (noutra empresa) e copia o resultado, «Não encontrada»
+   incluída. A mesma pesquisa nunca vai duas vezes ao fornecedor.
+4. **Não encontrada:** fica assim até a morada mudar ou alguém pedir «Localizar outra vez».
+5. **Falhas que se repetem:**
+   - volta a tentar ao fim de 5 min, 10, 20… até 24 h;
+   - à quinta, fica «Falhou» (na lista «Por localizar», com «Tentar outra vez»);
+   - um 429 ou 403 do fornecedor para a passagem inteira.
+- **O registo da passagem** diz quantas foram localizadas, não encontradas e falhadas. Nenhuma morada vai para o
+  registo.
+- **Um só processo:** os pedidos ao Nominatim público passam por um só limitador. O «Localizar agora» da ficha e a
+  fila partilham-no.
+
+### A página do mapa (`/mapa`)
+- **O mapa:** Leaflet, carregado só nesta página e no cartão da ficha. Abre em Portugal.
+- **Agrupamento no servidor, por quadrículas** do tamanho de uns 64 píxeis no zoom pedido:
+  - `GET /maps/companies?south=&west=&north=&east=&zoom=` devolve grupos (posição média e quantas) e pontos (as
+    quadrículas com uma só empresa);
+  - no máximo 1000 quadrículas, com aviso «há mais: aproxima»;
+  - o tamanho da resposta tem limite, seja qual for o número de empresas.
+- **Filtros**, numa linha por cima do mapa:
+  - o estado da empresa;
+  - o responsável (seletor com pesquisa);
+  - «Com assistências em aberto» (só com o módulo das assistências).
+- **Pontos** coloridos pelo estado da empresa:
+  - clicar mostra o nome, a morada e a precisão, com a ligação para a ficha;
+  - clicar num grupo aproxima o mapa sobre ele.
+- **Procurar uma empresa** (o seletor de empresas): o mapa vai até ela. Sem posição, diz porquê.
+- **«Perto de mim»:** centra na posição do navegador. Não se guarda nem vai ao servidor. Só aparece onde o navegador
+  a dá (HTTPS ou localhost).
+- **Lista «Por localizar»** ao lado, paginada e com pesquisa:
+  - as «À espera», «Não encontrada», «Falhou» e as de precisão fraca (código postal, localidade, região);
+  - cada linha tem «Posicionar»: aparece um marcador para arrastar, com «Guardar» e «Cancelar».
+- **A atribuição** fica sempre no canto do mapa.
+
+### O cartão «Mapa» na ficha da empresa
+- **Um mapa pequeno com a posição**, a precisão e a origem («Posta à mão por …»), ou o estado:
+  - «À espera de localização»;
+  - «Morada não encontrada»;
+  - «A localização falhou»;
+  - «Sem morada».
+- **Ações (quem pode alterar a empresa):**
+  - **«Corrigir no mapa»:** arrastar o marcador e guardar;
+  - **«Localizar outra vez»:** tira a correção à mão e pede já ao fornecedor (só com um configurado);
+  - **«Ver no mapa grande».**
+
+### Permissões
+- **Ver o mapa e as posições:** quem vê as empresas (todos os papéis; as empresas não têm âmbitos).
+- **Corrigir e pedir a localização:** a área de escrita «Empresas». «Leitura apenas» só vê.
+
+### Campos configuráveis (Fase F)
+**A posição não entra no dicionário dos campos.** Não é um campo que alguém escreva num formulário: vem do fornecedor
+ou do arrastar do marcador, como a coluna de pesquisa das empresas. Não há campos personalizados numa posição. A
+morada, de onde vem, já é um campo da empresa com as suas regras. Decisão a rever.
+
+### Tempo real
+Uma passagem que mude posições, e cada correção, avisam `maps` (o mapa e o cartão voltam a pedir).
+
+### Dados pessoais (10c)
+- **Quem pôs a posição à mão:** `AUTHOR` (fica, com o nome anónimo).
+- **A posição é da empresa:** apaga-se com ela.
+- **Um empresário em nome individual** tem a morada como dado pessoal. Por isso:
+  - o fornecedor por omissão é «Só à mão»;
+  - o público diz para onde vão as moradas;
+  - a produção usa o próprio (M4).
+
+### Auditoria
+- **Fica registado:**
+  - corrigir à mão (`maps.location.manual`, com a empresa e as coordenadas);
+  - pedir outra vez (`maps.location.relocate`).
+- **As definições** já ficam registadas pelas extensões.
+- **As moradas não vão para a auditoria nem para os registos das passagens.**
+
+### API (módulo `mapas`)
+- `GET /maps/config`: os mosaicos (endereço e atribuição), o fornecedor e se está pronto.
+- `GET /maps/companies?south=&west=&north=&east=&zoom=&status=&ownerId=&openService=`: os grupos e os pontos.
+- `GET /maps/pending?problem=&q=&cursor=&limit=`: a lista «Por localizar» (`{items,nextCursor}`, máximo 100, pesquisa
+  sem acentos).
+- `GET /maps/companies/:id/location`: a posição de uma empresa (ou o estado).
+- `PUT /maps/companies/:id/location`: corrigir à mão (`{latitude, longitude}`).
+- `POST /maps/companies/:id/locate`: localizar outra vez. Sem fornecedor, 400 «Sem fornecedor de localização:
+  posiciona à mão».
+
+### Migração
+- **Os tipos novos:** `MapLocationStatus`, `MapAccuracy` e `MapLocationSource`.
+- **A tabela `MapLocation`:**
+  - os índices pelo estado e pela hora da tentativa, e pela latitude e longitude;
+  - CHECK: «Encontrada» exige coordenadas e só ela as tem;
+  - CHECK: a latitude entre -90 e 90 e a longitude entre -180 e 180.
+- **A função `maps_address_key`.**
+- Só acrescenta: nada muda nas tabelas existentes.
+
+### Fora do 10g1
+- **A rota do dia** (10g2).
+- **Moradas nos contactos e nas leads:** não têm morada; entram quando a tiverem.
+- **As zonas por responsável** (§9, «mais tarde»).
+- **Arrastar a morada a partir do mapa** (geocodificação inversa).
+
+### Validação prevista
+- **Unitários:**
+  - a precisão;
+  - o pedido ao Nominatim;
+  - a leitura da resposta;
+  - o tamanho das quadrículas;
+  - a caixa do mapa;
+  - as esperas entre tentativas;
+  - os endereços dos mosaicos;
+  - o ritmo de cada fornecedor.
+- **e2e com um Nominatim falso** (um servidor HTTP local, como «Nominatim próprio»):
+  - o módulo desligado;
+  - a fila cria, localiza, tenta só com o código postal, «Não encontrada» e reaproveita a mesma morada (um só pedido);
+  - a morada mudada;
+  - as falhas e as esperas;
+  - «Só à mão» não faz pedidos;
+  - corrigir à mão e as permissões;
+  - localizar outra vez;
+  - os grupos e os pontos com os filtros;
+  - a lista paginada com pesquisa.
+- **Prova por mutação.**
+- **Navegador:** o mapa com os mosaicos, os grupos, os filtros, a correção e o cartão na ficha, com o Nominatim falso.
+- **O resto, como sempre:**
+  - o tsc e a compilação do frontend;
+  - a base de testes igual ao schema;
+  - o Docker;
+  - o `pnpm audit`.
+
+### Execução do 10g1
+
+- **Feito como planeado:**
+  - o módulo `mapas` (desligado por omissão) com «Só à mão» por omissão, o Nominatim público (só para testes) e o
+    próprio; as definições validadas em conjunto (o endereço do próprio, os mosaicos com `{z}`, `{x}` e `{y}`);
+  - a tabela `MapLocation` (uma por empresa) com a chave da morada calculada na base de dados, para a fila acertar
+    as posições com as moradas num só `UPDATE`;
+  - a fila `maps.geocode` de minuto a minuto, ao ritmo de cada fornecedor (o público: 4 por passagem, 1 por segundo),
+    com a segunda tentativa só pelo código postal e a localidade, o reaproveitamento da mesma morada sem pedido, as
+    esperas crescentes e a paragem quando o fornecedor responde 429 ou 403;
+  - a página `/mapa` (grupos, pontos, filtros, «Perto de mim», a lista «Por localizar» paginada com pesquisa) e o
+    cartão «Mapa» na ficha, com a correção à mão e «Localizar outra vez».
+- **Ajustes durante a execução:**
+  - as fusões de empresas não passam a posição da que desaparece para a que fica (cada empresa só tem uma): o mapa das
+    fusões ganhou a marca «não se move», e o teste estrutural continua a exigir todas as chaves para a empresa;
+  - no browser, dois grupos de quadrículas vizinhas podiam ficar quase no mesmo sítio (um tapava o outro e o número à
+    vista ficava errado): o mapa junta os marcadores a menos de 40 píxeis, somando as empresas;
+  - «Localizar outra vez» sobre uma posição posta à mão pede confirmação (perdia-a sem aviso).
+- **Validação:**
+  - unitários 729/729; e2e 881 (8 testes novos dos mapas, com um Nominatim falso). Uma corrida completa teve 2 falhas:
+    a das fusões (corrigida, acima) e uma corrida no teste dos números de série concorrentes dos equipamentos, que
+    passa sozinha e não toca no código do 10g1;
+  - a base de testes igual ao schema; a migração verificada contra uma base sombra;
+  - prova por mutação: 67 de 67 apanhadas. A última («agrupa sempre», `>=` trocado por `>` no zoom sem grupos) só foi
+    apanhada depois de o teste ganhar duas empresas no mesmo prédio;
+  - browser (o Carlos, comercial, com o Nominatim falso):
+    - os mosaicos da OSM com «© OpenStreetMap», os grupos a dividirem-se ao aproximar, os pontos com a cor do estado
+      e a bolha com a morada e a precisão;
+    - os filtros (estado, só com assistências em aberto);
+    - «Posicionar» a partir da lista, a arrastar o marcador, e a lista a baixar de 2 para 1;
+    - o cartão na ficha: «Precisão: porta», a correção à mão («Posta à mão por Carlos Comercial») e «Localizar outra
+      vez» com a confirmação;
+    - a leitura apenas vê o cartão sem as ações (e a API recusa com 403);
+    - uma empresa nova localizada pela tarefa agendada («1 localizada(s)»), e as definições do módulo;
+  - Docker: as imagens do backend e do frontend constroem;
+  - `pnpm audit`: 5 moderadas e 4 altas. As altas são todas do `ws` 8.23.1 (vem com o socket.io), avisos novos que
+    também estão no master; o Leaflet não traz nenhuma;
+  - não ensaiada numa cópia da base de desenvolvimento (a migração só acrescenta).

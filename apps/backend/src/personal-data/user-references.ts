@@ -101,6 +101,8 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "ChatMessage", field: "deletedById", kind: "AUTHOR" },
   // Fase 10f2: os anexos ficam, como as mensagens.
   { model: "ChatAttachment", field: "uploaderId", kind: "AUTHOR" },
+  // Mapas (Fase 10g1): quem pôs a posição de uma empresa à mão.
+  { model: "MapLocation", field: "setById", kind: "AUTHOR" },
 
   // Da própria pessoa.
   { model: "TimeEntry", field: "userId", kind: "SELF" },

@@ -32,7 +32,9 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // A anonimização de uma lead (Fase 10c2) limpa também os emails da entrada por email.
   leads: ["leads", "dashboard-summary", "agenda", "automation-runs", "email-intake"],
   // Fornecedor marcado ou não: os seletores de fornecedores e os produtos (Fase 5a).
-  companies: ["dashboard-summary", "products"],
+  // A morada muda a posição no mapa (Fase 10g1); a fila e as correções avisam «maps».
+  companies: ["dashboard-summary", "products", "maps"],
+  maps: ["maps"],
   // A anonimização de um contacto (Fase 10c2) leva as leads e limpa os emails e as chamadas.
   contacts: ["dashboard-summary", "leads", "email-messages", "email-intake", "call-records", "duplicates"],
   timeline: ["timeline"],
