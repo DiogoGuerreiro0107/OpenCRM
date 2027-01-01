@@ -6,7 +6,7 @@ import { JobsService } from "../jobs/jobs.service";
 import { JobOutcome } from "../jobs/job-catalog";
 import { TaskWriteChange, TasksService } from "../tasks/tasks.service";
 import { isOpenStatus } from "../tasks/work-item-status";
-import { SERVICE_CASE_TYPE } from "../work-item-types/system-types";
+import { SERVICE_CASE_TYPE, SERVICE_REQUEST_TYPE } from "../work-item-types/system-types";
 import { lockedTransaction } from "../common/locked-transaction";
 import { dayIn } from "../common/time-zone";
 import { foldSearch } from "../common/search-text";
@@ -158,6 +158,7 @@ export class RecurrencesService implements OnModuleInit {
 
       if (!current.recurrenceId) {
         if (current.typeId === SERVICE_CASE_TYPE) throw new BadRequestException("As assistências não se repetem");
+        if (current.typeId === SERVICE_REQUEST_TYPE) throw new BadRequestException("Os pedidos de atendimento não se repetem");
         if (!isOpenStatus(current.status)) throw new BadRequestException("Só uma tarefa em aberto pode começar a repetir-se");
         if (!current.dueDate) throw new BadRequestException("Para se repetir, a tarefa precisa de prazo");
         assertEnd(current.dueDate, 1);

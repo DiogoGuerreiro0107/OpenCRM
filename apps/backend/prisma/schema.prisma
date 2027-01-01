@@ -97,6 +97,7 @@ model User {
   chatMemberships       ChatMember[]                  @relation("ChatMemberUser")
   chatMessages          ChatMessage[]                 @relation("ChatMessageAuthor")
   chatMessagesDeleted   ChatMessage[]                 @relation("ChatMessageDeletedBy")
+  serviceRequestMessages ServiceRequestMessage[]
   chatAttachments       ChatAttachment[]              @relation("ChatAttachmentUploader")
   /// Posições de empresas postas à mão (Fase 10g1).
   mapLocationsSet       MapLocation[]                 @relation("MapLocationSetBy")
@@ -514,6 +515,8 @@ model WorkItem {
   emailIntakes   EmailIntake[]
   /// Dados próprios quando o item é uma assistência (módulo assistencias, Fase 4a).
   serviceCase    ServiceCase?
+  /// Dados próprios quando o item é um pedido de atendimento (módulo atendimento, Fase 10h1).
+  serviceRequest ServiceRequest?
   timeEntries    TimeEntry[]
   /// Coluna interna mantida por trigger (prazo, ou 9999-12-31 sem prazo).
   dueSort        DateTime            @default(dbgenerated("'9999-12-31 00:00:00'::timestamp without time zone"))
@@ -569,6 +572,8 @@ model EmailAccount {
   updatedAt   DateTime          @updatedAt
   messages    EmailMessage[]
   intakeRules EmailIntakeRule[]
+  /// Os pedidos de atendimento respondidos a partir desta caixa (Fase 10h1).
+  serviceRequests ServiceRequest[]
 }
 
 model EmailMessage {
@@ -589,6 +594,8 @@ model EmailMessage {
   company     Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
   attachments Attachment[]
   intake      EmailIntake?
+  /// A mensagem na conversa de um pedido de atendimento (Fase 10h1).
+  serviceRequestMessage ServiceRequestMessage?
   sentAt      DateTime
   /// Conteúdo apagado (Fase 10c2: anonimização ou prazo de conservação). Fica a data, a direção e o messageId.
   redactedAt  DateTime?
@@ -621,6 +628,8 @@ enum EmailIntakeTarget {
   SERVICE_CASE
   LEAD
   TASK
+  /// Pedido de atendimento (módulo atendimento, Fase 10h1).
+  SERVICE_REQUEST
 }
 
 /// Estado de uma mensagem tratada pela entrada por email (Fase 9f).
@@ -1161,6 +1170,8 @@ model ServiceCase {
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   parts            ServicePart[]
+  /// O pedido de atendimento de onde veio (Fase 10h1).
+  serviceRequest   ServiceRequest?
 
   @@index([serialNumber])
   @@index([equipmentId])
@@ -3054,4 +3065,77 @@ model MapLocation {
   @@index([status, nextAttemptAt])
   @@index([latitude, longitude])
   @@index([setById])
+}
+
+// ---------------------------------------------------------------------------------------------- atendimento (Fase 10h1)
+
+/// O canal de um pedido de atendimento e das mensagens (só email no 10h1; os outros no 10h2).
+enum ServiceChannel {
+  EMAIL
+}
+
+/// Uma mensagem da conversa: do cliente, nossa (enviada) ou uma nota interna (nunca sai).
+enum ServiceMessageKind {
+  INBOUND
+  OUTBOUND
+  NOTE
+}
+
+/// De quem se está à espera num pedido em aberto: de nós (a última mensagem é do cliente) ou do cliente.
+enum ServiceAwaiting {
+  US
+  CUSTOMER
+}
+
+/// Pedido de atendimento (Fase 10h1): os dados próprios de um item de trabalho do tipo «Pedido de atendimento». O
+/// estado, o responsável, a prioridade, o contacto e a empresa são os do item de trabalho.
+model ServiceRequest {
+  workItemId      String                  @id
+  workItem        WorkItem                @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  /// Número legível (AT-0001), sequencial (sequência da base de dados).
+  number          Int                     @unique @default(autoincrement())
+  channel         ServiceChannel
+  customerName    String?
+  /// O endereço do cliente no canal (o email, em minúsculas). Vazio depois de anonimizar o contacto.
+  customerAddress String?
+  /// A caixa de onde se responde (a da mensagem que criou o pedido).
+  accountId       String?
+  account         EmailAccount?           @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  awaiting        ServiceAwaiting         @default(US)
+  /// A primeira resposta nossa ao cliente.
+  firstResponseAt DateTime?
+  /// A última mensagem do cliente ou nossa (as notas não contam): a ordem da caixa.
+  lastMessageAt   DateTime                @default(now())
+  /// A assistência em que se converteu (uma só).
+  serviceCaseId   String?                 @unique
+  serviceCase     ServiceCase?            @relation(fields: [serviceCaseId], references: [workItemId], onDelete: SetNull)
+  /// Coluna interna de pesquisa (o nome e o endereço do cliente sem acentos), mantida por trigger.
+  searchText      String                  @default("")
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  messages        ServiceRequestMessage[]
+
+  @@index([lastMessageAt(sort: Desc), workItemId(sort: Desc)])
+  @@index([accountId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+/// Uma mensagem da conversa de um pedido (Fase 10h1). Os emails não se copiam: a mensagem aponta para o email (que
+/// segue a conservação e a anonimização dos emails); só as notas têm o texto aqui. Uma coisa ou a outra (CHECK).
+model ServiceRequestMessage {
+  id             String             @id @default(uuid())
+  requestId      String
+  request        ServiceRequest     @relation(fields: [requestId], references: [workItemId], onDelete: Cascade)
+  kind           ServiceMessageKind
+  channel        ServiceChannel
+  /// Quem escreveu (as nossas e as notas); vazio nas do cliente.
+  authorId       String?
+  author         User?              @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  emailMessageId String?            @unique
+  emailMessage   EmailMessage?      @relation(fields: [emailMessageId], references: [id], onDelete: Cascade)
+  body           String?
+  createdAt      DateTime           @default(now())
+
+  @@index([requestId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([authorId])
 }

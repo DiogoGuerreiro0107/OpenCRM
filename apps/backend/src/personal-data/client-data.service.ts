@@ -8,6 +8,7 @@ import { fromValueColumns } from "../custom-fields/custom-field-values";
 import { delegateOf } from "./user-references";
 import { CLIENT_LINKS, titleOf } from "./client-references";
 import { redactedEmailData } from "./anonymized";
+import { anonymizeRequestCustomers } from "../service-requests/anonymize";
 
 type Db = Prisma.TransactionClient | PrismaService;
 type Finder = { findMany(args: { where: unknown; select: unknown; orderBy?: unknown }): Promise<Array<Record<string, unknown>>> };
@@ -187,7 +188,10 @@ export class ClientDataService {
         select: { id: true, name: true, anonymizedAt: true },
       });
       const customValues = (await tx.customFieldValue.deleteMany({ where: { entityType: "CONTACT", entityId: id } })).count;
-      const emails = await redactEmails(tx, { contactId: id }, now);
+      // Os emails do contacto e os das conversas dos pedidos de atendimento dele (Fase 10h1: o pedido pode ter sido
+      // ligado ao contacto depois de os emails chegarem), e o nome e o endereço do cliente nesses pedidos.
+      const emails = await redactEmails(tx, { OR: [{ contactId: id }, { serviceRequestMessage: { request: { workItem: { contactId: id } } } }] }, now);
+      await anonymizeRequestCustomers(tx, id);
       const calls = (await tx.callRecord.updateMany({ where: { contactId: id }, data: { fromNumber: "", toNumber: "", recordingUrl: null } })).count;
       const timeline = (await tx.timelineEvent.deleteMany({ where: { entityType: "CONTACT", entityId: id } })).count;
       const notifications = (await tx.notification.deleteMany({ where: { entityId: id } })).count;

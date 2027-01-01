@@ -14,7 +14,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   deals: ["deals", "pipelines", "dashboard-summary", "automation-runs"],
   pipelines: ["pipelines", "deals", "dashboard-summary"],
   // Fechar uma tarefa para os cronómetros que corram nela (Fase 4b).
-  tasks: ["tasks", "dashboard-summary", "work-item-types", "agenda", "automation-runs", "service-cases", "time-entries", "maps-route"],
+  // O estado, o responsável e a prioridade de um pedido de atendimento (Fase 10h1) mudam-se pela API das tarefas.
+  tasks: ["tasks", "dashboard-summary", "work-item-types", "agenda", "automation-runs", "service-cases", "time-entries", "maps-route", "service-requests"],
   // Registo de tempo (Fase 4b): cronómetro, registos, totais; acertar e apagar escrevem na timeline.
   "time-entries": ["time-entries", "timeline", "automation-runs", "tasks"],
   // Assistências (Fase 4a): cada uma é uma tarefa; a ficha só recarrega o formulário quando muda de assistência.
@@ -50,7 +51,7 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   // A saída de um colaborador (Fase 10c1) passa o trabalho em curso de muitos tipos para outra pessoa.
   users: [
     "users", "permissions", "time-entries", "leads", "deals", "dashboard-summary", "agenda", "duplicates", "tasks", "service-cases", "task-recurrences",
-    "orders", "proposals", "contracts", "receivables", "email-intake", "api-keys", "webhooks",
+    "orders", "proposals", "contracts", "receivables", "email-intake", "api-keys", "webhooks", "service-requests",
   ],
   // Um administrador ligou/desligou um módulo: menu, rotas e dashboard de todas as sessões atualizam-se.
   modules: ["modules", "dashboard-summary", "agenda"],
@@ -65,7 +66,7 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   webhooks: ["webhooks"],
   // Um administrador mudou permissões: os botões de todas as sessões ajustam-se sem recarregar.
   // Os âmbitos de leitura (Fase 10b1) mudam o que as listas mostram.
-  permissions: ["permissions", "products", "leads", "deals", "dashboard-summary", "agenda", "duplicates", "tasks", "service-cases", "task-recurrences", "time-entries"],
+  permissions: ["permissions", "products", "leads", "deals", "dashboard-summary", "agenda", "duplicates", "tasks", "service-cases", "task-recurrences", "time-entries", "service-requests"],
   // Catálogo de produtos (Fase 5a).
   // Os fornecedores dos produtos mudam as sugestões de compra (Fase 6c).
   products: ["products", "stock", "purchase-suggestions"],
@@ -109,6 +110,8 @@ const KEYS_BY_RESOURCE: Record<string, string[]> = {
   "purchase-orders": ["purchase-orders", "purchase-suggestions", "timeline", "products", "stock", "orders", "tasks", "agenda"],
   // Chat (Fase 10f1): o servidor só avisa os membros de cada conversa (sem conteúdo); pedem-se as conversas e as mensagens.
   chat: ["chat"],
+  // Atendimento (Fase 10h1): um pedido novo, uma mensagem (recebida, enviada, nota) ou a conversão numa assistência.
+  "service-requests": ["service-requests", "tasks", "agenda", "dashboard-summary", "service-cases", "timeline", "email-intake"],
 };
 
 /** Junta rajadas de eventos (ex.: uma automação + o pedido que a causou) num só refrescamento. */

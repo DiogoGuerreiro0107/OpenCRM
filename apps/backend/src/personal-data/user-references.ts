@@ -54,6 +54,7 @@ export const USER_REFERENCES: UserReference[] = [
   // Quem fez: fica, como rasto.
   { model: "TimelineEvent", field: "userId", kind: "AUTHOR" },
   { model: "EmailIntake", field: "actorId", kind: "AUTHOR" },
+  { model: "ServiceRequestMessage", field: "authorId", kind: "AUTHOR" },
   { model: "FieldSetting", field: "updatedById", kind: "AUTHOR" },
   { model: "FormulaFunction", field: "updatedById", kind: "AUTHOR" },
   { model: "FieldRuleRun", field: "startedById", kind: "AUTHOR" },

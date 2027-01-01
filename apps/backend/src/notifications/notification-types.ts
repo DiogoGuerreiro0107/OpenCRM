@@ -88,6 +88,12 @@ export const NOTIFICATION_TYPES = {
     inApp: true,
     email: false,
   },
+  SERVICE_REQUEST_REPLY: {
+    label: "Respostas nos meus pedidos de atendimento",
+    description: "O cliente respondeu num pedido de atendimento de que sou responsável (também quando reabre um pedido resolvido).",
+    inApp: true,
+    email: false,
+  },
 } as const satisfies Record<string, NotificationTypeDef>;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
@@ -98,9 +104,10 @@ export const isNotificationType = (value: unknown): value is NotificationType =>
   typeof value === "string" && Object.prototype.hasOwnProperty.call(NOTIFICATION_TYPES, value);
 
 /** Ligações na aplicação para um registo (as fichas que existem; negócios e leads só têm a lista). */
-export function entityLink(entityType: string, id: string, opts: { serviceCase?: boolean } = {}): string {
+export function entityLink(entityType: string, id: string, opts: { serviceCase?: boolean; serviceRequest?: boolean } = {}): string {
   switch (entityType) {
     case "WORK_ITEM":
+      if (opts.serviceRequest) return `/atendimento/${id}`;
       return opts.serviceCase ? `/assistencias/${id}` : `/tarefas?abrir=${id}`;
     case "PROPOSAL":
       return `/propostas/${id}`;

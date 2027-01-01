@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Task, TaskPriority, TaskStatus } from "@opencrm/shared-types";
 import { createTask, deleteTask, updateTask } from "@/lib/tasks-api";
 import { listWorkItemTypes } from "@/lib/work-item-types-api";
+import { SERVICE_REQUEST_TYPE } from "@/lib/useServiceCaseRoute";
 import { TASK_STATUS_LABELS, categoryForStatus } from "./task-labels";
 import { STEP_CATEGORY_LABELS } from "@/lib/workflows-api";
 import { errorMessage } from "@/lib/errors";
@@ -122,7 +123,11 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
   const proposal = task ? task.proposal : fromProposal;
 
   // Tipos ativos para escolher; o da tarefa mantém-se na lista mesmo que tenha sido desativado.
-  const { data: activeTypes = [] } = useQuery({ queryKey: ["work-item-types", "active"], queryFn: () => listWorkItemTypes(true), enabled: open });
+  const { data: allActiveTypes = [] } = useQuery({ queryKey: ["work-item-types", "active"], queryFn: () => listWorkItemTypes(true), enabled: open });
+  // Os pedidos de atendimento (Fase 10h1) só nascem no atendimento e não mudam de tipo: o tipo fica fixo num pedido e
+  // não se oferece nas outras tarefas.
+  const isRequest = task?.typeId === SERVICE_REQUEST_TYPE;
+  const activeTypes = isRequest ? allActiveTypes : allActiveTypes.filter((t) => t.id !== SERVICE_REQUEST_TYPE);
   const typeOptions = task && !activeTypes.some((t) => t.id === task.typeId) ? [...activeTypes, { ...task.type, active: false }] : activeTypes;
   const typeValue = form.typeId || activeTypes.find((t) => t.isDefault)?.id || "TAREFA";
   // Num tipo com passos escolhe-se o passo (o estado vem dele); o passo escolhido só vale se for deste tipo.
@@ -143,7 +148,7 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
       : null;
 
   // As assistências não se repetem (os dados delas não se copiam).
-  const showRecurrence = recurrencesOn && typeValue !== "ASSISTENCIA";
+  const showRecurrence = recurrencesOn && typeValue !== "ASSISTENCIA" && typeValue !== SERVICE_REQUEST_TYPE;
   const recurrenceIssue = showRecurrence ? recurrenceProblem(recurrence, form.dueDate) : null;
 
   function invalidate() {
@@ -277,7 +282,7 @@ export function TaskDialog({ open, onClose, task, defaultDueDate, defaultTypeId,
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2">
             <Label htmlFor="type">Tipo</Label>
-            <Select id="type" value={typeValue} onChange={handleChange("typeId")}>
+            <Select id="type" value={typeValue} onChange={handleChange("typeId")} disabled={isRequest}>
               {typeOptions.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}

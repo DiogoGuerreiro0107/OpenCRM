@@ -7,7 +7,7 @@ import type { SettingField } from "../extensions/settings";
  * Este ficheiro é a fonte de verdade de QUE módulos existem; a base de dados (`ModuleSetting`) só guarda SE estão
  * ativos. Módulo sem linha na base = `defaultEnabled`. Ver docs/plano-fase-0-fundacoes.md.
  */
-export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias" | "ponto" | "chat" | "mapas";
+export type ModuleId = "leads" | "deals" | "email" | "zadarma" | "automations" | "assistencias" | "produtos" | "stock" | "encomendas" | "compras" | "faturacao" | "propostas" | "equipamentos" | "contratos" | "sla" | "recorrentes" | "checklists" | "entrada-email" | "cobrancas" | "aprovacoes" | "listas-precos" | "devolucoes" | "devolucoes-fornecedor" | "ferias" | "ponto" | "chat" | "mapas" | "atendimento";
 
 export interface ModuleManifest {
   id: ModuleId;
@@ -560,6 +560,16 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         maxLength: 60,
       },
     ],
+  },
+  {
+    id: "atendimento",
+    label: "Atendimento",
+    description:
+      "A caixa dos pedidos dos clientes: cada email que uma regra da entrada por email manda para o atendimento abre um pedido, com a conversa, as respostas do cliente a juntarem-se sozinhas, as respostas e as notas internas escritas no CRM, os modelos de email e a conversão em assistência.",
+    dependsOn: ["entrada-email"],
+    // Envia emails aos clientes em nome da empresa: liga-se quando se quiser usar.
+    defaultEnabled: false,
+    permissions: ["data:dailyWork:write", "net:egress:configured"],
   },
 ];
 
