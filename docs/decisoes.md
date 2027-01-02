@@ -2290,3 +2290,37 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
   dados.
 - **Fora, de propósito:** parar o relógio à espera do cliente, políticas por canal, várias equipas ou filas, regras de
   atribuição por canal ou por etiqueta, e etiquetas postas pelas regras ou pelas automações.
+
+## Fase 10h4: atendimento — métricas e conversões (2027-01-02)
+
+- **Os indicadores contam o que quem lê vê na caixa:** os pedidos dos responsáveis do seu âmbito e os por atribuir. O
+  filtro da pessoa escolhe dentro disso (pelo responsável atual, não por quem respondeu).
+- **A primeira resposta é a primeira resposta escrita ao cliente** (`firstResponseAt`), nos pedidos respondidos no
+  período. Os prazos de resposta continuam a medir a saída de «Novo» (`respondedAt`, como no 10h3): são duas coisas
+  diferentes e mostram-se separadas.
+- **Os números «agora»** (em aberto, à espera, por atribuir, em risco e em atraso) não dependem do período; os restantes
+  contam pela data em que aconteceram (entrada, resolução, primeira resposta, criação do que se converteu).
+- **A média e a mediana vêm lado a lado:** um pedido esquecido durante semanas estraga a média; a mediana diz o normal.
+- **As peças comuns das páginas de indicadores** (o período, os números, as barras) passam a um componente partilhado,
+  usado pelas assistências e pelo atendimento.
+- **Converter em lead e em encomenda são endpoints próprios**, como a assistência: cada um com a sua permissão (quem
+  escreve nas leads, nas encomendas) além da escrita no trabalho do dia, que o pedido também muda (a nota, resolver).
+- **A lead e a encomenda criam-se pelos serviços de sempre:** as regras dos campos, as automações («Primeiro contacto da
+  lead») e os webhooks (`lead.created`, `order.created`) valem sem nada de especial. Uma regra que recuse o valor recusa a
+  conversão, sem deixar nada a meio.
+- **Os dados da lead:** o tipo segue o modo das leads (em «os dois», empresa se o pedido tem empresa); o email é o do
+  pedido quando se responde por email, senão o do contacto; o telefone é o do pedido, senão o do contacto; a origem é
+  «Atendimento»; as observações levam o código, o título e o que o cliente escreveu primeiro.
+- **A encomenda precisa de cliente:** um pedido sem empresa nem contacto não se converte (a razão diz o que falta). Fica
+  um rascunho sem linhas; as linhas põem-se na encomenda.
+- **O responsável do que se cria:** o escolhido (um utilizador ativo); sem escolha, o do pedido se ainda está ativo,
+  senão quem converte.
+- **Uma de cada por pedido, e apagar desliga:** um pedido pode ter uma assistência, uma lead e uma encomenda. Apagar a
+  lead ou o rascunho deixa o pedido converter-se outra vez.
+- **Uma lead pode vir de vários pedidos:** juntar leads duplicadas passa os pedidos para a lead que fica (a ligação é do
+  pedido, por isso continua a haver no máximo uma lead por pedido). A encomenda e a assistência continuam únicas.
+- **Dados pessoais:** a exportação dos dados de uma lead lista os pedidos de onde veio, para se reverem à mão, como as
+  tarefas; anonimizar a lead não mexe nos pedidos (o cliente do pedido segue o contacto e o prazo de conservação, como
+  no 10h1).
+- **As leads não têm página própria:** a ligação do pedido leva à lista das leads, com o nome da lead.
+- **Fora, de propósito:** gráficos ao longo do tempo, exportar os indicadores, e converter em proposta ou em negócio.

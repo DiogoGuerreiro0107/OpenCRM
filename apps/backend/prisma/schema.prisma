@@ -800,6 +800,8 @@ model Lead {
   updatedAt       DateTime      @updatedAt
   workItems       WorkItem[]
   emailIntakes    EmailIntake[]
+  /// Os pedidos de atendimento de onde veio (Fase 10h4; mais do que um depois de juntar duplicados).
+  serviceRequests ServiceRequest[]
 
   @@index([responsavelId])
   @@index([status])
@@ -1403,6 +1405,8 @@ model SalesOrder {
   approvals         ApprovalRequest[]
   /// Devoluções do cliente (Fase 9j1).
   returns           CustomerReturn[]
+  /// O pedido de atendimento de onde veio (Fase 10h4).
+  serviceRequest    ServiceRequest?
 
   @@index([status, createdAt])
   @@index([createdAt, id])
@@ -3128,6 +3132,12 @@ model ServiceRequest {
   /// A assistência em que se converteu (uma só).
   serviceCaseId   String?                 @unique
   serviceCase     ServiceCase?            @relation(fields: [serviceCaseId], references: [workItemId], onDelete: SetNull)
+  /// A lead e a encomenda (rascunho) em que se converteu (Fase 10h4; uma de cada; apagá-las desliga). A lead não é única:
+  /// juntar leads duplicadas junta também os pedidos de onde vieram.
+  leadId          String?
+  lead            Lead?                   @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  orderId         String?                 @unique
+  order           SalesOrder?             @relation(fields: [orderId], references: [id], onDelete: SetNull)
   /// Por atribuir desde (Fase 10h3): fica com quem o recebeu até alguém ficar com ele; vazio = atribuído.
   queuedAt         DateTime?
   /// Prazos (Fase 10h3, as políticas de SLA do 9c): a política dos pedidos no momento da criação, e os prazos contados da criação.
@@ -3155,6 +3165,7 @@ model ServiceRequest {
   @@index([slaPolicyId])
   @@index([responseDueAt])
   @@index([resolutionDueAt])
+  @@index([leadId])
 }
 
 /// A equipa do atendimento (Fase 10h3): quem recebe pedidos na atribuição rotativa e é avisado dos por atribuir.

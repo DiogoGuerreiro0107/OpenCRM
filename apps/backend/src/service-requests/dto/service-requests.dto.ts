@@ -1,6 +1,6 @@
 import { Transform } from "class-transformer";
-import { IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
-import { WorkItemPriority } from "@prisma/client";
+import { IsBoolean, IsDateString, IsEmail, IsEnum, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { ServiceChannel, WorkItemPriority } from "@prisma/client";
 import { PageQueryDto } from "../../common/pagination";
 import { MANUAL_CHANNELS, ManualChannel, MAX_MESSAGE, MAX_NOTE, MAX_REPLY, MAX_TITLE, REQUEST_VIEWS, RequestView } from "../request-rules";
 
@@ -57,6 +57,25 @@ export class ConvertServiceRequestDto {
   @IsOptional()
   @IsBoolean()
   resolve?: boolean;
+}
+
+/** Os indicadores (Fase 10h4): o período [from, to), a pessoa (o responsável) e o canal. */
+export class ServiceRequestIndicatorsQueryDto {
+  @IsOptional()
+  @IsDateString({}, { message: "Data inválida" })
+  from?: string;
+
+  @IsOptional()
+  @IsDateString({}, { message: "Data inválida" })
+  to?: string;
+
+  @IsOptional()
+  @IsUUID("all", { message: "Pessoa inválida" })
+  assigneeId?: string;
+
+  @IsOptional()
+  @IsEnum(ServiceChannel, { message: "Canal desconhecido" })
+  channel?: ServiceChannel;
 }
 
 /** Um pedido registado à mão (Fase 10h2): telefone ou balcão. */

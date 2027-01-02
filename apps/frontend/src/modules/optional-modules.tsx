@@ -477,6 +477,7 @@ export const serviceRequestsModule: FrontendModule = {
   ],
   routes: [
     { path: "/atendimento", page: ServiceRequestsPage },
+    { path: "/atendimento/indicadores", page: lazy(() => import("@/pages/service-requests/ServiceRequestIndicatorsPage").then((m) => ({ default: m.ServiceRequestIndicatorsPage }))) },
     { path: "/atendimento/:id", page: ServiceRequestsPage },
     { path: "/configuracoes/atendimento", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/ServiceRequestsSettingsPage").then((m) => ({ default: m.ServiceRequestsSettingsPage }))) },
   ],

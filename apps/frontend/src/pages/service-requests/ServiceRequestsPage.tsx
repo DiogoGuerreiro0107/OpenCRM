@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { NavLink, useNavigate, useParams } from "react-router-dom";
+import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import type { ServiceRequest, ServiceRequestView } from "@opencrm/shared-types";
 import { customerLabel, listServiceRequests, VIEW_LABELS, VIEWS } from "@/lib/service-requests-api";
 import { LoadMore, useDebounced, usePagedList } from "@/lib/pagination";
@@ -87,11 +87,16 @@ export function ServiceRequestsPage() {
         <div className="space-y-2 border-b border-border p-3">
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-lg font-semibold">Atendimento</h1>
-            {canWrite && (
-              <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
-                Novo pedido
+            <div className="flex gap-2">
+              <Button asChild size="sm" variant="outline">
+                <Link to="/atendimento/indicadores">Indicadores</Link>
               </Button>
-            )}
+              {canWrite && (
+                <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
+                  Novo pedido
+                </Button>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="Separadores">
             {views.map((v) => (

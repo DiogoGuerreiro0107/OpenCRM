@@ -15,10 +15,10 @@ describe("ligações dos contactos e das leads (Fase 10c2)", () => {
     for (const link of CLIENT_LINKS) expect({ link: linkKey(link), owner: inSchema.find((x) => x.key === linkKey(link))!.owner }).toEqual({ link: linkKey(link), owner: link.owner });
   });
 
-  it("os campos do título existem no modelo", () => {
+  it("os campos do título e a chave existem no modelo", () => {
     for (const link of CLIENT_LINKS) {
       const fields = models.find((m) => m.name === link.model)!.fields.map((f) => f.name);
-      for (const f of link.titleFields) expect({ link: linkKey(link), f, ok: fields.includes(f) }).toEqual({ link: linkKey(link), f, ok: true });
+      for (const f of [...link.titleFields, link.idField ?? "id"]) expect({ link: linkKey(link), f, ok: fields.includes(f) }).toEqual({ link: linkKey(link), f, ok: true });
     }
   });
 

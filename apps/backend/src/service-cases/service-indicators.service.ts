@@ -17,6 +17,16 @@ function currentMonth(now = new Date()) {
   return { from: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), to: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)) };
 }
 
+/** O período [from, to) dos indicadores: por omissão o mês corrente; o fim depois do início; no máximo 10 anos. */
+export function indicatorPeriod(query: { from?: string; to?: string }) {
+  const fallback = currentMonth();
+  const from = query.from ? new Date(query.from) : fallback.from;
+  const to = query.to ? new Date(query.to) : fallback.to;
+  if (to <= from) throw new BadRequestException("O fim do período tem de ser depois do início");
+  if (to.getTime() - from.getTime() > MAX_PERIOD_DAYS * 86_400_000) throw new BadRequestException("Período demasiado longo (máximo 10 anos)");
+  return { from, to };
+}
+
 /**
  * Indicadores das assistências (Fase 4c, docs/plano-fase-4-assistencias.md), num período [from, to) e, opcionalmente,
  * para uma pessoa (responsável das assistências; no tempo, o técnico que o registou).
@@ -31,11 +41,7 @@ export class ServiceIndicatorsService {
 
   /** Só as assistências que a pessoa vê (Fase 10b2); o filtro do responsável escolhe dentro delas. */
   async indicators(query: ServiceIndicatorsQueryDto, viewer?: Viewer) {
-    const fallback = currentMonth();
-    const from = query.from ? new Date(query.from) : fallback.from;
-    const to = query.to ? new Date(query.to) : fallback.to;
-    if (to <= from) throw new BadRequestException("O fim do período tem de ser depois do início");
-    if (to.getTime() - from.getTime() > MAX_PERIOD_DAYS * 86_400_000) throw new BadRequestException("Período demasiado longo (máximo 10 anos)");
+    const { from, to } = indicatorPeriod(query);
     const assignee = query.assigneeId ? Prisma.sql`AND w."assigneeId" = ${query.assigneeId}` : Prisma.empty;
     const owners = await this.scopes.workItemOwners(viewer);
     const scope = inAssignees(`w."assigneeId"`, owners);
