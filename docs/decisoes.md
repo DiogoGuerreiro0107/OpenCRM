@@ -2198,3 +2198,58 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
 - **Anonimizar um contacto** apaga o nome e o endereço do cliente nos pedidos dele e limpa os emails da conversa,
   também os que chegaram antes de o pedido estar ligado ao contacto. Sem endereço, o pedido já não se responde.
 - **O módulo depende da entrada por email** (as regras são a porta de entrada) e fica desligado por omissão.
+
+## Fase 10h2: atendimento — outros canais (2027-01-01)
+
+- **O contrato `ChannelProvider` fixa-se agora, pela regra de dois (email e WhatsApp).**
+  - Cada canal sabe enviar (`send`) e o que fazer depois de gravada a resposta (`afterSave`); o serviço do atendimento
+    só fala com o contrato.
+  - O email é o código do 10h1, sem mudar o comportamento.
+  - Uma suite de conformidade corre os dois contra serviços falsos. A regra é a da base de dados: cada mensagem tem um
+    email ou um texto.
+- **O canal por onde o pedido entrou não é o canal por onde se responde.**
+  - Um pedido de WhatsApp responde-se por WhatsApp; os outros, por email, se se souber o email do cliente.
+  - Sem nenhum dos dois (uma chamada perdida, um pedido ao balcão sem email), o pedido só tem notas: liga-se ao cliente
+    e deixa-se nota. Responder dá `400` com a razão.
+  - `customerAddress` é o endereço do canal de resposta; a coluna nova `customerPhone` guarda o telefone e entra na
+    pesquisa.
+- **O CRM não fala com o WAHA: o n8n passa as mensagens nos dois sentidos, pela API pública.**
+  - Entrar: `POST /api/v1/whatsapp/messages`, idempotente pelo id da mensagem.
+  - Sair: responder põe a mensagem na fila e dispara o webhook `service_request.whatsapp_reply`, só com os ids (o texto
+    lê-se na API com a chave, como manda a E0). O n8n envia e confirma o resultado.
+  - Há também uma lista das que estão por enviar, para quem prefira ir buscá-las.
+  - Assim o CRM não guarda credenciais do WAHA e a ligação ao WhatsApp continua onde já está.
+- **Ao contrário do email, a falha do WhatsApp chega depois.** A resposta fica gravada «a enviar», e um «não saiu»
+  chega mais tarde, com a razão e «Tentar outra vez».
+  - Não se pode fazer como no email (`502` e nada gravado) porque o envio não é feito pelo CRM.
+  - O pedido passa a «à espera do cliente» logo ao responder.
+  - Os resultados: um repetido não muda nada, «enviada» depois de «não saiu» conta (o envio atrasado), e nada volta
+    atrás de «enviada».
+- **Uma mensagem de WhatsApp junta-se ao pedido mais recente do número** se estiver em aberto, ou resolvido há menos de
+  7 dias (e então reabre). Senão abre um pedido novo.
+  - O WhatsApp não tem fios de conversa como o email: sem este corte, uma mensagem de meses depois reabria um assunto
+    antigo.
+  - O fechado (lixo) nunca recebe mensagens novas.
+- **Dois âmbitos novos e separados:** `service-requests:write` (o formulário) e `whatsapp:relay` (o n8n). A chave do
+  formulário do site não entra nas conversas nem lê as respostas a enviar.
+- **Os pedidos que entram pela API ficam para quem criou a chave**, como as leads («uma chave não é uma pessoa»). As
+  chamadas perdidas ficam para o responsável escolhido nas definições do atendimento. A fila por atribuir continua
+  para o 10h3.
+- **As definições das extensões ganham o tipo `user`:** um seletor de utilizadores, validado contra os utilizadores
+  ativos ao gravar. Um responsável desativado depois disso não recebe pedidos: a sincronização conta-os como «sem
+  pedido».
+- **A chamada perdida** é uma chamada recebida que não foi atendida, com número.
+  - Só cria pedidos com a opção ligada e um responsável ativo.
+  - Junta-se ao pedido de telefone em aberto do mesmo número; um resolvido não reabre, abre-se outro.
+  - Falhar um pedido nunca para a sincronização das chamadas.
+- **As mensagens sem email guardam o texto na conversa** (não há email de onde o ler).
+  - Para isso: o id externo (único por canal), o estado de envio e a data em que o texto se apagou.
+  - Anonimizar o contacto apaga-o, com o telefone e o endereço do cliente. Uma resposta por enviar passa a «não saiu».
+  - A exportação do contacto inclui-as.
+  - Há um prazo de conservação próprio, «Mensagens do atendimento» (mínimo 90 dias, só com o módulo ligado). Os
+    emails seguem o prazo dos emails, e as notas internas ficam, como no 10h1.
+- **O pedido à mão** (telefone, balcão) é registado por quem atende, com o que o cliente pediu como primeira mensagem
+  (marcada com quem a registou). Sem contacto nem empresa escolhidos, o CRM procura-os pelo email ou pelo telefone, como
+  nas entradas pela API.
+- **Fora, de propósito:** anexos e fotografias do WhatsApp, juntar pedidos de canais diferentes do mesmo cliente, e o
+  CRM a falar diretamente com o WAHA.

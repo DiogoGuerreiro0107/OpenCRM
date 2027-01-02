@@ -3,7 +3,8 @@
  * formulário, valida e guarda (os segredos cifrados). Funções puras; o serviço está em extension-settings.service.ts.
  */
 
-export type SettingType = "text" | "secret" | "select" | "boolean";
+/** `user`: um utilizador ativo do CRM (o id), escolhido num seletor (Fase 10h2). */
+export type SettingType = "text" | "secret" | "select" | "boolean" | "user";
 
 export interface SettingField {
   key: string;
@@ -22,7 +23,8 @@ export interface SettingField {
 export type SettingValue = string | boolean | null;
 
 const KEY = /^[a-z][A-Za-z0-9]{0,39}$/;
-const TYPES: readonly SettingType[] = ["text", "secret", "select", "boolean"];
+const TYPES: readonly SettingType[] = ["text", "secret", "select", "boolean", "user"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FIELD_KEYS = new Set(["key", "label", "description", "type", "required", "options", "default", "maxLength"]);
 export const DEFAULT_MAX_LENGTH = 500;
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -43,7 +45,7 @@ export function settingFieldsErrors(at: string, value: unknown, permissions: unk
     else seen.add(f.key);
     if (!isText(f.label, 80)) errors.push(`${where}.label tem de ter texto (até 80 caracteres)`);
     if (f.description !== undefined && !isText(f.description, 300)) errors.push(`${where}.description tem de ter texto (até 300 caracteres)`);
-    if (!TYPES.includes(f.type as SettingType)) return errors.push(`${where}.type tem de ser text, secret, select ou boolean`);
+    if (!TYPES.includes(f.type as SettingType)) return errors.push(`${where}.type tem de ser text, secret, select, boolean ou user`);
     if (f.required !== undefined && typeof f.required !== "boolean") errors.push(`${where}.required tem de ser verdadeiro ou falso`);
     if (f.maxLength !== undefined && !(Number.isInteger(f.maxLength) && (f.maxLength as number) >= 1 && (f.maxLength as number) <= 5000)) {
       errors.push(`${where}.maxLength tem de ser um inteiro de 1 a 5000`);
@@ -67,6 +69,7 @@ export function settingFieldsErrors(at: string, value: unknown, permissions: unk
       if (f.default !== undefined) errors.push(`${where}.default não se usa num segredo`);
       if (!(Array.isArray(permissions) && permissions.includes("secrets:own"))) errors.push(`${where}: um segredo exige a permissão secrets:own`);
     }
+    if (f.type === "user" && f.default !== undefined) errors.push(`${where}.default não se usa num utilizador`);
     if (f.type === "text" && f.default !== undefined && typeof f.default !== "string") errors.push(`${where}.default tem de ser texto`);
     if (f.type === "boolean" && f.default !== undefined && typeof f.default !== "boolean") errors.push(`${where}.default tem de ser verdadeiro ou falso`);
   });
@@ -116,6 +119,10 @@ export function validateSettingsPatch(fields: SettingField[], patch: unknown, cu
     } else if (field.type === "select") {
       if (typeof value !== "string" || !field.options!.some((o) => o.value === value)) errors.push(`${field.label}: escolhe uma das opções`);
       else changes[key] = value;
+    } else if (field.type === "user") {
+      // O formato aqui; que é um utilizador ativo, o serviço confirma na base de dados.
+      if (typeof value !== "string" || !UUID.test(value)) errors.push(`${field.label}: escolhe um utilizador`);
+      else changes[key] = value.toLowerCase();
     } else {
       const max = field.maxLength ?? DEFAULT_MAX_LENGTH;
       if (typeof value !== "string") errors.push(`${field.label}: tem de ser texto`);

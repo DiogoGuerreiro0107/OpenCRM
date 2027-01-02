@@ -3,9 +3,13 @@ import { NavLink, useNavigate, useParams } from "react-router-dom";
 import type { ServiceRequest, ServiceRequestView } from "@opencrm/shared-types";
 import { customerLabel, listServiceRequests, VIEW_LABELS, VIEWS } from "@/lib/service-requests-api";
 import { LoadMore, useDebounced, usePagedList } from "@/lib/pagination";
+import { useCanWrite } from "@/lib/useCanWrite";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ServiceRequestView as RequestView } from "./ServiceRequestView";
+import { ChannelIcon } from "./ChannelIcon";
+import { NewServiceRequestDialog } from "./NewServiceRequestDialog";
 
 const LISBON = "Europe/Lisbon";
 
@@ -25,6 +29,7 @@ function RequestRow({ r }: { r: ServiceRequest }) {
       className={({ isActive }) => cn("block rounded-md p-2 text-sm hover:bg-muted", isActive && "bg-muted")}
     >
       <span className="flex items-baseline gap-2">
+        <ChannelIcon channel={r.channel} className="self-center" />
         <span className="shrink-0 font-mono text-xs text-muted-foreground">{r.code}</span>
         <span className={cn("truncate", waiting ? "font-semibold" : "font-medium")}>{r.title}</span>
         <span className="ml-auto shrink-0 text-xs text-muted-foreground">{whenShort(r.lastMessageAt)}</span>
@@ -39,13 +44,15 @@ function RequestRow({ r }: { r: ServiceRequest }) {
 }
 
 /**
- * Atendimento (Fase 10h1): à esquerda a caixa (separadores, «só os meus», pesquisa), à direita o pedido aberto
+ * Atendimento (Fases 10h1 e 10h2): à esquerda a caixa (separadores, «só os meus», pesquisa, «Novo pedido»), à direita o pedido aberto
  * (`/atendimento/:id`) com a conversa e o painel do pedido. A caixa, a conversa e o painel só cabem lado a lado em
  * ecrãs largos (2xl); abaixo disso, com um pedido aberto, a caixa esconde-se («← Pedidos» volta a ela).
  */
 export function ServiceRequestsPage() {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
+  const canWrite = useCanWrite("dailyWork");
+  const [creating, setCreating] = useState(false);
   const [view, setView] = useState<ServiceRequestView>("OPEN");
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState("");
@@ -58,7 +65,14 @@ export function ServiceRequestsPage() {
     <div className="-m-6 flex h-[calc(100%+3rem)] min-h-0">
       <section className={cn("flex w-full min-h-0 flex-col border-r border-border bg-background 2xl:w-96", id && "hidden 2xl:flex")} aria-label="Pedidos">
         <div className="space-y-2 border-b border-border p-3">
-          <h1 className="text-lg font-semibold">Atendimento</h1>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-lg font-semibold">Atendimento</h1>
+            {canWrite && (
+              <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
+                Novo pedido
+              </Button>
+            )}
+          </div>
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="Separadores">
             {VIEWS.map((v) => (
               <button
@@ -99,10 +113,19 @@ export function ServiceRequestsPage() {
           <RequestView key={id} id={id} onBack={() => navigate("/atendimento")} />
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
-            Escolhe um pedido à esquerda. Os pedidos entram pelas regras da entrada por email com o destino «Pedido de atendimento».
+            Escolhe um pedido à esquerda. Os pedidos entram pelas regras da entrada por email, pelo WhatsApp e pelo formulário do site (a API pública), pelas chamadas perdidas, ou registam-se à mão em «Novo pedido».
           </div>
         )}
       </section>
+      {creating && (
+        <NewServiceRequestDialog
+          onClose={() => setCreating(false)}
+          onCreated={(r) => {
+            setCreating(false);
+            navigate(`/atendimento/${r.id}`);
+          }}
+        />
+      )}
     </div>
   );
 }

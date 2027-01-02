@@ -1,4 +1,5 @@
-import { BusinessArea, CompanySource, CompanyStatus, LeadKind, LeadStatus, PreferredChannel, ProductUnit, SalesOrderStatus } from "@prisma/client";
+import { BusinessArea, CompanySource, CompanyStatus, LeadKind, LeadStatus, PreferredChannel, ProductUnit, SalesOrderStatus, ServiceChannel, WorkItemStatus } from "@prisma/client";
+import { MAX_MESSAGE, MAX_TITLE } from "../service-requests/request-rules";
 import { MAX_API_ORDER_LINES } from "./dto/v1-orders.dto";
 import { API_ERROR_CODES } from "./v1-error.filter";
 import { API_SCOPES } from "./scopes";
@@ -78,7 +79,16 @@ export const OPENAPI_SPEC = {
   },
   servers: [{ url: "/", description: "O endereço do teu CRM (ex.: http://192.168.1.10:3000)" }],
   security: [{ apiKey: [] }],
-  tags: [{ name: "Geral" }, { name: "Empresas" }, { name: "Contactos" }, { name: "Leads" }, { name: "Produtos" }, { name: "Encomendas" }],
+  tags: [
+    { name: "Geral" },
+    { name: "Empresas" },
+    { name: "Contactos" },
+    { name: "Leads" },
+    { name: "Produtos" },
+    { name: "Encomendas" },
+    { name: "Atendimento" },
+    { name: "WhatsApp" },
+  ],
   paths: {
     "/api/v1/ping": {
       get: {
@@ -184,6 +194,106 @@ export const OPENAPI_SPEC = {
           "409": errorResponse(
             "Pedido igual ainda em curso, ou `external_id` já usado por esta chave (`conflict`; o id existente vem em `details.existing_id`).",
           ),
+          "422": errorResponse("`Idempotency-Key` já usado com um pedido diferente (`idempotency_key_reuse`)."),
+          ...COMMON_ERRORS,
+        },
+      },
+    },
+    "/api/v1/service-requests": {
+      post: {
+        operationId: "createServiceRequest",
+        tags: ["Atendimento"],
+        summary: "Cria um pedido de atendimento (ex.: formulário do site). Só existe com o módulo do Atendimento ligado.",
+        description:
+          "O pedido entra pelo canal `FORM`, para quem criou a chave (avisado), com a mensagem como primeira da conversa. " +
+          "O contacto e a empresa vêm do email, ou do telefone. Responde-se por email, se o cliente o deu.",
+        security: [{ apiKey: ["service-requests:write"] }],
+        parameters: [idempotencyHeader],
+        requestBody: { required: true, content: json(ref("ServiceRequestCreate")) },
+        responses: {
+          "201": {
+            description: "Criado (ou repetição de um pedido já feito, com o cabeçalho `Idempotent-Replayed: true`).",
+            headers: { "Idempotent-Replayed": { description: "`true` numa repetição.", schema: { type: "string" } } },
+            content: json(single("ServiceRequest")),
+          },
+          "400": errorResponse("Corpo inválido, sem email nem telefone, ou `Idempotency-Key` em falta/inválido (`invalid_request`)."),
+          "404": errorResponse("Módulo do Atendimento desligado (`not_found`)."),
+          "409": errorResponse("Pedido igual ainda em curso (`conflict`)."),
+          "422": errorResponse("`Idempotency-Key` já usado com um pedido diferente (`idempotency_key_reuse`)."),
+          ...COMMON_ERRORS,
+        },
+      },
+    },
+    "/api/v1/whatsapp/messages": {
+      post: {
+        operationId: "receiveWhatsAppMessage",
+        tags: ["WhatsApp"],
+        summary: "Entrega uma mensagem que chegou ao WhatsApp (o n8n com o WAHA). Só com o módulo do Atendimento ligado.",
+        description:
+          "Junta-se ao pedido de WhatsApp mais recente do número, se estiver em aberto ou resolvido há menos de 7 dias " +
+          "(reabre-o); senão abre um pedido novo para quem criou a chave. O mesmo `external_id` outra vez devolve a " +
+          "mensagem que já existe (`duplicate: true`), sem a juntar de novo.",
+        security: [{ apiKey: ["whatsapp:relay"] }],
+        parameters: [{ ...idempotencyHeader, required: false }],
+        requestBody: { required: true, content: json(ref("WhatsAppInbound")) },
+        responses: {
+          "201": { description: "Entregue (ou já entregue antes, com `duplicate: true`).", content: json(single("WhatsAppReceived")) },
+          "400": errorResponse("Corpo inválido ou número de quem enviou inválido (`invalid_request`)."),
+          "404": errorResponse("Módulo do Atendimento desligado (`not_found`)."),
+          "409": errorResponse("Pedido igual ainda em curso (`conflict`)."),
+          "422": errorResponse("`Idempotency-Key` já usado com um pedido diferente (`idempotency_key_reuse`)."),
+          ...COMMON_ERRORS,
+        },
+      },
+    },
+    "/api/v1/whatsapp/outbox": {
+      get: {
+        operationId: "listWhatsAppOutbox",
+        tags: ["WhatsApp"],
+        summary: "As respostas por WhatsApp por enviar, as mais antigas primeiro.",
+        description:
+          "Para quem prefira ir buscá-las de tempos a tempos em vez do webhook `service_request.whatsapp_reply`, ou para " +
+          "apanhar alguma que se tenha perdido. Cada uma confirma-se em `POST /api/v1/whatsapp/outbox/{id}/result`.",
+        security: [{ apiKey: ["whatsapp:relay"] }],
+        parameters: listParameters.filter((p) => p.name !== "updated_since"),
+        responses: {
+          "200": { description: "Uma página.", content: json(listOf("WhatsAppOutboxMessage")) },
+          "400": errorResponse("Parâmetros inválidos (`invalid_request`)."),
+          "404": errorResponse("Módulo do Atendimento desligado (`not_found`)."),
+          ...COMMON_ERRORS,
+        },
+      },
+    },
+    "/api/v1/whatsapp/outbox/{id}": {
+      get: {
+        operationId: "getWhatsAppOutboxMessage",
+        tags: ["WhatsApp"],
+        summary: "Uma resposta por WhatsApp da fila (o id vem no webhook `service_request.whatsapp_reply`).",
+        security: [{ apiKey: ["whatsapp:relay"] }],
+        parameters: [idParameter],
+        responses: {
+          "200": { description: "A resposta, com o número e o texto.", content: json(single("WhatsAppOutboxMessage")) },
+          "400": errorResponse("Id inválido (`invalid_request`)."),
+          "404": errorResponse("Não existe, ou módulo desligado (`not_found`)."),
+          ...COMMON_ERRORS,
+        },
+      },
+    },
+    "/api/v1/whatsapp/outbox/{id}/result": {
+      post: {
+        operationId: "reportWhatsAppDelivery",
+        tags: ["WhatsApp"],
+        summary: "Confirma o envio de uma resposta por WhatsApp: enviada ou não saiu.",
+        description:
+          "Um resultado repetido não muda nada. `sent` depois de `failed` conta (o envio atrasado); nada volta atrás de `sent`.",
+        security: [{ apiKey: ["whatsapp:relay"] }],
+        parameters: [idParameter, { ...idempotencyHeader, required: false }],
+        requestBody: { required: true, content: json(ref("WhatsAppDeliveryResult")) },
+        responses: {
+          "200": { description: "A resposta, como ficou.", content: json(single("WhatsAppOutboxMessage")) },
+          "400": errorResponse("Corpo ou id inválido (`invalid_request`)."),
+          "404": errorResponse("Não existe, ou módulo desligado (`not_found`)."),
+          "409": errorResponse("O `external_id` já está noutra mensagem, ou pedido igual ainda em curso (`conflict`)."),
           "422": errorResponse("`Idempotency-Key` já usado com um pedido diferente (`idempotency_key_reuse`)."),
           ...COMMON_ERRORS,
         },
@@ -563,6 +673,77 @@ export const OPENAPI_SPEC = {
             maxLength: 100,
             description: "Número da encomenda na loja. Repetido pela mesma chave → 409 com a encomenda existente.",
           },
+        },
+      },
+      ServiceRequest: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "code", "channel", "status", "created_at"],
+        properties: {
+          id: { type: "string" },
+          code: { type: "string", description: "O número legível (AT-0001)." },
+          channel: { type: "string", enum: Object.values(ServiceChannel) },
+          status: { type: "string", enum: Object.values(WorkItemStatus) },
+          created_at: dateTime,
+        },
+      },
+      ServiceRequestCreate: {
+        type: "object",
+        required: ["name", "message"],
+        description: "Pelo menos `email` ou `phone`.",
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 200 },
+          email: { type: "string", format: "email", maxLength: 320 },
+          phone: { type: "string", maxLength: 50 },
+          subject: { type: "string", maxLength: MAX_TITLE, description: "O título do pedido (sem ele, «Pedido de <nome>»)." },
+          message: { type: "string", minLength: 1, maxLength: MAX_MESSAGE },
+        },
+      },
+      WhatsAppInbound: {
+        type: "object",
+        required: ["external_id", "from", "text"],
+        properties: {
+          external_id: { type: "string", minLength: 1, maxLength: 200, description: "O id da mensagem no WhatsApp." },
+          from: { type: "string", minLength: 1, maxLength: 100, description: "O número de quem enviou (`351912345678@c.us`, `+351 912 345 678`…)." },
+          name: { type: "string", maxLength: 200, description: "O nome do perfil." },
+          text: { type: "string", minLength: 1, maxLength: MAX_MESSAGE, description: "Só texto (uma fotografia pode chegar como «[imagem]»)." },
+        },
+      },
+      WhatsAppReceived: {
+        type: "object",
+        additionalProperties: false,
+        required: ["message_id", "request_id", "request_code", "created_request", "duplicate"],
+        properties: {
+          message_id: { type: "string" },
+          request_id: { type: "string" },
+          request_code: { type: "string" },
+          created_request: { type: "boolean", description: "A mensagem abriu um pedido novo." },
+          duplicate: { type: "boolean", description: "O `external_id` já tinha sido entregue: nada mudou." },
+        },
+      },
+      WhatsAppOutboxMessage: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "request_id", "request_code", "to", "text", "status", "error", "external_id", "created_at"],
+        properties: {
+          id: { type: "string" },
+          request_id: { type: "string" },
+          request_code: { type: "string" },
+          to: { ...nullable("string"), description: "O número do cliente (`+351912345678`); vazio depois de anonimizado." },
+          text: { ...nullable("string"), description: "Vazio se o texto foi apagado (e então não se envia)." },
+          status: { type: "string", enum: ["pending", "sent", "failed"] },
+          error: nullable("string"),
+          external_id: { ...nullable("string"), description: "O id da mensagem enviada no WhatsApp." },
+          created_at: dateTime,
+        },
+      },
+      WhatsAppDeliveryResult: {
+        type: "object",
+        required: ["status"],
+        properties: {
+          status: { type: "string", enum: ["sent", "failed"] },
+          external_id: { type: "string", maxLength: 200, description: "Com `sent`: o id da mensagem enviada." },
+          error: { type: "string", maxLength: 1000, description: "Com `failed`: a razão." },
         },
       },
       LeadCreate: {

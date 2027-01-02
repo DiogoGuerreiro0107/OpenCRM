@@ -114,6 +114,12 @@ export class ExtensionSettingsService {
     const stored = await t.read();
     const { changes, errors } = validateSettingsPatch(t.fields, patch, stored);
     if (errors.length) throw new BadRequestException(errors);
+    for (const field of t.fields) {
+      const value = changes[field.key];
+      if (field.type !== "user" || typeof value !== "string") continue;
+      const user = await this.prisma.user.findFirst({ where: { id: value, active: true }, select: { id: true } });
+      if (!user) throw new BadRequestException([`${field.label}: o utilizador não existe ou está desativado`]);
+    }
     const rule = isModuleId(t.id) ? MODULE_SETTINGS_RULES[t.id] : undefined;
     if (rule) {
       const after: Record<string, SettingValue> = {};

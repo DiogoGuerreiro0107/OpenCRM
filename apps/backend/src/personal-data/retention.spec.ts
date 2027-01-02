@@ -2,7 +2,7 @@ import { MAX_RETENTION_DAYS, RETENTION_CATEGORIES, validateRetention } from "./r
 
 describe("prazos de conservação (Fase 10c2)", () => {
   it("os mínimos", () => {
-    expect(Object.fromEntries(Object.entries(RETENTION_CATEGORIES).map(([k, v]) => [k, v.minDays]))).toEqual({ AUDIT: 365, EMAILS: 90, CALL_RECORDINGS: 30, LOST_LEADS: 30, CHAT_MESSAGES: 30 });
+    expect(Object.fromEntries(Object.entries(RETENTION_CATEGORIES).map(([k, v]) => [k, v.minDays]))).toEqual({ AUDIT: 365, EMAILS: 90, CALL_RECORDINGS: 30, LOST_LEADS: 30, CHAT_MESSAGES: 30, SERVICE_MESSAGES: 90 });
   });
 
   it("aceita vazio, o mínimo e o máximo", () => {

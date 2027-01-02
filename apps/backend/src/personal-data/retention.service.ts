@@ -7,6 +7,7 @@ import { MinioService } from "../email/minio.service";
 import { ModulesService } from "../modules/modules.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { ClientDataService, redactEmails } from "./client-data.service";
+import { redactRequestMessages } from "../service-requests/anonymize";
 
 /** As categorias dos prazos de conservação (Fase 10c2). Por omissão nada se apaga. */
 export const RETENTION_CATEGORIES = {
@@ -36,10 +37,17 @@ export const RETENTION_CATEGORIES = {
     description: "As mensagens mais antigas do que o prazo apagam-se de vez, com os anexos e as menções; as conversas ficam.",
     minDays: 30,
   },
+  // Fase 10h2. Só aparece na página com o módulo do atendimento ligado.
+  SERVICE_MESSAGES: {
+    label: "Mensagens do atendimento",
+    description:
+      "As mensagens de WhatsApp, do formulário, das chamadas perdidas e dos pedidos à mão mais antigas do que o prazo ficam sem texto; fica a data. Os emails seguem o prazo dos emails, e as notas internas ficam.",
+    minDays: 90,
+  },
 } as const;
 
 /** As categorias que só aparecem na página com um módulo ligado. */
-const CATEGORY_MODULE: Partial<Record<keyof typeof RETENTION_CATEGORIES, string>> = { CHAT_MESSAGES: "chat" };
+const CATEGORY_MODULE: Partial<Record<keyof typeof RETENTION_CATEGORIES, string>> = { CHAT_MESSAGES: "chat", SERVICE_MESSAGES: "atendimento" };
 
 export type RetentionCategory = keyof typeof RETENTION_CATEGORIES;
 export const RETENTION_CATEGORY_IDS = Object.keys(RETENTION_CATEGORIES) as RetentionCategory[];
@@ -186,6 +194,12 @@ export class RetentionService {
       done.CHAT_MESSAGES = count;
       // Sem conteúdo, como sempre: os browsers abertos voltam a pedir as conversas.
       if (count) this.realtime.emit("chat", "purged");
+    }
+
+    if (days.SERVICE_MESSAGES !== null) {
+      const before = limit("SERVICE_MESSAGES");
+      done.SERVICE_MESSAGES = await this.prisma.$transaction((tx) => redactRequestMessages(tx, { createdAt: { lt: before } }, now));
+      if (done.SERVICE_MESSAGES) this.realtime.emit("service-requests", "purged");
     }
 
     const total = Object.values(done).reduce((s, n) => s + (n ?? 0), 0);

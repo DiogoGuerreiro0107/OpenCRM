@@ -1,7 +1,8 @@
 import { api } from "./api";
 
 /** Definições das extensões (Fase E1.3): o núcleo gera o formulário a partir do manifesto. Só Administrador. */
-export type SettingType = "text" | "secret" | "select" | "boolean";
+/** `user`: um utilizador ativo (o id), escolhido num seletor (Fase 10h2). */
+export type SettingType = "text" | "secret" | "select" | "boolean" | "user";
 export type SettingValue = string | boolean | null;
 
 export interface SettingField {

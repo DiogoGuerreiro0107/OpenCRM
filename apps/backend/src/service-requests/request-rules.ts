@@ -98,3 +98,73 @@ export function viewFilter(view: RequestView): { status: WorkItemStatus[]; await
       return { status: ["CANCELLED"] };
   }
 }
+
+// ---------------------------------------------------------------- Fase 10h2: outros canais
+
+/** As mensagens com texto (WhatsApp, formulário, à mão) e o título que delas se tira. */
+export const MAX_MESSAGE = 20_000;
+export const MAX_TITLE = 200;
+/** Uma mensagem de WhatsApp reabre o pedido resolvido do mesmo número até este número de dias; depois, abre outro. */
+export const WHATSAPP_REOPEN_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Os canais que se podem escolher ao registar um pedido à mão. */
+export const MANUAL_CHANNELS = ["PHONE", "COUNTER"] as const;
+export type ManualChannel = (typeof MANUAL_CHANNELS)[number];
+
+/**
+ * O telefone limpo, para guardar e comparar: só os dígitos, com `+` quando vem com o indicativo (`+`, `00`, o formato do
+ * WhatsApp `351912345678@c.us`, ou mais de 9 dígitos). Null se não parecer um número (menos de 3 ou mais de 20 dígitos).
+ */
+export function cleanPhone(raw: string | null | undefined): string | null {
+  const text = (raw ?? "").trim();
+  const at = text.indexOf("@");
+  // Um id do WhatsApp pode trazer o dispositivo antes do @ (351912345678:12@s.whatsapp.net): não faz parte do número.
+  const local = at >= 0 ? text.slice(0, at).replace(/:\d+$/, "") : text;
+  let digits = local.replace(/\D/g, "");
+  const international = local.startsWith("+") || local.startsWith("00") || at >= 0 || digits.length > 9;
+  if (local.startsWith("00")) digits = digits.slice(2);
+  if (digits.length < 3 || digits.length > 20) return null;
+  return international ? `+${digits}` : digits;
+}
+
+/** Por onde se responde: WhatsApp nos pedidos de WhatsApp, email nos outros com o email do cliente; senão, por nenhum. */
+export function replyChannel(channel: string, customerAddress: string | null | undefined): "EMAIL" | "WHATSAPP" | null {
+  if (!customerAddress) return null;
+  return channel === "WHATSAPP" ? "WHATSAPP" : "EMAIL";
+}
+
+/**
+ * Uma mensagem de WhatsApp junta-se ao pedido mais recente do número se ele estiver em aberto, ou resolvido há menos de
+ * `WHATSAPP_REOPEN_DAYS` (e então reabre, pela `afterInbound`). Um pedido fechado, ou resolvido há mais tempo, fica: abre-se outro.
+ */
+export function joinsLatest(status: WorkItemStatus, lastMessageAt: Date, now: Date): boolean {
+  if (status === "PENDING" || status === "IN_PROGRESS") return true;
+  return status === "DONE" && now.getTime() - lastMessageAt.getTime() < WHATSAPP_REOPEN_DAYS * DAY_MS;
+}
+
+/** Uma chamada perdida: recebida, não atendida, com o número de quem ligou. */
+export function isMissedCall(direction: string, disposition: string | null | undefined, fromNumber: string | null | undefined): boolean {
+  return direction === "INBOUND" && (disposition ?? "").trim().toLowerCase() !== "answered" && cleanPhone(fromNumber) !== null;
+}
+
+/** O título de um pedido tirado de um texto: a primeira linha com texto, cortada; ou o que vier por omissão. */
+export function titleFrom(text: string | null | undefined, fallback: string): string {
+  const line = (text ?? "").split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "") ?? "";
+  const title = line || fallback;
+  return title.length > MAX_TITLE ? `${title.slice(0, MAX_TITLE - 1)}…` : title;
+}
+
+/** As definições do atendimento: as chamadas perdidas precisam de quem fique com os pedidos. */
+export function requestSettingsError(values: Record<string, unknown>): string | null {
+  return values.missedCalls === true && !values.missedCallsAssignee ? "Escolhe o responsável dos pedidos das chamadas perdidas" : null;
+}
+
+/**
+ * O resultado do envio de uma resposta por WhatsApp (o n8n confirma). Devolve o estado novo, ou null se não muda: um
+ * resultado repetido não muda nada, «enviada» depois de «não saiu» conta (o envio atrasado), e nada volta atrás de «enviada».
+ */
+export function deliveryAfter(current: "PENDING" | "SENT" | "FAILED", result: "SENT" | "FAILED"): "SENT" | "FAILED" | null {
+  if (current === "SENT" || current === result) return null;
+  return result;
+}

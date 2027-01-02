@@ -110,7 +110,7 @@ describe("Dados pessoais dos clientes e conservação (e2e)", () => {
       await call({});
 
       const c = (await api().get(`/contacts/${j.contact.id}/personal-data`).set("Authorization", admin).expect(200)).body;
-      expect(Object.keys(c).sort()).toEqual(["calls", "contact", "customFields", "emails", "exportedAt", "leads", "linked", "timeline"]);
+      expect(Object.keys(c).sort()).toEqual(["calls", "contact", "customFields", "emails", "exportedAt", "leads", "linked", "serviceRequestMessages", "timeline"]);
       expect(c.contact).toMatchObject({ id: j.contact.id, name: "João Cliente", email: "joao@cliente.pt", mobilePhone: "912345678", notes: "Prefere manhãs", company: { name: "Cliente Lda" }, owner: { name: "Ana Admin" }, anonymizedAt: null });
       expect(c.contact.searchText).toBeUndefined();
       // O calculado também (TAMANHO do nome).

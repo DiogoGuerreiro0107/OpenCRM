@@ -1,9 +1,9 @@
-import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { Prisma, WorkItemStatus } from "@prisma/client";
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { Prisma, ServiceChannel, WorkItemPriority, WorkItemStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
 import { TasksService } from "../tasks/tasks.service";
-import { EmailService, IngestExtras, IngestedMessage } from "../email/email.service";
+import { IngestExtras, IngestedMessage } from "../email/email.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { ScopesService } from "../auth/scopes.service";
@@ -13,9 +13,33 @@ import { SERVICE_REQUEST_TYPE } from "../work-item-types/system-types";
 import { KeyField, orderByKey, readPage } from "../common/pagination";
 import { foldSearch } from "../common/search-text";
 import { monotonicNow } from "../common/monotonic-clock";
+import { ExtensionSettingsService } from "../extensions/extension-settings.service";
 import { MAX_PROBLEM, clip, parentIds, senderLabel, subjectOf } from "../email-intake/intake-rules";
-import { ConvertServiceRequestDto, NoteServiceRequestDto, QueryServiceRequestsDto, ReplyServiceRequestDto } from "./dto/service-requests.dto";
-import { afterInbound, afterOutbound, canReply, replyHeaders, replySubject, requestCode, searchNumber, tokenNumber, viewFilter } from "./request-rules";
+import {
+  ConvertServiceRequestDto,
+  CreateServiceRequestDto,
+  NoteServiceRequestDto,
+  QueryServiceRequestsDto,
+  ReplyServiceRequestDto,
+} from "./dto/service-requests.dto";
+import {
+  afterInbound,
+  afterOutbound,
+  canReply,
+  cleanPhone,
+  deliveryAfter,
+  joinsLatest,
+  replyChannel,
+  requestCode,
+  searchNumber,
+  titleFrom,
+  tokenNumber,
+  viewFilter,
+} from "./request-rules";
+import { ChannelProvider, isValidRecord, ReplyTarget } from "./channels/channel-provider";
+import { EmailChannel } from "./channels/email-channel";
+import { WhatsAppChannel } from "./channels/whatsapp-channel";
+import { matchCustomer } from "./customer-match";
 
 export const REQUESTS_MODULE = "atendimento";
 const REALTIME = "service-requests";
@@ -67,7 +91,70 @@ const MESSAGES_RECENT_FIRST: KeyField[] = [
   { field: "id", dir: "desc", kind: "string" },
 ];
 
+/** A fila das respostas por WhatsApp: as mais antigas primeiro. */
+const OLDEST_FIRST: KeyField[] = [
+  { field: "createdAt", dir: "asc", kind: "date" },
+  { field: "id", dir: "asc", kind: "string" },
+];
+
 const isUniqueViolation = (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+
+const OPEN_STATUSES: WorkItemStatus[] = ["PENDING", "IN_PROGRESS"];
+
+/** A primeira mensagem de um pedido novo: o email, ou o texto (com quem a registou, nos pedidos à mão). */
+interface FirstMessage {
+  emailMessageId?: string;
+  body?: string;
+  externalId?: string;
+  authorId?: string;
+}
+
+/** Um pedido novo, de qualquer canal. */
+interface OpenRequest {
+  channel: ServiceChannel;
+  title: string;
+  assigneeId: string;
+  /** Quem cria (o responsável nas entradas automáticas; quem regista, à mão). */
+  actorId: string;
+  /** Avisa o responsável mesmo quando é ele quem cria (as entradas automáticas). */
+  notifyAlways: boolean;
+  contactId?: string | null;
+  companyId?: string | null;
+  priority?: WorkItemPriority;
+  customerName?: string | null;
+  customerAddress?: string | null;
+  customerPhone?: string | null;
+  accountId?: string | null;
+  first: FirstMessage | null;
+}
+
+/** Uma mensagem do cliente a juntar a um pedido que já existe. */
+interface InboundMessage {
+  channel: ServiceChannel;
+  emailMessageId?: string;
+  body?: string;
+  externalId?: string;
+}
+
+/** O que aconteceu a uma chamada perdida (o resumo da sincronização conta-as). */
+export type MissedCallOutcome = "created" | "joined" | "duplicate" | "off" | "no-assignee";
+
+/** Uma mensagem do WhatsApp que chega pela API pública. */
+export interface WhatsAppInbound {
+  externalId: string;
+  from: string;
+  name?: string | null;
+  text: string;
+}
+
+/** Um pedido do formulário do site. */
+export interface FormRequest {
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  subject?: string | null;
+  message: string;
+}
 
 /**
  * Atendimento (módulo `atendimento`, Fase 10h1, docs/plano-fase-10-modulos-adicionais.md): os pedidos dos clientes por
@@ -84,42 +171,85 @@ export class ServiceRequestsService {
     private readonly prisma: PrismaService,
     private readonly modules: ModulesService,
     private readonly tasks: TasksService,
-    private readonly email: EmailService,
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimeService,
     private readonly scopes: ScopesService,
     private readonly serviceCases: ServiceCasesService,
-  ) {}
+    private readonly settings: ExtensionSettingsService,
+    emailChannel: EmailChannel,
+    whatsappChannel: WhatsAppChannel,
+  ) {
+    this.channels = { EMAIL: emailChannel, WHATSAPP: whatsappChannel };
+  }
+
+  /** Os canais de resposta (o contrato `ChannelProvider`, Fase 10h2). */
+  private readonly channels: Record<"EMAIL" | "WHATSAPP", ChannelProvider>;
 
   // ---------------------------------------------------------------- a entrada (chamada pela entrada por email)
 
   /** Um pedido novo a partir de um email, em nome do responsável da regra (que é avisado, como nas outras entradas). */
   async createFromEmail(message: IngestedMessage, assigneeId: string): Promise<{ workItemId: string }> {
     const title = message.subject?.trim() ? subjectOf(message) : clip(`Email de ${senderLabel(message)}`, 200);
+    return this.open({
+      channel: "EMAIL",
+      title,
+      assigneeId,
+      actorId: assigneeId,
+      notifyAlways: true,
+      contactId: message.contactId,
+      companyId: message.companyId,
+      customerName: message.fromName?.trim() || null,
+      customerAddress: message.fromAddress.trim().toLowerCase(),
+      accountId: message.accountId,
+      first: { emailMessageId: message.id },
+    });
+  }
+
+  /**
+   * Cria o item de trabalho e o pedido, com a primeira mensagem, pela API das tarefas (as regras, as automações e o
+   * aviso ao responsável de sempre).
+   */
+  private async open(o: OpenRequest): Promise<{ workItemId: string }> {
     const now = monotonicNow();
     const created = await this.tasks.create(
       {
-        title,
+        title: o.title,
         typeId: SERVICE_REQUEST_TYPE,
         serviceRequest: true,
-        contactId: message.contactId ?? undefined,
-        companyId: message.companyId ?? undefined,
-        assigneeId,
-        notify: "always",
+        contactId: o.contactId ?? undefined,
+        companyId: o.companyId ?? undefined,
+        priority: o.priority,
+        assigneeId: o.assigneeId,
+        ...(o.notifyAlways ? { notify: "always" as const } : {}),
       },
-      assigneeId,
+      o.actorId,
       undefined,
       async (workItemId) => {
         await this.prisma.serviceRequest.create({
           data: {
             workItemId,
-            channel: "EMAIL",
-            customerName: message.fromName?.trim() || null,
-            customerAddress: message.fromAddress.trim().toLowerCase(),
-            accountId: message.accountId,
+            channel: o.channel,
+            customerName: o.customerName || null,
+            customerAddress: o.customerAddress || null,
+            customerPhone: o.customerPhone || null,
+            accountId: o.accountId ?? null,
             awaiting: "US",
             lastMessageAt: now,
-            messages: { create: { kind: "INBOUND", channel: "EMAIL", emailMessageId: message.id, createdAt: now } },
+            ...(o.first
+              ? {
+                  messages: {
+                    create: {
+                      kind: "INBOUND",
+                      channel: o.channel,
+                      emailMessageId: o.first.emailMessageId,
+                      body: o.first.body,
+                      externalId: o.first.externalId,
+                      authorId: o.first.authorId,
+                      createdAt: now,
+                    },
+                  },
+                }
+              : {}),
           },
         });
       },
@@ -136,11 +266,26 @@ export class ServiceRequestsService {
     if (!this.modules.isEnabled(REQUESTS_MODULE)) return false;
     const requestId = await this.requestFor(message, extras);
     if (!requestId) return false;
+    await this.appendInbound(requestId, { channel: "EMAIL", emailMessageId: message.id }, senderLabel(message));
+    return true;
+  }
+
+  /**
+   * Junta uma mensagem do cliente a um pedido: fica à espera de nós, o resolvido reabre e o responsável é avisado.
+   * Devolve o id da mensagem, ou null se já lá estava (o mesmo email, ou o mesmo id externo no canal).
+   */
+  private async appendInbound(requestId: string, m: InboundMessage, sender: string): Promise<string | null> {
     const now = monotonicNow();
+    let messageId: string;
     try {
-      await this.prisma.serviceRequestMessage.create({ data: { requestId, kind: "INBOUND", channel: "EMAIL", emailMessageId: message.id, createdAt: now } });
+      messageId = (
+        await this.prisma.serviceRequestMessage.create({
+          data: { requestId, kind: "INBOUND", channel: m.channel, emailMessageId: m.emailMessageId, body: m.body, externalId: m.externalId, createdAt: now },
+          select: { id: true },
+        })
+      ).id;
     } catch (err) {
-      if (isUniqueViolation(err)) return true; // a mesma mensagem outra vez
+      if (isUniqueViolation(err)) return null; // a mesma mensagem outra vez
       throw err;
     }
     const request = await this.prisma.serviceRequest.update({
@@ -154,7 +299,7 @@ export class ServiceRequestsService {
       .notify({
         userIds: [request.workItem.assigneeId],
         type: "SERVICE_REQUEST_REPLY",
-        title: `${requestCode(request.number)}: resposta de ${senderLabel(message)}`,
+        title: `${requestCode(request.number)}: resposta de ${sender}`,
         body: next.reopened ? `«${request.workItem.title}» estava resolvido e foi reaberto.` : `«${request.workItem.title}»`,
         link: `/atendimento/${requestId}`,
         entityType: "WORK_ITEM",
@@ -163,7 +308,7 @@ export class ServiceRequestsService {
       })
       .catch((err: Error) => this.logger.warn(`Aviso da resposta no pedido ${requestId} falhou: ${err.message}`));
     this.realtime.emit(REALTIME, "message");
-    return true;
+    return messageId;
   }
 
   private async requestFor(message: IngestedMessage, extras: IngestExtras): Promise<string | null> {
@@ -181,6 +326,213 @@ export class ServiceRequestsService {
     const request = await this.prisma.serviceRequest.findUnique({ where: { number }, select: { workItemId: true, customerAddress: true } });
     if (!request?.customerAddress || request.customerAddress !== message.fromAddress.trim().toLowerCase()) return null;
     return request.workItemId;
+  }
+
+  // ---------------------------------------------------------------- os outros canais (Fase 10h2)
+
+  /**
+   * Uma mensagem de WhatsApp (pela API pública, do n8n com o WAHA). Junta-se ao pedido de WhatsApp mais recente do
+   * número se estiver em aberto, ou resolvido há pouco (reabre); senão abre um pedido novo, para quem criou a chave.
+   * O mesmo `externalId` outra vez devolve a mensagem que já existe.
+   */
+  async receiveWhatsApp(m: WhatsAppInbound, ownerId: string) {
+    const phone = cleanPhone(m.from);
+    if (!phone) throw new BadRequestException("O número de quem enviou não é válido");
+    const text = m.text.trim();
+    if (!text) throw new BadRequestException("A mensagem não tem texto");
+    const name = m.name?.trim() || null;
+
+    const existing = await this.existingMessage("WHATSAPP", m.externalId);
+    if (existing) return existing;
+
+    const latest = await this.prisma.serviceRequest.findFirst({
+      where: { channel: "WHATSAPP", customerAddress: phone },
+      orderBy: [{ lastMessageAt: "desc" }, { workItemId: "desc" }],
+      select: { workItemId: true, lastMessageAt: true, workItem: { select: { status: true } } },
+    });
+    if (latest && joinsLatest(latest.workItem.status, latest.lastMessageAt, new Date())) {
+      const messageId = await this.appendInbound(latest.workItemId, { channel: "WHATSAPP", body: text, externalId: m.externalId }, name ?? phone);
+      if (!messageId) return (await this.existingMessage("WHATSAPP", m.externalId))!;
+      return { ...(await this.codeOf(latest.workItemId)), messageId, createdRequest: false, duplicate: false };
+    }
+
+    const customer = await matchCustomer(this.prisma, { phone });
+    const { workItemId } = await this.open({
+      channel: "WHATSAPP",
+      title: titleFrom(text, `WhatsApp de ${name ?? phone}`),
+      assigneeId: ownerId,
+      actorId: ownerId,
+      notifyAlways: true,
+      ...customer,
+      customerName: name,
+      customerAddress: phone,
+      customerPhone: phone,
+      first: { body: text, externalId: m.externalId },
+    });
+    const first = await this.prisma.serviceRequestMessage.findFirstOrThrow({ where: { requestId: workItemId }, select: { id: true } });
+    return { ...(await this.codeOf(workItemId)), messageId: first.id, createdRequest: true, duplicate: false };
+  }
+
+  private async existingMessage(channel: ServiceChannel, externalId: string) {
+    const row = await this.prisma.serviceRequestMessage.findUnique({
+      where: { channel_externalId: { channel, externalId } },
+      select: { id: true, requestId: true },
+    });
+    return row ? { ...(await this.codeOf(row.requestId)), messageId: row.id, createdRequest: false, duplicate: true } : null;
+  }
+
+  private async codeOf(requestId: string) {
+    const r = await this.prisma.serviceRequest.findUniqueOrThrow({ where: { workItemId: requestId }, select: { number: true } });
+    return { requestId, code: requestCode(r.number) };
+  }
+
+  /** Um pedido do formulário do site (pela API pública), para quem criou a chave. Responde-se por email, se o houver. */
+  async fromForm(f: FormRequest, ownerId: string) {
+    const email = f.email?.trim().toLowerCase() || null;
+    const phone = f.phone?.trim() ? cleanPhone(f.phone) : null;
+    if (f.phone?.trim() && !phone) throw new BadRequestException("O telefone não é válido");
+    if (!email && !phone) throw new BadRequestException("Indica o email ou o telefone do cliente");
+    const name = f.name.trim();
+    const text = f.message.trim();
+    if (!text) throw new BadRequestException("A mensagem não pode ficar vazia");
+    const customer = await matchCustomer(this.prisma, { email, phone });
+    const { workItemId } = await this.open({
+      channel: "FORM",
+      title: titleFrom(f.subject, `Pedido de ${name}`),
+      assigneeId: ownerId,
+      actorId: ownerId,
+      notifyAlways: true,
+      ...customer,
+      customerName: name,
+      customerAddress: email,
+      customerPhone: phone,
+      first: { body: text },
+    });
+    return this.prisma.serviceRequest.findUniqueOrThrow({
+      where: { workItemId },
+      select: { workItemId: true, number: true, channel: true, createdAt: true, workItem: { select: { status: true } } },
+    });
+  }
+
+  /**
+   * Uma chamada perdida (da sincronização da Zadarma), se as definições o pedirem: junta-se ao pedido de telefone em
+   * aberto do mesmo número, ou abre um novo para o responsável das definições. Nunca lança por estar desligado.
+   */
+  async fromMissedCall(call: { externalId: string; fromNumber: string; contactId?: string | null; companyId?: string | null }): Promise<MissedCallOutcome> {
+    if (!this.modules.isEnabled(REQUESTS_MODULE)) return "off";
+    const settings = this.settings.get(REQUESTS_MODULE);
+    if (settings.missedCalls !== true) return "off";
+    const assigneeId = typeof settings.missedCallsAssignee === "string" ? settings.missedCallsAssignee : null;
+    const assignee = assigneeId ? await this.prisma.user.findFirst({ where: { id: assigneeId, active: true }, select: { id: true } }) : null;
+    if (!assignee) return "no-assignee";
+    const phone = cleanPhone(call.fromNumber);
+    if (!phone) return "off";
+    if (await this.existingMessage("PHONE", call.externalId)) return "duplicate";
+
+    const body = `Chamada perdida de ${phone}`;
+    const open = await this.prisma.serviceRequest.findFirst({
+      where: { channel: "PHONE", customerPhone: phone, workItem: { status: { in: OPEN_STATUSES } } },
+      orderBy: [{ lastMessageAt: "desc" }, { workItemId: "desc" }],
+      select: { workItemId: true },
+    });
+    if (open) return (await this.appendInbound(open.workItemId, { channel: "PHONE", body, externalId: call.externalId }, phone)) ? "joined" : "duplicate";
+
+    const contact = call.contactId ? await this.prisma.contact.findUnique({ where: { id: call.contactId }, select: { name: true } }) : null;
+    await this.open({
+      channel: "PHONE",
+      title: titleFrom(null, `Chamada perdida de ${contact?.name ?? phone}`),
+      assigneeId: assignee.id,
+      actorId: assignee.id,
+      notifyAlways: true,
+      contactId: call.contactId,
+      companyId: call.companyId,
+      customerName: contact?.name ?? null,
+      customerPhone: phone,
+      first: { body, externalId: call.externalId },
+    });
+    return "created";
+  }
+
+  /** Um pedido registado à mão (telefone, balcão). O email do cliente, se houver, é por onde se responde. */
+  async createManual(dto: CreateServiceRequestDto, viewer: Viewer) {
+    const title = dto.title.trim();
+    if (!title) throw new BadRequestException("O título não pode ficar vazio");
+    const email = dto.customerEmail?.trim().toLowerCase() || null;
+    const phone = dto.customerPhone?.trim() ? cleanPhone(dto.customerPhone) : null;
+    if (dto.customerPhone?.trim() && !phone) throw new BadRequestException("O telefone não é válido");
+    const chosen = dto.contactId || dto.companyId;
+    const customer = chosen ? { contactId: dto.contactId ?? null, companyId: dto.companyId ?? null } : await matchCustomer(this.prisma, { email, phone });
+    const body = dto.body?.trim();
+    const { workItemId } = await this.open({
+      channel: dto.channel,
+      title,
+      assigneeId: dto.assigneeId ?? viewer.userId,
+      actorId: viewer.userId,
+      notifyAlways: false,
+      ...customer,
+      priority: dto.priority,
+      customerName: dto.customerName?.trim() || null,
+      customerAddress: email,
+      customerPhone: phone,
+      first: body ? { body, authorId: viewer.userId } : null,
+    });
+    return this.findOne(workItemId, viewer);
+  }
+
+  // ---------------------------------------------------------------- a fila das respostas por WhatsApp (o n8n)
+
+  private static readonly OUTBOX_SELECT = {
+    id: true,
+    requestId: true,
+    body: true,
+    delivery: true,
+    deliveryError: true,
+    externalId: true,
+    createdAt: true,
+    request: { select: { number: true, customerAddress: true } },
+  } satisfies Prisma.ServiceRequestMessageSelect;
+
+  /** As respostas por WhatsApp por enviar, as mais antigas primeiro. */
+  async outbox(q: { cursor?: string; limit?: number }) {
+    const where: Prisma.ServiceRequestMessageWhereInput = { channel: "WHATSAPP", kind: "OUTBOUND", delivery: "PENDING", body: { not: null } };
+    return readPage(OLDEST_FIRST, q, (after, take) =>
+      this.prisma.serviceRequestMessage.findMany({
+        where: after ? { AND: [where, after] } : where,
+        orderBy: orderByKey(OLDEST_FIRST),
+        take,
+        select: ServiceRequestsService.OUTBOX_SELECT,
+      }),
+    );
+  }
+
+  async outboxMessage(id: string) {
+    const row = await this.prisma.serviceRequestMessage.findFirst({
+      where: { id, channel: "WHATSAPP", kind: "OUTBOUND", delivery: { not: null } },
+      select: ServiceRequestsService.OUTBOX_SELECT,
+    });
+    if (!row) throw new NotFoundException("Mensagem não encontrada");
+    return row;
+  }
+
+  /** O n8n confirma o envio: enviada (com o id do WhatsApp) ou não saiu (com a razão). Repetir não muda nada. */
+  async deliveryResult(id: string, result: { status: "SENT" | "FAILED"; externalId?: string | null; error?: string | null }) {
+    const row = await this.outboxMessage(id);
+    const next = deliveryAfter(row.delivery!, result.status);
+    if (!next) return row;
+    try {
+      await this.prisma.serviceRequestMessage.update({
+        where: { id },
+        data:
+          next === "SENT"
+            ? { delivery: "SENT", deliveryError: null, externalId: result.externalId?.trim() || row.externalId }
+            : { delivery: "FAILED", deliveryError: clip(result.error?.trim() || "Sem razão indicada", 500) },
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictException("Esse id do WhatsApp já está noutra mensagem");
+      throw err;
+    }
+    this.realtime.emit(REALTIME, "delivery");
+    return this.outboxMessage(id);
   }
 
   // ---------------------------------------------------------------- a caixa
@@ -246,37 +598,45 @@ export class ServiceRequestsService {
     await this.assertVisible(id, viewer);
     const request = await this.prisma.serviceRequest.findUnique({
       where: { workItemId: id },
-      select: { number: true, accountId: true, customerAddress: true, firstResponseAt: true, workItem: { select: { status: true, title: true, contactId: true, companyId: true } } },
+      select: {
+        number: true,
+        channel: true,
+        accountId: true,
+        customerAddress: true,
+        firstResponseAt: true,
+        workItem: { select: { status: true, title: true, contactId: true, companyId: true } },
+      },
     });
     if (!request) throw new NotFoundException("Pedido não encontrado");
     if (!canReply(request.workItem.status)) throw new BadRequestException("O pedido está fechado: reabre-o para responder");
-    if (!request.customerAddress) throw new BadRequestException("O pedido já não tem o endereço do cliente (foi anonimizado)");
-
-    const thread = await this.prisma.serviceRequestMessage.findMany({
-      where: { requestId: id, emailMessageId: { not: null } },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { kind: true, emailMessage: { select: { messageId: true, subject: true } } },
-    });
-    const emails = thread.filter((m) => m.emailMessage);
-    const headers = replyHeaders(emails.map((m) => ({ messageId: m.emailMessage!.messageId, inbound: m.kind === "INBOUND" })));
-    const subject = replySubject(emails[0]?.emailMessage?.subject ?? request.workItem.title, request.number);
-
-    let sent;
-    try {
-      sent = await this.email.send(
-        { to: [request.customerAddress], subject, text: dto.body, contactId: request.workItem.contactId ?? undefined, companyId: request.workItem.companyId ?? undefined },
-        { accountId: request.accountId, ...headers },
+    const via = replyChannel(request.channel, request.customerAddress);
+    if (!via) {
+      throw new BadRequestException(
+        request.channel === "EMAIL" || request.channel === "WHATSAPP"
+          ? "O pedido já não tem o endereço do cliente (foi anonimizado)"
+          : "Este pedido não tem por onde responder (sem o email do cliente): liga ao cliente e deixa uma nota",
       );
-    } catch (err) {
-      if (err instanceof HttpException) throw err;
-      throw new BadGatewayException(`O email não saiu: ${clip((err as Error).message, 200)}`);
     }
+    const target = this.targetOf(id, request);
+    const channel = this.channels[via];
+    const record = await channel.send(target, dto.body);
+    if (!isValidRecord(record)) throw new Error(`O canal ${via} devolveu uma mensagem inválida`);
 
     const now = monotonicNow();
     const message = await this.prisma.serviceRequestMessage.create({
-      data: { requestId: id, kind: "OUTBOUND", channel: "EMAIL", authorId: viewer.userId, emailMessageId: sent.id, createdAt: now },
+      data: {
+        requestId: id,
+        kind: "OUTBOUND",
+        channel: via,
+        authorId: viewer.userId,
+        emailMessageId: record.emailMessageId,
+        body: record.body,
+        delivery: record.delivery,
+        createdAt: now,
+      },
       include: MESSAGE_INCLUDE,
     });
+    channel.afterSave(message.id, target);
     await this.prisma.serviceRequest.update({
       where: { workItemId: id },
       data: { awaiting: "CUSTOMER", lastMessageAt: now, ...(request.firstResponseAt ? {} : { firstResponseAt: now }) },
@@ -294,8 +654,9 @@ export class ServiceRequestsService {
     await this.assertVisible(id, viewer);
     const body = dto.body.trim();
     if (!body) throw new BadRequestException("A nota não pode ficar vazia");
+    const { channel } = await this.prisma.serviceRequest.findUniqueOrThrow({ where: { workItemId: id }, select: { channel: true } });
     const message = await this.prisma.serviceRequestMessage.create({
-      data: { requestId: id, kind: "NOTE", channel: "EMAIL", authorId: viewer.userId, body, createdAt: monotonicNow() },
+      data: { requestId: id, kind: "NOTE", channel, authorId: viewer.userId, body, createdAt: monotonicNow() },
       include: MESSAGE_INCLUDE,
     });
     this.realtime.emit(REALTIME, "message");
@@ -312,20 +673,22 @@ export class ServiceRequestsService {
         where: { workItemId: id },
         select: {
           number: true,
+          channel: true,
           serviceCase: { select: { number: true } },
           workItem: { select: { title: true, priority: true, assigneeId: true, contactId: true, companyId: true } },
           messages: {
             where: { kind: "INBOUND" },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             take: 1,
-            select: { emailMessage: { select: { textBody: true, redactedAt: true } } },
+            select: { body: true, emailMessage: { select: { textBody: true, redactedAt: true } } },
           },
         },
       });
       if (!request) throw new NotFoundException("Pedido não encontrado");
       if (request.serviceCase) throw new ConflictException(`O pedido já foi convertido na assistência ${serviceCode(request.serviceCase.number)}`);
-      const first = request.messages[0]?.emailMessage;
-      const text = first && !first.redactedAt ? (first.textBody ?? "").replace(/\r\n/g, "\n").trim() : "";
+      const first = request.messages[0];
+      const raw = first?.emailMessage ? (first.emailMessage.redactedAt ? "" : (first.emailMessage.textBody ?? "")) : (first?.body ?? "");
+      const text = raw.replace(/\r\n/g, "\n").trim();
       const code = requestCode(request.number);
       const created = await this.serviceCases.create(
         {
@@ -342,7 +705,7 @@ export class ServiceRequestsService {
       await this.prisma.$transaction([
         this.prisma.serviceRequest.update({ where: { workItemId: id }, data: { serviceCaseId: created.workItemId } }),
         this.prisma.serviceRequestMessage.create({
-          data: { requestId: id, kind: "NOTE", channel: "EMAIL", authorId: viewer.userId, body: `Convertido na assistência ${created.code}`, createdAt: now },
+          data: { requestId: id, kind: "NOTE", channel: request.channel, authorId: viewer.userId, body: `Convertido na assistência ${created.code}`, createdAt: now },
         }),
         this.prisma.timelineEvent.create({
           data: { entityType: "TASK", entityId: created.workItemId, type: "SYSTEM", description: `Criada a partir do pedido de atendimento ${code}`, userId: viewer.userId, createdAt: now },
@@ -356,7 +719,48 @@ export class ServiceRequestsService {
     }
   }
 
+  /** Volta a pôr na fila uma resposta por WhatsApp que não saiu (e avisa outra vez o n8n). */
+  async retry(id: string, messageId: string, viewer: Viewer) {
+    await this.assertVisible(id, viewer);
+    const message = await this.prisma.serviceRequestMessage.findFirst({
+      where: { id: messageId, requestId: id, channel: "WHATSAPP", kind: "OUTBOUND" },
+      select: { delivery: true, body: true },
+    });
+    if (!message) throw new NotFoundException("Mensagem não encontrada");
+    if (message.delivery !== "FAILED") throw new BadRequestException("Só se volta a enviar uma resposta que não saiu");
+    if (message.body === null) throw new BadRequestException("O texto da resposta foi apagado");
+    const request = await this.prisma.serviceRequest.findUniqueOrThrow({
+      where: { workItemId: id },
+      select: { number: true, accountId: true, customerAddress: true, workItem: { select: { status: true, title: true, contactId: true, companyId: true } } },
+    });
+    if (!canReply(request.workItem.status)) throw new BadRequestException("O pedido está fechado: reabre-o para responder");
+    if (!request.customerAddress) throw new BadRequestException("O pedido já não tem o endereço do cliente (foi anonimizado)");
+    const updated = await this.prisma.serviceRequestMessage.update({
+      where: { id: messageId },
+      data: { delivery: "PENDING", deliveryError: null },
+      include: MESSAGE_INCLUDE,
+    });
+    this.channels.WHATSAPP.afterSave(messageId, this.targetOf(id, request));
+    this.realtime.emit(REALTIME, "delivery");
+    return this.presentMessage(updated);
+  }
+
   // ---------------------------------------------------------------- por dentro
+
+  private targetOf(
+    id: string,
+    r: { number: number; accountId: string | null; customerAddress: string | null; workItem: { title: string; contactId: string | null; companyId: string | null } },
+  ): ReplyTarget {
+    return {
+      requestId: id,
+      number: r.number,
+      title: r.workItem.title,
+      customerAddress: r.customerAddress!,
+      accountId: r.accountId,
+      contactId: r.workItem.contactId,
+      companyId: r.workItem.companyId,
+    };
+  }
 
   private async assertVisible(id: string, viewer: Viewer) {
     await this.scopes.assertVisible(viewer, "TASK", id, "Pedido não encontrado");
@@ -393,6 +797,8 @@ export class ServiceRequestsService {
       company: r.workItem.company,
       customerName: r.customerName,
       customerAddress: r.customerAddress,
+      customerPhone: r.customerPhone,
+      replyChannel: replyChannel(r.channel, r.customerAddress),
       account: r.account,
       awaiting: r.awaiting,
       firstResponseAt: r.firstResponseAt?.toISOString() ?? null,
@@ -411,6 +817,8 @@ export class ServiceRequestsService {
       createdAt: m.createdAt.toISOString(),
       author: m.author,
       body: m.body,
+      redacted: m.redactedAt !== null,
+      delivery: m.delivery ? { status: m.delivery, error: m.deliveryError } : null,
       email: e
         ? {
             id: e.id,

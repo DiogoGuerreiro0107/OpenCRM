@@ -5,6 +5,7 @@ import { errorMessage } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { UserPicker } from "@/components/pickers";
 
 type Draft = Record<string, SettingValue>;
 
@@ -16,7 +17,7 @@ function changes(fields: SettingField[], draft: Draft, saved: Draft): Draft {
     if (f.type === "secret") {
       if (typeof value === "string" && value !== "") out[f.key] = value;
     } else {
-      const normalized = f.type === "text" && value === "" ? null : (value ?? null);
+      const normalized = (f.type === "text" || f.type === "user") && value === "" ? null : (value ?? null);
       if (normalized !== (saved[f.key] ?? null)) out[f.key] = normalized;
     }
   }
@@ -83,6 +84,16 @@ export function ExtensionSettingsForm({ extensionId }: { extensionId: string }) 
             )}
             {f.type === "text" && (
               <Input id={id} className="max-w-md" value={String(draft[f.key] ?? "")} maxLength={f.maxLength ?? 500} onChange={(e) => set(f.key, e.target.value)} />
+            )}
+            {f.type === "user" && (
+              <UserPicker
+                id={id}
+                className="max-w-xs"
+                value={String(draft[f.key] ?? "")}
+                emptyLabel="Ninguém"
+                allowEmpty={!f.required}
+                onChange={(v) => set(f.key, v || null)}
+              />
             )}
             {f.type === "secret" && (
               <Input

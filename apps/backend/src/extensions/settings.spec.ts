@@ -22,7 +22,7 @@ describe("definições no manifesto", () => {
     for (const key of ["A", "1a", "a-b", "a_b", "", "a".repeat(41)]) expect(errorsOf([{ key, label: "A", type: "text" }])[0]).toMatch(/key tem de ser um identificador/);
     expect(errorsOf([{ key: "a", label: "A", type: "text" }, { key: "a", label: "B", type: "text" }])).toEqual(["«x»: settings[1].key repete «a»"]);
     expect(errorsOf([{ key: "a", label: " ", type: "text" }])[0]).toMatch(/label tem de ter texto/);
-    expect(errorsOf([{ key: "a", label: "A", type: "número" }])).toEqual(["«x»: settings[0].type tem de ser text, secret, select ou boolean"]);
+    expect(errorsOf([{ key: "a", label: "A", type: "número" }])).toEqual(["«x»: settings[0].type tem de ser text, secret, select, boolean ou user"]);
     expect(errorsOf([{ key: "a", label: "A", type: "text", required: "sim" }])[0]).toMatch(/required/);
     expect(errorsOf([{ key: "a", label: "A", type: "text", description: "" }])[0]).toMatch(/description/);
   });
@@ -86,5 +86,18 @@ describe("valores das definições", () => {
     expect(validateSettingsPatch(fields, { note: 3 }, current).errors).toEqual(["Nota: tem de ser texto"]);
     expect(validateSettingsPatch(fields, { apiKey: "x".repeat(11) }, current).errors).toEqual(["API key: no máximo 10 caracteres"]);
     expect(validateSettingsPatch(fields, { note: "x".repeat(501) }, current).errors).toEqual(["Nota: no máximo 500 caracteres"]);
+  });
+
+  it("utilizador (Fase 10h2): sem valor por omissão, um id com o formato de um uuid, vazio apaga", () => {
+    const user: SettingField = { key: "who", label: "Quem", type: "user" };
+    expect(errorsOf([user])).toEqual([]);
+    expect(errorsOf([{ ...user, default: "x" }])).toEqual(["«x»: settings[0].default não se usa num utilizador"]);
+    const id = "0F8E1B2C-3D4E-4F50-8A6B-7C8D9E0F1A2B";
+    expect(validateSettingsPatch([user], { who: id }, {})).toEqual({ changes: { who: id.toLowerCase() }, errors: [] });
+    for (const bad of ["x", 3, true, `${id}0`]) expect(validateSettingsPatch([user], { who: bad }, {}).errors).toEqual(["Quem: escolhe um utilizador"]);
+    expect(validateSettingsPatch([user], { who: null }, { who: id })).toEqual({ changes: { who: null }, errors: [] });
+    expect(validateSettingsPatch([{ ...user, required: true }], { who: "" }, { who: id }).errors).toEqual(["Quem: é obrigatório"]);
+    expect(effectiveValue(user, undefined)).toBeNull();
+    expect(effectiveValue(user, id)).toBe(id);
   });
 });

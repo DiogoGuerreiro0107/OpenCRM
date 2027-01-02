@@ -3072,6 +3072,17 @@ model MapLocation {
 /// O canal de um pedido de atendimento e das mensagens (só email no 10h1; os outros no 10h2).
 enum ServiceChannel {
   EMAIL
+  WHATSAPP
+  PHONE
+  FORM
+  COUNTER
+}
+
+/// O envio de uma resposta por WhatsApp (Fase 10h2): na fila do n8n, enviada, ou não saiu.
+enum ServiceDelivery {
+  PENDING
+  SENT
+  FAILED
 }
 
 /// Uma mensagem da conversa: do cliente, nossa (enviada) ou uma nota interna (nunca sai).
@@ -3096,8 +3107,11 @@ model ServiceRequest {
   number          Int                     @unique @default(autoincrement())
   channel         ServiceChannel
   customerName    String?
-  /// O endereço do cliente no canal (o email, em minúsculas). Vazio depois de anonimizar o contacto.
+  /// O endereço do cliente no canal de resposta (o email em minúsculas, ou o número de WhatsApp). Vazio sem canal de
+  /// resposta (uma chamada perdida) e depois de anonimizar o contacto.
   customerAddress String?
+  /// O telefone do cliente, quando se sabe (Fase 10h2: WhatsApp, chamadas, formulário, à mão).
+  customerPhone   String?
   /// A caixa de onde se responde (a da mensagem que criou o pedido).
   accountId       String?
   account         EmailAccount?           @relation(fields: [accountId], references: [id], onDelete: SetNull)
@@ -3117,6 +3131,8 @@ model ServiceRequest {
 
   @@index([lastMessageAt(sort: Desc), workItemId(sort: Desc)])
   @@index([accountId])
+  @@index([channel, customerAddress])
+  @@index([channel, customerPhone])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
@@ -3133,9 +3149,19 @@ model ServiceRequestMessage {
   author         User?              @relation(fields: [authorId], references: [id], onDelete: SetNull)
   emailMessageId String?            @unique
   emailMessage   EmailMessage?      @relation(fields: [emailMessageId], references: [id], onDelete: Cascade)
+  /// O texto: as notas e as mensagens sem email (WhatsApp, formulário, chamadas, à mão; Fase 10h2).
   body           String?
+  /// O id no canal (a mensagem do WAHA, a chamada da Zadarma): a mesma mensagem não entra duas vezes.
+  externalId     String?
+  /// O envio das nossas por WhatsApp (o n8n confirma); vazio nas outras.
+  delivery       ServiceDelivery?
+  deliveryError  String?
+  /// O texto apagado (anonimização ou prazo de conservação); fica a data.
+  redactedAt     DateTime?
   createdAt      DateTime           @default(now())
 
+  @@unique([channel, externalId])
   @@index([requestId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([authorId])
+  @@index([delivery, createdAt, id])
 }
