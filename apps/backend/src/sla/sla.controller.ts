@@ -9,7 +9,7 @@ import { RequireModule } from "../modules/require-module.decorator";
 import { SlaPoliciesService } from "./sla-policies.service";
 import { CreateSlaPolicyDto, QuerySlaPoliciesDto, UpdateSlaPolicyDto } from "./dto/sla-policy.dto";
 
-const AUDITED = ["name", "businessHours", "isDefault", "active"];
+const AUDITED = ["name", "businessHours", "isDefault", "forRequests", "active"];
 
 /**
  * Políticas de SLA das assistências (módulo `sla`, Fase 9c). Ver é para todos (o formulário do contrato escolhe uma);

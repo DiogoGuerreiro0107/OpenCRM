@@ -2253,3 +2253,40 @@ Plano em `docs/plano-fase-10-modulos-adicionais.md` (pacote 10f2).
   nas entradas pela API.
 - **Fora, de propósito:** anexos e fotografias do WhatsApp, juntar pedidos de canais diferentes do mesmo cliente, e o
   CRM a falar diretamente com o WAHA.
+
+## Fase 10h3: atendimento — fila e prazos (2027-01-02)
+
+- **O 10h3 previsto divide-se em dois:** a fila e os prazos (este pacote) e as métricas com as conversões (10h4). Cada
+  metade já é um pacote inteiro.
+- **«Por atribuir» é uma marca no pedido (`queuedAt`), não um responsável vazio.**
+  - O item de trabalho tem sempre responsável. Enquanto ninguém pega, fica com quem o recebeu, como no 10h2.
+  - Assim as tarefas, o calendário, as automações e os âmbitos continuam a funcionar sem casos especiais.
+- **Sai da fila por qualquer caminho que atribua ou feche o pedido:**
+  - «Ficar com ele», mudar o responsável por qualquer via (mesmo para a mesma pessoa), responder ao cliente, fechar;
+  - as notas internas e as outras mudanças de estado não contam;
+  - trata-se num gancho de escrita das tarefas, para valer também nas tarefas e nas automações.
+- **Responder a um pedido por atribuir fica com ele**, mas a resposta sai sempre primeiro. Se outra pessoa pegou entretanto,
+  ou a atribuição falhar, a resposta já saiu e o aviso diz com quem ficou o pedido (não há erro depois de enviar).
+- **Os pedidos por atribuir veem-se sempre**, seja qual for o âmbito das tarefas (como as leads por atribuir). Quem os vê
+  pode abri-los, responder, deixar notas e ficar com eles.
+- **A rotativa dá o pedido a quem está há mais tempo sem receber um.**
+  - Quem nunca recebeu vem primeiro; depois o nome.
+  - Salta quem está desativado e quem tem uma ausência aprovada para hoje (só com o módulo das férias ligado).
+  - Um trinco na base de dados impede que dois pedidos ao mesmo tempo vão para a mesma pessoa por engano.
+  - Sem ninguém disponível, fica para quem o recebe.
+  - Só os pedidos que entram sozinhos contam: o pedido à mão tem o responsável do diálogo, e uma mensagem que se junta a
+    um pedido que já existe não muda nada.
+- **Os prazos reutilizam as políticas de SLA do 9c** (regra de dois: assistências e pedidos).
+  - `SlaPolicy.forRequests` marca a política dos pedidos: no máximo uma, ativa, como a geral.
+  - Resposta = sair de «Novo»; resolução = fechar. Reabrir volta a contar com o mesmo prazo.
+  - O módulo «SLA» continua a depender das assistências: não se separa para um caso que ainda ninguém pediu.
+- **Os gatilhos «SLA em risco» e «SLA falhado» valem para os pedidos, mas a regra do sistema «Avisar SLA falhado» fica
+  só nas assistências.**
+  - Ganha a condição do tipo, para quem já usa o atendimento não começar a receber tarefas novas sem o pedir.
+  - A migração só mexe na regra se ainda estiver como veio (sem condições): uma regra já editada fica como está.
+- **O número no menu soma os meus à espera de nós e os por atribuir**, sem contar duas vezes: um pedido meu por atribuir
+  conta só nos por atribuir.
+- **As cores das etiquetas são as dos tipos de tarefa:** a mesma lista fechada no backend e no frontend, sem CSS na base de
+  dados.
+- **Fora, de propósito:** parar o relógio à espera do cliente, políticas por canal, várias equipas ou filas, regras de
+  atribuição por canal ou por etiqueta, e etiquetas postas pelas regras ou pelas automações.

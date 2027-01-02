@@ -118,7 +118,7 @@ describe("Assistências (e2e)", () => {
     const { workItemId: id } = (await create({ reportedProblem: "Teste", brand: "HP" }).expect(201)).body;
     // O SLA (Fase 9c) depende das assistências: desliga-se primeiro.
     const blocked = await api().patch("/modules/assistencias").set("Authorization", admin).send({ enabled: false }).expect(400);
-    expect(blocked.body.message).toContain("SLA das assistências");
+    expect(blocked.body.message).toContain("SLA (prazos)");
     await api().patch("/modules/sla").set("Authorization", admin).send({ enabled: false }).expect(200);
     await api().patch("/modules/assistencias").set("Authorization", admin).send({ enabled: false }).expect(200);
     await api().get("/service-cases").set("Authorization", tecnico).expect(404);

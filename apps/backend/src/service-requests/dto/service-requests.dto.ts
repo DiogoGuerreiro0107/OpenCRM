@@ -21,6 +21,11 @@ export class QueryServiceRequestsDto extends PageQueryDto {
   @IsString()
   @MaxLength(200)
   search?: string;
+
+  /** Só os pedidos com esta etiqueta (Fase 10h3). */
+  @IsOptional()
+  @IsUUID("all", { message: "Etiqueta não encontrada" })
+  tagId?: string;
 }
 
 export class ReplyServiceRequestDto {

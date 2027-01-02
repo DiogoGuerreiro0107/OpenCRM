@@ -322,10 +322,10 @@ describe("Atendimento (e2e)", () => {
     await api().get(`/service-requests/${a.id}/messages`).set("Authorization", carla.auth).expect(404);
     await reply(a.id, { body: "Olá" }, carla.auth).expect(404);
     // As contagens: os meus em aberto à espera de nós.
-    expect((await api().get("/service-requests/counts").set("Authorization", bruno.auth).expect(200)).body).toEqual({ waitingUs: 1 });
-    expect((await api().get("/service-requests/counts").set("Authorization", carla.auth).expect(200)).body).toEqual({ waitingUs: 0 });
+    expect((await api().get("/service-requests/counts").set("Authorization", bruno.auth).expect(200)).body).toEqual({ waitingUs: 1, queued: 0 });
+    expect((await api().get("/service-requests/counts").set("Authorization", carla.auth).expect(200)).body).toEqual({ waitingUs: 0, queued: 0 });
     // O resolvido do técnico (ainda «à espera de nós») já não conta.
-    expect((await api().get("/service-requests/counts").set("Authorization", tecnico.auth).expect(200)).body).toEqual({ waitingUs: 0 });
+    expect((await api().get("/service-requests/counts").set("Authorization", tecnico.auth).expect(200)).body).toEqual({ waitingUs: 0, queued: 0 });
     // A conversa em páginas.
     for (let i = 0; i < 3; i++) await api().post(`/service-requests/${a.id}/notes`).set("Authorization", bruno.auth).send({ body: `nota ${i}` }).expect(201);
     const m1 = (await api().get(`/service-requests/${a.id}/messages`).query({ limit: 2 }).set("Authorization", bruno.auth).expect(200)).body;

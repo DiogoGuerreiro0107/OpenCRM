@@ -18,6 +18,8 @@ export interface SlaPolicyInput {
   name?: string;
   businessHours?: boolean;
   isDefault?: boolean;
+  /** A política dos pedidos de atendimento (Fase 10h3). */
+  forRequests?: boolean;
   active?: boolean;
   targets?: SlaTarget[];
 }

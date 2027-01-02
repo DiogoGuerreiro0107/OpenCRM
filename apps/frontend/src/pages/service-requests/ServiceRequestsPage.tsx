@@ -4,12 +4,15 @@ import type { ServiceRequest, ServiceRequestView } from "@opencrm/shared-types";
 import { customerLabel, listServiceRequests, VIEW_LABELS, VIEWS } from "@/lib/service-requests-api";
 import { LoadMore, useDebounced, usePagedList } from "@/lib/pagination";
 import { useCanWrite } from "@/lib/useCanWrite";
+import { useModuleEnabled } from "@/lib/useModules";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ServiceRequestView as RequestView } from "./ServiceRequestView";
 import { ChannelIcon } from "./ChannelIcon";
 import { NewServiceRequestDialog } from "./NewServiceRequestDialog";
+import { ServiceTagPicker, TagBadge } from "./ServiceTags";
+import { SlaStateBadge } from "../service-cases/SlaSection";
 
 const LISBON = "Europe/Lisbon";
 
@@ -21,11 +24,16 @@ function whenShort(iso: string) {
 }
 
 function RequestRow({ r }: { r: ServiceRequest }) {
-  const waiting = r.awaiting === "US" && (r.status === "PENDING" || r.status === "IN_PROGRESS");
+  const open = r.status === "PENDING" || r.status === "IN_PROGRESS";
+  const waiting = r.awaiting === "US" && open;
+  const queued = open && r.queuedAt !== null;
+  // O prazo só aparece quando pede atenção (em risco ou falhado).
+  const late = r.sla?.open === "BREACHED" || r.sla?.open === "AT_RISK" ? r.sla.open : null;
+  const extras = [waiting ? "à espera de resposta" : null, queued ? "por atribuir" : null, late === "BREACHED" ? "prazo falhado" : late === "AT_RISK" ? "prazo em risco" : null].filter(Boolean);
   return (
     <NavLink
       to={`/atendimento/${r.id}`}
-      aria-label={`${r.code} ${r.title}${waiting ? ", à espera de resposta" : ""}`}
+      aria-label={`${r.code} ${r.title}${extras.length ? `, ${extras.join(", ")}` : ""}`}
       className={({ isActive }) => cn("block rounded-md p-2 text-sm hover:bg-muted", isActive && "bg-muted")}
     >
       <span className="flex items-baseline gap-2">
@@ -36,15 +44,23 @@ function RequestRow({ r }: { r: ServiceRequest }) {
       </span>
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="truncate">{r.company?.name ?? r.contact?.name ?? customerLabel(r)}</span>
-        <span className="ml-auto shrink-0">{r.assignee.name.split(" ")[0]}</span>
+        <span className="ml-auto shrink-0">{queued ? <span className="font-medium text-amber-700">Por atribuir</span> : r.assignee.name.split(" ")[0]}</span>
         {waiting && <span className="h-2 w-2 shrink-0 rounded-full bg-red-600" aria-hidden />}
       </span>
+      {(r.tags.length > 0 || late) && (
+        <span className="mt-1 flex flex-wrap items-center gap-1" aria-hidden>
+          {late && <SlaStateBadge state={late} label={late === "BREACHED" ? "Prazo falhado" : "Prazo em risco"} />}
+          {r.tags.map((t) => (
+            <TagBadge key={t.id} tag={t} className="py-0" />
+          ))}
+        </span>
+      )}
     </NavLink>
   );
 }
 
 /**
- * Atendimento (Fases 10h1 e 10h2): à esquerda a caixa (separadores, «só os meus», pesquisa, «Novo pedido»), à direita o pedido aberto
+ * Atendimento (Fases 10h1 a 10h3): à esquerda a caixa (separadores, «só os meus», pesquisa, etiqueta, «Novo pedido»), à direita o pedido aberto
  * (`/atendimento/:id`) com a conversa e o painel do pedido. A caixa, a conversa e o painel só cabem lado a lado em
  * ecrãs largos (2xl); abaixo disso, com um pedido aberto, a caixa esconde-se («← Pedidos» volta a ela).
  */
@@ -52,13 +68,17 @@ export function ServiceRequestsPage() {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const canWrite = useCanWrite("dailyWork");
+  const slaOn = useModuleEnabled("sla");
   const [creating, setCreating] = useState(false);
-  const [view, setView] = useState<ServiceRequestView>("OPEN");
+  const [chosenView, setView] = useState<ServiceRequestView>("OPEN");
+  const views = VIEWS.filter((v) => v !== "OVERDUE" || slaOn);
+  const view = views.includes(chosenView) ? chosenView : "OPEN";
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState("");
+  const [tagId, setTagId] = useState("");
   const term = useDebounced(search.trim());
-  const list = usePagedList(["service-requests", "list", view, mine, term], (cursor) =>
-    listServiceRequests({ view, mine: mine || undefined, search: term || undefined, cursor, limit: 30 }),
+  const list = usePagedList(["service-requests", "list", view, mine, term, tagId], (cursor) =>
+    listServiceRequests({ view, mine: mine || undefined, search: term || undefined, tagId: tagId || undefined, cursor, limit: 30 }),
   );
 
   return (
@@ -74,7 +94,7 @@ export function ServiceRequestsPage() {
             )}
           </div>
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="Separadores">
-            {VIEWS.map((v) => (
+            {views.map((v) => (
               <button
                 key={v}
                 type="button"
@@ -94,6 +114,7 @@ export function ServiceRequestsPage() {
               Só os meus
             </label>
           </div>
+          <ServiceTagPicker value={tagId} onChange={(id) => setTagId(id)} emptyLabel="Todas as etiquetas" placeholder="Filtrar por etiqueta" aria-label="Filtrar por etiqueta" />
         </div>
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2" aria-label="Lista de pedidos">
           {list.isLoading ? (

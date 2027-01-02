@@ -343,8 +343,8 @@ describe("Atendimento: outros canais (e2e)", () => {
     await api().patch("/extensions/zadarma/settings").set("Authorization", admin).send({ apiKey: "k", apiSecret: "s", callerExtension: "100" }).expect(200);
     const settings = (body: Record<string, unknown>) => api().patch("/extensions/atendimento/settings").set("Authorization", admin).send(body);
     const view = (await api().get("/extensions/atendimento/settings").set("Authorization", admin).expect(200)).body;
-    expect(view.fields.map((f: { key: string; type: string }) => [f.key, f.type])).toEqual([["missedCalls", "boolean"], ["missedCallsAssignee", "user"]]);
-    expect(view.values).toEqual({ missedCalls: false, missedCallsAssignee: null });
+    expect(view.fields.map((f: { key: string; type: string }) => [f.key, f.type])).toEqual([["missedCalls", "boolean"], ["missedCallsAssignee", "user"], ["assignment", "select"]]);
+    expect(view.values).toEqual({ missedCalls: false, missedCallsAssignee: null, assignment: "RECEIVER" });
     expect((await settings({ missedCalls: true }).expect(400)).body.message).toEqual(["Escolhe o responsável dos pedidos das chamadas perdidas"]);
     expect((await settings({ missedCallsAssignee: "nao-e-id" }).expect(400)).body.message).toEqual(["Responsável dos pedidos das chamadas perdidas: escolhe um utilizador"]);
     const gone = await prisma().user.create({ data: { email: "saiu@e2e.test", name: "Saiu", role: "TECNICO", passwordHash: "x", active: false } });

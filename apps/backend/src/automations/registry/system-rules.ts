@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import { DEFAULT_WORK_ITEM_TYPE } from "../../work-item-types/system-types";
+import { DEFAULT_WORK_ITEM_TYPE, SERVICE_CASE_TYPE } from "../../work-item-types/system-types";
 
 /**
  * Regras de automação do sistema (Fase 3b, docs/plano-fase-3-automacoes.md): comportamentos que antes estavam escritos no
@@ -52,13 +52,14 @@ export const SYSTEM_AUTOMATION_RULES: Array<{ systemKey: string; data: Omit<Pris
   {
     // Fase 9c: o prazo de resolução de uma assistência passou: tarefa urgente para o responsável dela, para já. Sem
     // nenhuma política de SLA não dispara nunca; para escalar a outra pessoa, muda-se o responsável da tarefa na regra.
+    // Fase 10h3: só nas assistências (os pedidos de atendimento também têm prazos, e não se lhes criam tarefas sem pedir).
     systemKey: "sla.resolution_breached",
     data: {
       name: "Avisar SLA falhado",
       entityType: "WORK_ITEM",
       trigger: "SLA_BREACHED",
       triggerConfig: { measure: "resolution" },
-      conditions: [],
+      conditions: [{ field: "typeId", operator: "eq", value: SERVICE_CASE_TYPE }],
       action: "CREATE_WORK_ITEM",
       actionConfig: { typeId: DEFAULT_WORK_ITEM_TYPE, title: "SLA falhado: {titulo}", assignee: { mode: "OWNER" }, priority: "URGENTE", due: { amount: 0, unit: "hours" } },
     },

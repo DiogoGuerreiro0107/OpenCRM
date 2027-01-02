@@ -157,9 +157,9 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
   },
   {
     id: "sla",
-    label: "SLA das assistências",
+    label: "SLA (prazos)",
     description:
-      "Prazos de resposta e de resolução das assistências por prioridade (políticas de SLA, também por contrato): estado «a cumprir / em risco / falhado» na ficha e na lista, gatilhos das automações para avisar e escalar, e o cumprimento nos indicadores. Sem nenhuma política criada, nada muda.",
+      "Prazos de resposta e de resolução das assistências e dos pedidos de atendimento por prioridade (políticas de SLA, também por contrato): estado «a cumprir / em risco / falhado» na ficha e na lista, gatilhos das automações para avisar e escalar, e o cumprimento nos indicadores. Sem nenhuma política criada, nada muda.",
     dependsOn: ["assistencias"],
     defaultEnabled: true,
     permissions: ["data:dailyWork:write", "jobs:schedule"],
@@ -583,6 +583,20 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
         label: "Responsável dos pedidos das chamadas perdidas",
         description: "Quem fica com os pedidos novos das chamadas perdidas.",
         type: "user",
+      },
+      {
+        key: "assignment",
+        label: "Atribuição dos pedidos novos",
+        description:
+          "Para os pedidos que entram sozinhos (email, WhatsApp, formulário, chamadas perdidas). A equipa do atendimento escolhe-se em Configurações › Atendimento.",
+        type: "select",
+        required: true,
+        options: [
+          { value: "RECEIVER", label: "A quem os recebe (a regra, a chave da API ou as chamadas perdidas)" },
+          { value: "ROUND_ROBIN", label: "Rotativa pela equipa (salta quem está ausente hoje)" },
+          { value: "QUEUE", label: "Ficam por atribuir (a equipa é avisada e pega neles)" },
+        ],
+        default: "RECEIVER",
       },
     ],
   },

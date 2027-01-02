@@ -25,12 +25,18 @@ async function lockDefault(tx: Tx) {
   await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${"sla_policy.default"}, 0))`;
 }
 
+/** O mesmo para a política dos pedidos de atendimento (Fase 10h3). */
+async function lockForRequests(tx: Tx) {
+  await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${"sla_policy.requests"}, 0))`;
+}
+
 const uniqueTarget = (err: unknown) =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002" ? String((err.meta?.target as string[] | string | undefined) ?? "") : null;
 
 /**
  * Políticas de SLA das assistências (Fase 9c, docs/plano-fase-9-extras.md): prazos de resposta e de resolução por
- * prioridade, a contar só o horário de trabalho ou 24 horas por dia. No máximo uma é a geral.
+ * prioridade, a contar só o horário de trabalho ou 24 horas por dia. No máximo uma é a geral, e no máximo uma é a dos
+ * pedidos de atendimento (Fase 10h3).
  */
 @Injectable()
 export class SlaPoliciesService {
@@ -38,10 +44,11 @@ export class SlaPoliciesService {
 
   /** Sempre as quatro prioridades, por ordem; sem objetivos, vazios. */
   view(row: PolicyRow) {
-    const { nameKey: _key, isDefault, targets, ...rest } = row;
+    const { nameKey: _key, isDefault, forRequests, targets, ...rest } = row;
     return {
       ...rest,
       isDefault: isDefault === true,
+      forRequests: forRequests === true,
       targets: SLA_PRIORITIES.map((priority) => {
         const t = targets.find((x) => x.priority === priority);
         return { priority, responseMinutes: t?.responseMinutes ?? null, resolutionMinutes: t?.resolutionMinutes ?? null };
@@ -63,11 +70,12 @@ export class SlaPoliciesService {
   async findOne(id: string) {
     const row = await this.prisma.slaPolicy.findUnique({ where: { id }, include: INCLUDE });
     if (!row) throw new NotFoundException("Política de SLA não encontrada");
-    const [contracts, serviceCases] = await Promise.all([
+    const [contracts, serviceCases, serviceRequests] = await Promise.all([
       this.prisma.contract.count({ where: { slaPolicyId: id } }),
       this.prisma.serviceCase.count({ where: { slaPolicyId: id } }),
+      this.prisma.serviceRequest.count({ where: { slaPolicyId: id } }),
     ]);
-    return { ...this.view(row), usage: { contracts, serviceCases } };
+    return { ...this.view(row), usage: { contracts, serviceCases, serviceRequests } };
   }
 
   /** Uma linha por prioridade e, em cada uma, responder nunca depois de resolver. */
@@ -88,6 +96,7 @@ export class SlaPoliciesService {
   private conflict(err: unknown): never {
     const target = uniqueTarget(err);
     if (target?.includes("isDefault")) throw new ConflictException("Outra política passou a ser a geral ao mesmo tempo: tenta de novo");
+    if (target?.includes("forRequests")) throw new ConflictException("Outra política passou a ser a dos pedidos ao mesmo tempo: tenta de novo");
     if (target !== null) throw new ConflictException("Já existe uma política com este nome");
     throw err;
   }
@@ -95,6 +104,7 @@ export class SlaPoliciesService {
   async create(dto: CreateSlaPolicyDto) {
     const active = dto.active ?? true;
     if (dto.isDefault && !active) throw new BadRequestException("A política geral tem de estar ativa");
+    if (dto.forRequests && !active) throw new BadRequestException("A política dos pedidos de atendimento tem de estar ativa");
     const targets = this.targetsData(dto.targets ?? []);
     try {
       const row = await lockedTransaction(this.prisma, async (tx) => {
@@ -102,8 +112,19 @@ export class SlaPoliciesService {
           await lockDefault(tx);
           await tx.slaPolicy.updateMany({ where: { isDefault: true }, data: { isDefault: null } });
         }
+        if (dto.forRequests) {
+          await lockForRequests(tx);
+          await tx.slaPolicy.updateMany({ where: { forRequests: true }, data: { forRequests: null } });
+        }
         return tx.slaPolicy.create({
-          data: { name: dto.name.trim(), businessHours: dto.businessHours ?? true, isDefault: dto.isDefault ? true : null, active, targets: { create: targets } },
+          data: {
+            name: dto.name.trim(),
+            businessHours: dto.businessHours ?? true,
+            isDefault: dto.isDefault ? true : null,
+            forRequests: dto.forRequests ? true : null,
+            active,
+            targets: { create: targets },
+          },
           include: INCLUDE,
         });
       });
@@ -117,9 +138,15 @@ export class SlaPoliciesService {
     const existing = await this.prisma.slaPolicy.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Política de SLA não encontrada");
     const isDefault = dto.isDefault ?? existing.isDefault === true;
+    const forRequests = dto.forRequests ?? existing.forRequests === true;
     const active = dto.active ?? existing.active;
     if (isDefault && !active) {
       throw new BadRequestException(dto.isDefault ? "A política geral tem de estar ativa" : "Esta é a política geral: escolhe outra geral (ou tira-lhe o «geral») antes de a desativar");
+    }
+    if (forRequests && !active) {
+      throw new BadRequestException(
+        dto.forRequests ? "A política dos pedidos de atendimento tem de estar ativa" : "Esta é a política dos pedidos de atendimento: tira-lhe essa marca antes de a desativar",
+      );
     }
     const targets = dto.targets ? this.targetsData(dto.targets) : null;
     try {
@@ -128,6 +155,10 @@ export class SlaPoliciesService {
           await lockDefault(tx);
           await tx.slaPolicy.updateMany({ where: { isDefault: true }, data: { isDefault: null } });
         }
+        if (dto.forRequests && existing.forRequests !== true) {
+          await lockForRequests(tx);
+          await tx.slaPolicy.updateMany({ where: { forRequests: true }, data: { forRequests: null } });
+        }
         if (targets) await tx.slaTarget.deleteMany({ where: { policyId: id } });
         return tx.slaPolicy.update({
           where: { id },
@@ -135,6 +166,7 @@ export class SlaPoliciesService {
             name: dto.name?.trim(),
             businessHours: dto.businessHours,
             isDefault: dto.isDefault === undefined ? undefined : dto.isDefault ? true : null,
+            forRequests: dto.forRequests === undefined ? undefined : dto.forRequests ? true : null,
             active: dto.active,
             ...(targets ? { targets: { create: targets } } : {}),
           },
@@ -150,9 +182,14 @@ export class SlaPoliciesService {
   /** Só se nenhuma assistência nem contrato a usar (a base confirma); senão desativa-se. */
   async remove(id: string) {
     const policy = await this.findOne(id);
-    const { contracts, serviceCases } = policy.usage;
-    if (contracts > 0 || serviceCases > 0) {
-      throw new ConflictException(`A política está em uso (${serviceCases} ${serviceCases === 1 ? "assistência" : "assistências"}, ${contracts} ${contracts === 1 ? "contrato" : "contratos"}): desativa-a em vez de a apagar`);
+    const { contracts, serviceCases, serviceRequests } = policy.usage;
+    if (contracts > 0 || serviceCases > 0 || serviceRequests > 0) {
+      const uses = [
+        `${serviceCases} ${serviceCases === 1 ? "assistência" : "assistências"}`,
+        `${contracts} ${contracts === 1 ? "contrato" : "contratos"}`,
+        ...(serviceRequests > 0 ? [`${serviceRequests} ${serviceRequests === 1 ? "pedido de atendimento" : "pedidos de atendimento"}`] : []),
+      ];
+      throw new ConflictException(`A política está em uso (${uses.join(", ")}): desativa-a em vez de a apagar`);
     }
     try {
       await this.prisma.slaPolicy.delete({ where: { id } });

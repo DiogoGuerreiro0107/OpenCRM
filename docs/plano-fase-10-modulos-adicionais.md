@@ -2784,7 +2784,8 @@ atendimento», com a conversa à parte, independente do canal. É grande de mais
 |---|---|
 | **10h1 — Pedidos por email** | O módulo, o tipo, a conversa; a entrada pelas regras da entrada por email; as respostas do cliente a juntarem-se ao pedido; responder e notas internas a partir do CRM, com os modelos de email; a caixa com os separadores; a conversão em assistência |
 | **10h2 — Outros canais** | O contrato `ChannelProvider` (email + WhatsApp, regra de dois); WhatsApp a entrar e a sair pela API pública (o n8n + WAHA que já existe); a chamada perdida (Zadarma) a criar pedido; o formulário pela API pública; o pedido criado à mão (telefone, balcão) |
-| **10h3 — Fila e prazos** | Os pedidos por atribuir e a atribuição por regra (rotativa); etiquetas; prazos de primeira resposta e de resolução (as políticas de SLA); métricas (primeira resposta, resolução, volume por canal e por pessoa); a conversão em lead e em encomenda |
+| **10h3 — Fila e prazos** | Os pedidos por atribuir e a atribuição por regra (rotativa); etiquetas; prazos de primeira resposta e de resolução (as políticas de SLA) |
+| **10h4 — Métricas e conversões** | Métricas (primeira resposta, resolução, volume por canal e por pessoa); a conversão em lead e em encomenda (dividido do 10h3 a 2027-01-02) |
 
 ### 10h1 — Pedidos por email
 
@@ -3131,5 +3132,178 @@ obrigatória):
     - o pedido ao balcão com o contacto encontrado pelo email e a resposta por email verificada no SMTP;
     - as definições das chamadas perdidas, com o erro sem responsável e o seletor com pesquisa;
     - a leitura apenas sem compositor nem «Novo pedido»;
+  - a migração não foi ensaiada numa cópia da base de desenvolvimento (o modo automático não o permite); ficou
+    verificada contra a base sombra.
+
+### 10h3 — Fila e prazos (plano, 2027-01-02)
+
+O 10h3 previsto era grande de mais para um pacote: divide-se em dois.
+
+| Pacote | Entrega |
+|---|---|
+| **10h3 — Fila e prazos** | A equipa do atendimento; a atribuição dos pedidos novos (a quem os recebe, rotativa, ou por atribuir); a fila dos pedidos por atribuir; as etiquetas; os prazos de resposta e de resolução (as políticas de SLA do 9c) |
+| **10h4 — Métricas e conversões** | As métricas (primeira resposta, resolução, cumprimento dos prazos, volume por canal e por pessoa); a conversão em lead e em encomenda |
+
+**A equipa do atendimento** (`ServiceAgent`, uma linha por pessoa):
+- quem recebe os pedidos na atribuição rotativa e é avisado dos pedidos por atribuir;
+- gere-se em Configurações › Atendimento (só o Administrador), com um seletor de utilizadores com pesquisa;
+- `lastAssignedAt`: quando a rotativa lhe deu o último pedido (a ordem da rotativa);
+- na anonimização de um utilizador, sai da equipa (referência `SELF`, como as pessoas dos quiosques do ponto).
+
+**A atribuição dos pedidos novos** (definição nova do atendimento, «Atribuição dos pedidos novos»):
+- **«A quem os recebe»** (por omissão, como no 10h2): o responsável da regra da entrada por email, quem criou a chave
+  da API, ou o responsável das chamadas perdidas;
+- **«Rotativa pela equipa»:**
+  - fica para quem da equipa está há mais tempo sem receber um pedido da rotativa (quem nunca recebeu primeiro,
+    depois pelo nome);
+  - salta quem está desativado e quem tem uma ausência aprovada hoje (com o módulo das férias ligado);
+  - sem ninguém disponível, fica para quem o recebe;
+  - dois pedidos ao mesmo tempo não vão para a mesma pessoa por engano (um trinco na escolha);
+- **«Por atribuir»:** o pedido fica com quem o recebe, marcado como por atribuir (`queuedAt`), e a equipa é avisada
+  (notificação nova «Pedidos por atribuir»);
+- vale para os pedidos que entram sozinhos (email, WhatsApp, formulário, chamadas perdidas). O pedido registado à mão
+  continua a ter o responsável escolhido no diálogo;
+- uma mensagem que se junta a um pedido que já existe não muda nada.
+
+**Os pedidos por atribuir:**
+- **Saem da fila** quando alguém:
+  - carrega em «Ficar com ele» (`POST /service-requests/:id/claim`: o responsável passa a ser quem carrega, pela API
+    das tarefas);
+  - muda o responsável, por qualquer caminho (a ficha, as tarefas, uma automação), mesmo que escolha a mesma pessoa;
+  - responde ao cliente (quem responde fica com o pedido). As notas internas não contam;
+  - fecha o pedido (resolvido ou fechado sem resolver): um pedido fechado já não espera por ninguém.
+- **Quem os vê:** todos os que usam o atendimento, seja qual for o âmbito das tarefas (como as leads por atribuir). Podem
+  abri-los, ler a conversa, responder, deixar notas e ficar com eles. O resto (estado, prioridade) continua a seguir o
+  âmbito das tarefas.
+- **Na caixa:**
+  - o separador «Por atribuir» (em aberto e na fila);
+  - o número no menu soma os meus à espera de nós e os por atribuir.
+
+**As etiquetas** (`ServiceTag`: o nome, único sem acentos; a cor; ativa):
+- geridas em Configurações › Atendimento (só o Administrador), na lista paginada com pesquisa;
+- desativar deixa-as nos pedidos onde já estão, mas deixam de se oferecer; apagar tira-as dos pedidos;
+- **nos pedidos** (`PUT /service-requests/:id/tags`, até 10): quem escreve no atendimento e vê o pedido. Só as ativas
+  se acrescentam; as desativadas que lá estão podem ficar;
+- **na caixa:** o filtro por etiqueta (seletor com pesquisa) e as etiquetas em cada linha e no painel do pedido.
+
+**Os prazos** (as políticas de SLA do 9c, regra de dois: assistências e pedidos):
+- **A política dos pedidos:**
+  - `SlaPolicy.forRequests`: no máximo uma política é a dos pedidos de atendimento (como a geral, marcar uma tira a
+    marca à outra);
+  - tem de estar ativa, e o módulo «SLA» tem de estar ligado (depende das assistências);
+  - sem ela, os pedidos ficam sem prazos.
+- **Ao criar o pedido:** fica com a política dos pedidos e os prazos, contados da criação pela prioridade, com o horário
+  de trabalho das definições do SLA. Mudar a política depois não mexe nos pedidos que já existem.
+- **Mudar a prioridade** de um pedido em aberto recalcula os prazos, como nas assistências.
+- **Resposta** = a primeira vez que o pedido sai de «Novo» (a primeira resposta passa-o a «Em curso»; num pedido sem
+  canal de resposta, marca-se «Em curso» depois de ligar ao cliente). A base de dados mantém-na, como nas assistências.
+- **Resolução** = fechar (resolvido ou fechado). Reabrir volta a contar com o mesmo prazo (se já passou, fica falhado).
+- **O relógio não para** à espera do cliente (como nas assistências; fica para depois).
+- **Estados:** os do 9c (a cumprir, em risco, falhado; cumprido ou falhado depois de feito).
+- **Na caixa:** o separador «Em atraso» (em aberto, com algum prazo falhado), e o estado do prazo em cada linha.
+- **No painel:** os dois prazos, com a hora e o estado.
+- **Automações:** os gatilhos «SLA em risco» e «SLA falhado» passam a valer também para os pedidos (são itens de
+  trabalho). A regra do sistema «Avisar SLA falhado» fica só para as assistências (ganha a condição do tipo), para não
+  criar tarefas novas a quem já usa o atendimento sem o pedir.
+- **A política em uso** conta também os pedidos (não se apaga; desativa-se).
+
+**Permissões:**
+- a equipa e as etiquetas: configurá-las é do Administrador; ler as etiquetas é de quem usa o atendimento;
+- ficar com um pedido e pôr etiquetas: a área «Trabalho do dia», sobre um pedido que se vê (os por atribuir veem-se
+  sempre);
+- a leitura apenas lê.
+
+**Tempo real:** o recurso `service-requests`, a cada atribuição, etiqueta e mudança da equipa.
+
+**Dados pessoais:** nada de novo nos clientes. A equipa é uma referência a utilizadores (`SELF`): entra na exportação do
+utilizador e sai na anonimização.
+
+**Campos configuráveis:** as etiquetas e a equipa são configuração, e as colunas novas do pedido são de sistema: nada
+entra no dicionário.
+
+**Migração:**
+- as tabelas `ServiceAgent`, `ServiceTag` e `ServiceRequestTag`;
+- no pedido: `queuedAt`, a política e os prazos (`slaPolicyId`, `responseDueAt`, `responseRiskAt`, `resolutionDueAt`,
+  `resolutionRiskAt`) e `respondedAt`, com as restrições do 9c;
+- `SlaPolicy.forRequests`, com a restrição «verdadeiro ou vazio»;
+- o trigger da resposta passa a servir também os pedidos;
+- os pedidos que já existem: `respondedAt` = a primeira resposta, nos que já não estão em «Novo»; ficam sem prazos;
+- a regra do sistema «Avisar SLA falhado» ganha a condição do tipo (assistência).
+
+**Interface:**
+- **a caixa:** os separadores «Por atribuir» e «Em atraso», o filtro por etiqueta, e em cada linha as etiquetas, o
+  estado do prazo e «Por atribuir»;
+- **o painel do pedido:** «Por atribuir» com «Ficar com ele», as etiquetas (seletor com pesquisa) e os prazos;
+- **Configurações › Atendimento:** a equipa e as etiquetas;
+- **nas definições do atendimento:** «Atribuição dos pedidos novos»;
+- **nas políticas de SLA:** «Política dos pedidos de atendimento».
+
+**Fora do 10h3:**
+- as métricas e as conversões (10h4);
+- parar o relógio à espera do cliente, e políticas diferentes por canal;
+- várias equipas ou filas, e regras de atribuição por canal ou por etiqueta;
+- etiquetas postas sozinhas (pelas regras da entrada ou pelas automações).
+
+**Validação:**
+- unitários: a escolha da rotativa (há mais tempo, nunca recebeu, nomes, saltar ausentes e desativados, ninguém), o
+  que tira da fila, as etiquetas (até 10, só ativas a entrar);
+- e2e:
+  - as três atribuições pelas entradas (email, WhatsApp, formulário, chamadas perdidas), a rotativa a dar a volta e a
+    saltar ausentes;
+  - a fila: ver sem âmbito, «Ficar com ele», mudar o responsável pelas tarefas, responder;
+  - as etiquetas: configurar, pôr, tirar, filtrar, desativar e apagar;
+  - os prazos: a política dos pedidos, a resposta e a resolução, a prioridade, os separadores, os gatilhos e a regra do
+    sistema só nas assistências;
+  - as permissões, a leitura apenas e o módulo desligado;
+- prova por mutação, a base de testes igual ao schema, a migração contra a base sombra, o Docker e o browser.
+
+### Execução do 10h3
+
+- **Feito como planeado:**
+  - a equipa (`ServiceAgent`) e a definição «Atribuição dos pedidos novos», com a rotativa e a fila dos por atribuir
+    nas quatro entradas (email, WhatsApp, formulário, chamadas perdidas);
+  - «Ficar com ele», a saída da fila por qualquer mudança do responsável, pela resposta e ao fechar;
+  - as etiquetas (configuração paginada com pesquisa, até 10 por pedido, o filtro da caixa);
+  - os prazos pela política dos pedidos (`SlaPolicy.forRequests`), o separador «Em atraso», os gatilhos e a regra do
+    sistema só nas assistências;
+  - Configurações › Atendimento, a política dos pedidos nas políticas de SLA, o painel e a caixa.
+- **Ajustes durante a execução:**
+  - **fechar também tira da fila:** um pedido fechado já não espera por ninguém, e não ficava nos por atribuir para
+    sempre;
+  - **responder a um pedido por atribuir nunca dá erro depois de a resposta sair:**
+    - se outra pessoa pegou entretanto, o aviso diz com quem ficou;
+    - se a atribuição for recusada, o pedido volta à fila com a razão;
+  - **o número no menu não conta duas vezes** um pedido meu por atribuir;
+  - **as cores das etiquetas são as dos tipos de tarefa** (a mesma lista no backend e no frontend);
+  - o módulo «SLA» passou a chamar-se «SLA (prazos)», porque já não é só das assistências.
+- **Validação:**
+  - **unitários:** 776/776 (9 novos: a rotativa, as etiquetas e os separadores novos);
+  - **e2e:** 905 na corrida completa, com uma suite nova de 4 testes.
+    - Três testes antigos falharam: dois porque as listas fechadas (as contagens e as definições do atendimento)
+      passaram a ter os itens novos, e foram corrigidos.
+    - O terceiro, o do mapa, falhou uma vez sem relação com o 10h3 (a tarefa do mapa ainda estava a correr) e passou
+      ao correr outra vez.
+    - O teste dos dados pessoais passou a cobrir a equipa na exportação e na anonimização;
+  - **base de dados:** a base de testes igual ao schema, e as migrações contra a base sombra sem diferenças;
+  - **prova por mutação:** 70 mutações, 67 apanhadas e 3 equivalentes:
+    - a rotativa sem ninguém: a API das tarefas já põe quem cria, que é sempre quem recebe;
+    - contar os por atribuir já fechados: fechar tira sempre da fila;
+    - aceitar uma política dos pedidos desativada: não pode ficar desativada.
+  - A primeira corrida deixou 7 sobreviventes, que levaram a testes novos:
+    - o desempate pelo nome;
+    - a ausência que já acabou e a que ainda não começou;
+    - a corrida na escrita condicional (também no «Ficar com ele»), em três mutações;
+    - o id da etiqueta em maiúsculas;
+    - a prioridade de um pedido fechado;
+  - **Docker:** as imagens do backend e do frontend constroem-se. **`pnpm audit`:** como antes, 5 moderadas e nenhuma
+    alta;
+  - **browser:**
+    - a atribuição «Ficam por atribuir» nas definições;
+    - três pedidos por WhatsApp com «Por atribuir» e o número no menu;
+    - o painel com os prazos e as etiquetas (pesquisa sem acentos, as desativadas não se oferecem);
+    - «Ficar com ele» como Comercial da equipa, com os avisos da fila;
+    - «Em atraso» com os prazos falhados;
+    - a equipa e uma etiqueta nova em Configurações › Atendimento;
+    - a política dos pedidos nas políticas de SLA;
   - a migração não foi ensaiada numa cópia da base de desenvolvimento (o modo automático não o permite); ficou
     verificada contra a base sombra.

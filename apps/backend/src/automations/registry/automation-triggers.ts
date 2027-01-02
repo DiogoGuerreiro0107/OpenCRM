@@ -79,8 +79,9 @@ function slaConfig(raw: Record<string, unknown>) {
 }
 
 /**
- * Assistências em aberto com o prazo `measure` em risco (entre o momento de risco e o prazo) ou falhado (até 7 dias
- * depois). Uma vez por prazo: a ocasião leva a data do prazo, que muda quando a prioridade muda.
+ * Assistências e pedidos de atendimento (Fase 10h3) em aberto com o prazo `measure` em risco (entre o momento de risco e
+ * o prazo) ou falhado (até 7 dias depois). Uma vez por prazo: a ocasião leva a data do prazo, que muda quando a
+ * prioridade muda.
  */
 async function slaDue(prisma: PrismaService, rule: { stepId: string | null; triggerConfig: Record<string, unknown> }, kind: "risk" | "breach"): Promise<DueRecord[]> {
   const measure = rule.triggerConfig.measure as SlaMeasure;
@@ -90,11 +91,10 @@ async function slaDue(prisma: PrismaService, rule: { stepId: string | null; trig
   const due = measure === "response" ? "responseDueAt" : "resolutionDueAt";
   const risk = measure === "response" ? "responseRiskAt" : "resolutionRiskAt";
   const window = kind === "risk" ? { [risk]: { lte: now }, [due]: { gt: now } } : { [due]: { lte: now, gte: new Date(now.getTime() - SLA_BREACH_WINDOW_DAYS * DAY_MS) } };
-  const cases = await prisma.serviceCase.findMany({
-    where: { workItem: open, ...(measure === "response" ? { respondedAt: null } : {}), ...window },
-    select: { workItemId: true, responseDueAt: true, resolutionDueAt: true },
-  });
-  return cases.map((c) => ({ id: c.workItemId, occasion: `sla:${measure}:${(measure === "response" ? c.responseDueAt : c.resolutionDueAt)!.toISOString()}` }));
+  const where = { workItem: open, ...(measure === "response" ? { respondedAt: null } : {}), ...window };
+  const select = { workItemId: true, responseDueAt: true, resolutionDueAt: true } as const;
+  const [cases, requests] = await Promise.all([prisma.serviceCase.findMany({ where, select }), prisma.serviceRequest.findMany({ where, select })]);
+  return [...cases, ...requests].map((c) => ({ id: c.workItemId, occasion: `sla:${measure}:${(measure === "response" ? c.responseDueAt : c.resolutionDueAt)!.toISOString()}` }));
 }
 
 export const AUTOMATION_TRIGGERS = {
@@ -189,8 +189,8 @@ export const AUTOMATION_TRIGGERS = {
     },
   },
   /**
-   * SLA das assistências (Fase 9c): o prazo de resposta ou de resolução entrou em risco (a percentagem das definições
-   * do módulo «SLA»). De 5 em 5 minutos.
+   * SLA das assistências (Fase 9c) e dos pedidos de atendimento (10h3): o prazo de resposta ou de resolução entrou em
+   * risco (a percentagem das definições do módulo «SLA»). De 5 em 5 minutos.
    */
   SLA_AT_RISK: {
     label: "SLA em risco",
@@ -202,7 +202,7 @@ export const AUTOMATION_TRIGGERS = {
     config: slaConfig,
     findDue: (prisma, rule) => slaDue(prisma, rule, "risk"),
   },
-  /** O prazo de resposta ou de resolução passou sem a assistência responder / fechar (até 7 dias depois). */
+  /** O prazo de resposta ou de resolução passou sem a assistência ou o pedido responder / fechar (até 7 dias depois). */
   SLA_BREACHED: {
     label: "SLA falhado",
     entities: ["WORK_ITEM"],

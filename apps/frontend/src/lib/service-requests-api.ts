@@ -1,8 +1,12 @@
 import type {
   Page,
+  ServiceAgent,
   ServiceAwaiting,
   ServiceChannel,
   ServiceRequest,
+  ServiceRequestCounts,
+  ServiceTag,
+  ServiceTagDetail,
   ServiceRequestConvertResult,
   ServiceRequestMessage,
   ServiceRequestReplyResult,
@@ -13,8 +17,8 @@ import type { PageParams } from "./pagination";
 import { api } from "./api";
 
 /**
- * Atendimento (módulo atendimento, Fases 10h1 e 10h2): os pedidos dos clientes por email, WhatsApp, formulário, telefone
- * e balcão. Ver segue o âmbito das tarefas; registar à mão, responder, anotar e converter são da área «Trabalho diário». O estado, o responsável, a prioridade e o cliente
+ * Atendimento (módulo atendimento, Fases 10h1 a 10h3): os pedidos dos clientes por email, WhatsApp, formulário, telefone
+ * e balcão, com a equipa, a fila dos por atribuir, as etiquetas e os prazos. Ver segue o âmbito das tarefas; registar à mão, responder, anotar e converter são da área «Trabalho diário». O estado, o responsável, a prioridade e o cliente
  * mudam-se pela API das tarefas (o pedido é um item de trabalho). As chaves começam por ["service-requests"].
  */
 
@@ -34,6 +38,8 @@ export const VIEW_LABELS: Record<ServiceRequestView, string> = {
   OPEN: "Em aberto",
   WAITING_US: "À espera de nós",
   WAITING_CUSTOMER: "À espera do cliente",
+  QUEUED: "Por atribuir",
+  OVERDUE: "Em atraso",
   DONE: "Resolvidos",
   CANCELLED: "Fechados",
 };
@@ -59,6 +65,7 @@ export interface ServiceRequestQuery extends PageParams {
   view?: ServiceRequestView;
   mine?: boolean;
   search?: string;
+  tagId?: string;
 }
 
 export async function listServiceRequests(params: ServiceRequestQuery) {
@@ -67,8 +74,8 @@ export async function listServiceRequests(params: ServiceRequestQuery) {
 }
 
 export async function getServiceRequestCounts() {
-  const { data } = await api.get<{ waitingUs: number }>("/service-requests/counts");
-  return data.waitingUs;
+  const { data } = await api.get<ServiceRequestCounts>("/service-requests/counts");
+  return data;
 }
 
 export async function getServiceRequest(id: string) {
@@ -115,6 +122,63 @@ export async function createServiceRequest(input: CreateServiceRequestInput) {
 export async function retryServiceRequestMessage(id: string, messageId: string) {
   const { data } = await api.post<ServiceRequestMessage>(`/service-requests/${id}/messages/${messageId}/retry`);
   return data;
+}
+
+// ---- A fila, as etiquetas e a equipa (Fase 10h3) ----
+
+/** «Ficar com ele»: um pedido por atribuir passa para mim. */
+export async function claimServiceRequest(id: string) {
+  const { data } = await api.post<ServiceRequest>(`/service-requests/${id}/claim`);
+  return data;
+}
+
+/** As etiquetas do pedido (substituem as que tinha; no máximo 10). */
+export async function setServiceRequestTags(id: string, tagIds: string[]) {
+  const { data } = await api.put<ServiceRequest>(`/service-requests/${id}/tags`, { tagIds });
+  return data;
+}
+
+export const MAX_REQUEST_TAGS = 10;
+export const TAG_NAME_MAX_LENGTH = 40;
+
+export async function listServiceTags(params: PageParams & { search?: string; active?: "true" | "false" }) {
+  const { data } = await api.get<Page<ServiceTag>>("/service-request-tags", { params });
+  return data;
+}
+
+export async function getServiceTag(id: string) {
+  const { data } = await api.get<ServiceTagDetail>(`/service-request-tags/${id}`);
+  return data;
+}
+
+export type ServiceTagInput = { name: string; color: string; active: boolean };
+
+export async function createServiceTag(input: ServiceTagInput) {
+  const { data } = await api.post<ServiceTag>("/service-request-tags", input);
+  return data;
+}
+
+export async function updateServiceTag(id: string, input: Partial<ServiceTagInput>) {
+  const { data } = await api.patch<ServiceTag>(`/service-request-tags/${id}`, input);
+  return data;
+}
+
+export async function deleteServiceTag(id: string) {
+  await api.delete(`/service-request-tags/${id}`);
+}
+
+export async function listServiceAgents() {
+  const { data } = await api.get<ServiceAgent[]>("/service-agents");
+  return data;
+}
+
+export async function addServiceAgent(userId: string) {
+  const { data } = await api.post<ServiceAgent>("/service-agents", { userId });
+  return data;
+}
+
+export async function removeServiceAgent(userId: string) {
+  await api.delete(`/service-agents/${userId}`);
 }
 
 export async function convertServiceRequest(id: string, input: { assigneeId?: string; resolve?: boolean }) {

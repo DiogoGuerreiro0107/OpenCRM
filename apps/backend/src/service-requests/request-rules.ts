@@ -79,15 +79,22 @@ export function searchNumber(term: string): number | null {
   return n > 0 ? n : null;
 }
 
-/** Os separadores da caixa. */
-export const REQUEST_VIEWS = ["OPEN", "WAITING_US", "WAITING_CUSTOMER", "DONE", "CANCELLED"] as const;
+/** Os separadores da caixa («Por atribuir» e «Em atraso»: Fase 10h3). */
+export const REQUEST_VIEWS = ["OPEN", "WAITING_US", "WAITING_CUSTOMER", "QUEUED", "OVERDUE", "DONE", "CANCELLED"] as const;
 export type RequestView = (typeof REQUEST_VIEWS)[number];
 
-/** O filtro de cada separador: o estado do item de trabalho e, nos em aberto, de quem se está à espera. */
-export function viewFilter(view: RequestView): { status: WorkItemStatus[]; awaiting?: ServiceAwaiting } {
+/**
+ * O filtro de cada separador: o estado do item de trabalho e, nos em aberto, de quem se está à espera, se está por
+ * atribuir, ou se tem algum prazo falhado.
+ */
+export function viewFilter(view: RequestView): { status: WorkItemStatus[]; awaiting?: ServiceAwaiting; queued?: true; overdue?: true } {
   switch (view) {
     case "OPEN":
       return { status: ["PENDING", "IN_PROGRESS"] };
+    case "QUEUED":
+      return { status: ["PENDING", "IN_PROGRESS"], queued: true };
+    case "OVERDUE":
+      return { status: ["PENDING", "IN_PROGRESS"], overdue: true };
     case "WAITING_US":
       return { status: ["PENDING", "IN_PROGRESS"], awaiting: "US" };
     case "WAITING_CUSTOMER":

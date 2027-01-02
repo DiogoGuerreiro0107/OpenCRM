@@ -300,10 +300,13 @@ export const supplierReturnsModule: FrontendModule = {
   ],
 };
 
-/** SLA das assistências (Fase 9c): as políticas em Configurações; o resto aparece nas páginas das assistências. */
+/**
+ * SLA (Fase 9c; 10h3 também nos pedidos de atendimento): as políticas em Configurações; o resto aparece nas páginas das
+ * assistências e do atendimento.
+ */
 export const slaModule: FrontendModule = {
   id: "sla",
-  nav: [{ id: "sla:policies", label: "SLA das assistências", icon: Timer, to: "/configuracoes/sla", section: "settings", order: 27, roles: ADMIN_ONLY }],
+  nav: [{ id: "sla:policies", label: "SLA (prazos)", icon: Timer, to: "/configuracoes/sla", section: "settings", order: 27, roles: ADMIN_ONLY }],
   routes: [{ path: "/configuracoes/sla", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/SlaSettingsPage").then((m) => ({ default: m.SlaSettingsPage }))) }],
 };
 
@@ -463,14 +466,18 @@ export const mapsModule: FrontendModule = {
 const ServiceRequestsPage = lazy(() => import("@/pages/service-requests/ServiceRequestsPage").then((m) => ({ default: m.ServiceRequestsPage })));
 
 /**
- * Atendimento (Fase 10h1): a caixa dos pedidos dos clientes por email, com os meus à espera de resposta no menu. Os
- * pedidos entram pelas regras da entrada por email (destino «Pedido de atendimento»).
+ * Atendimento (Fases 10h1 a 10h3): a caixa dos pedidos dos clientes, com os meus à espera de resposta e os por atribuir
+ * no menu; a equipa e as etiquetas em Configurações.
  */
 export const serviceRequestsModule: FrontendModule = {
   id: "atendimento",
-  nav: [{ id: "atendimento:page", label: "Atendimento", icon: Headphones, to: "/atendimento", section: "main", order: 33.5, badge: ServiceRequestsBadge }],
+  nav: [
+    { id: "atendimento:page", label: "Atendimento", icon: Headphones, to: "/atendimento", section: "main", order: 33.5, badge: ServiceRequestsBadge },
+    { id: "atendimento:settings", label: "Atendimento", icon: Headphones, to: "/configuracoes/atendimento", section: "settings", order: 27.5, roles: ADMIN_ONLY },
+  ],
   routes: [
     { path: "/atendimento", page: ServiceRequestsPage },
     { path: "/atendimento/:id", page: ServiceRequestsPage },
+    { path: "/configuracoes/atendimento", roles: ADMIN_ONLY, page: lazy(() => import("@/pages/settings/ServiceRequestsSettingsPage").then((m) => ({ default: m.ServiceRequestsSettingsPage }))) },
   ],
 };

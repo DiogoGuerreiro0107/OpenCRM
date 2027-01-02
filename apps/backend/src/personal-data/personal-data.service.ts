@@ -195,6 +195,8 @@ export class PersonalDataService {
       // Chat (Fase 10f1), também com o módulo desligado: as conversas onde está e as mensagens que escreveu (as dos
       // outros não: são dados de outras pessoas). Nas diretas, o nome da conversa são as outras pessoas.
       chat: await this.chatExport(id),
+      // Atendimento (Fase 10h3): se está na equipa, desde quando, e o último pedido que a rotativa lhe deu.
+      serviceTeam: await this.prisma.serviceAgent.findUnique({ where: { userId: id }, select: { createdAt: true, lastAssignedAt: true } }),
       audit: {
         byUser: await this.prisma.auditEvent.findMany({
           where: { actorId: id },
@@ -284,6 +286,8 @@ export class PersonalDataService {
       await leaveAllConversations(tx, id);
       // Fase 10f2: as menções da pessoa (o texto dos outros fica como está).
       await tx.chatMention.deleteMany({ where: { userId: id } });
+      // Fase 10h3: sai da equipa do atendimento.
+      await tx.serviceAgent.deleteMany({ where: { userId: id } });
       return updated;
     });
     await this.audit.record({ action: "user.anonymized", actorId: actingUserId, targetType: "user", targetId: id });

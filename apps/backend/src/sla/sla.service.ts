@@ -54,6 +54,11 @@ export function slaOpenFilter(kind: "AT_RISK" | "BREACHED", now: Date): Prisma.S
   ];
 }
 
+/** O mesmo para os pedidos de atendimento (Fase 10h3): em aberto, com algum prazo falhado. */
+export function requestOverdueFilter(now: Date): Prisma.ServiceRequestWhereInput {
+  return { OR: [{ respondedAt: null, responseDueAt: { lte: now } }, { resolutionDueAt: { lte: now } }] };
+}
+
 /**
  * SLA das assistências (Fase 9c, docs/plano-fase-9-extras.md): a política decide-se ao criar a assistência (a do
  * contrato do equipamento, senão a geral) e os prazos contam da criação; mudar a prioridade recalcula-os com a mesma
@@ -92,9 +97,13 @@ export class SlaService implements OnModuleInit {
 
   private async afterTaskWrite(taskId: string, change: TaskWriteChange) {
     if (!this.enabled()) return;
+    if (change.created) await this.decideRequest(taskId);
     if (change.created || change.changedFields.includes("typeId")) await this.decide(taskId);
     // Também quando a prioridade veio no pedido sem «mudar»: noutra mudança ao mesmo tempo, pode ter mudado.
-    else if (change.changedFields.includes("priority") || change.requestedFields.includes("priority")) await this.recompute(taskId);
+    else if (change.changedFields.includes("priority") || change.requestedFields.includes("priority")) {
+      await this.recompute(taskId);
+      await this.recomputeRequest(taskId);
+    }
   }
 
   /** Prazos de uma política para uma prioridade, contados de `from`. */
@@ -151,6 +160,42 @@ export class SlaService implements OnModuleInit {
       });
       if (!sc.slaPolicy || sc.workItem.closedAt) return;
       await tx.serviceCase.update({ where: { workItemId }, data: this.deadlines(sc.slaPolicy, sc.workItem.priority, sc.createdAt) });
+    });
+  }
+
+  // ---------------------------------------------------------------- os pedidos de atendimento (Fase 10h3)
+
+  /**
+   * Um pedido de atendimento novo fica com a política dos pedidos (ativa) e os prazos, contados da criação. Sem ela, fica
+   * sem prazos; mudá-la depois não mexe nos pedidos que já existem.
+   */
+  async decideRequest(workItemId: string) {
+    const current = await this.prisma.serviceRequest.findUnique({ where: { workItemId }, select: { slaPolicyId: true } });
+    if (!current || current.slaPolicyId) return;
+    const policy = await this.prisma.slaPolicy.findFirst({ where: { forRequests: true, active: true }, include: { targets: true } });
+    if (!policy) return;
+    await lockedTransaction(this.prisma, async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`SELECT "workItemId" AS id FROM "ServiceRequest" WHERE "workItemId" = ${workItemId} FOR UPDATE`;
+      if (!locked) return;
+      const sr = await tx.serviceRequest.findUniqueOrThrow({ where: { workItemId }, select: { slaPolicyId: true, createdAt: true, workItem: { select: { priority: true } } } });
+      if (sr.slaPolicyId) return;
+      await tx.serviceRequest.update({ where: { workItemId }, data: { slaPolicyId: policy.id, ...this.deadlines(policy, sr.workItem.priority, sr.createdAt) } });
+    });
+  }
+
+  /** A prioridade de um pedido em aberto mudou: os prazos voltam a contar-se da criação, com a mesma política. */
+  async recomputeRequest(workItemId: string) {
+    const current = await this.prisma.serviceRequest.findUnique({ where: { workItemId }, select: { slaPolicyId: true } });
+    if (!current?.slaPolicyId) return;
+    await lockedTransaction(this.prisma, async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`SELECT "workItemId" AS id FROM "ServiceRequest" WHERE "workItemId" = ${workItemId} FOR UPDATE`;
+      if (!locked) return;
+      const sr = await tx.serviceRequest.findUniqueOrThrow({
+        where: { workItemId },
+        select: { createdAt: true, slaPolicy: { include: { targets: true } }, workItem: { select: { priority: true, closedAt: true } } },
+      });
+      if (!sr.slaPolicy || sr.workItem.closedAt) return;
+      await tx.serviceRequest.update({ where: { workItemId }, data: this.deadlines(sr.slaPolicy, sr.workItem.priority, sr.createdAt) });
     });
   }
 

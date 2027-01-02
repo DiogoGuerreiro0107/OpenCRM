@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { RolesGuard } from "../auth/guards/roles.guard";
 import { WriteArea } from "../auth/decorators/roles.decorator";
@@ -8,6 +8,7 @@ import { RequireModule } from "../modules/require-module.decorator";
 import { Viewer } from "../auth/read-scopes";
 import { ConvertServiceRequestDto, CreateServiceRequestDto, NoteServiceRequestDto, QueryServiceRequestsDto, ReplyServiceRequestDto } from "./dto/service-requests.dto";
 import { ServiceRequestsService } from "./service-requests.service";
+import { SetServiceRequestTagsDto } from "./dto/service-queue.dto";
 
 /**
  * Atendimento (Fase 10h1, docs/plano-fase-10-modulos-adicionais.md). Ver segue o âmbito das tarefas; registar um pedido
@@ -59,6 +60,17 @@ export class ServiceRequestsController {
   @Post(":id/messages/:messageId/retry")
   retry(@Param("id", ParseUUIDPipe) id: string, @Param("messageId", ParseUUIDPipe) messageId: string, @CurrentUser() user: Viewer) {
     return this.requests.retry(id, messageId, user);
+  }
+
+  /** «Ficar com ele»: um pedido por atribuir passa para quem carrega (Fase 10h3). */
+  @Post(":id/claim")
+  claim(@Param("id", ParseUUIDPipe) id: string, @CurrentUser() user: Viewer) {
+    return this.requests.claim(id, user);
+  }
+
+  @Put(":id/tags")
+  setTags(@Param("id", ParseUUIDPipe) id: string, @Body() dto: SetServiceRequestTagsDto, @CurrentUser() user: Viewer) {
+    return this.requests.setTags(id, dto, user);
   }
 
   @Post(":id/convert")
