@@ -2930,6 +2930,9 @@ export interface ServiceRequest {
   lastMessageAt: string;
   createdAt: string;
   serviceCase: { id: string; code: string } | null;
+  /** A lead e a encomenda em que se converteu (Fase 10h4); apagá-las desliga. */
+  lead: { id: string; name: string } | null;
+  order: { id: string; code: string } | null;
   /** Por atribuir desde (Fase 10h3); null = atribuído. */
   queuedAt: string | null;
   tags: ServiceTag[];
@@ -2974,4 +2977,46 @@ export interface ServiceRequestConvertResult {
   request: ServiceRequest;
   serviceCase: { id: string; code: string };
   warning: string | null;
+}
+
+/** Converter em lead e em encomenda (Fase 10h4). */
+export interface ServiceRequestLeadResult {
+  request: ServiceRequest;
+  lead: { id: string; name: string };
+  warning: string | null;
+}
+
+export interface ServiceRequestOrderResult {
+  request: ServiceRequest;
+  order: { id: string; code: string };
+  warning: string | null;
+}
+
+/** Uma linha dos indicadores do atendimento, por canal ou por pessoa. */
+export interface ServiceRequestIndicatorRow {
+  received: number;
+  resolved: number;
+  /** Em aberto agora (não depende do período). */
+  open: number;
+  firstResponseMedianHours: number | null;
+}
+
+/**
+ * Indicadores do atendimento (Fase 10h4) num período [from, to): os pedidos que quem lê vê na caixa. «open», os prazos
+ * em risco e falhados são de agora; o resto, do período.
+ */
+export interface ServiceRequestIndicators {
+  period: { from: string; to: string };
+  received: number;
+  resolved: number;
+  closed: number;
+  open: { total: number; waitingUs: number; waitingCustomer: number; queued: number };
+  firstResponse: { averageHours: number | null; medianHours: number | null; count: number };
+  resolution: { averageHours: number | null; medianHours: number | null };
+  /** null com o módulo «SLA» desligado. */
+  sla: { response: ServiceSlaMeasure; resolution: ServiceSlaMeasure; openAtRisk: number; openBreached: number } | null;
+  conversions: { serviceCase: number; lead: number; order: number };
+  byChannel: Array<ServiceRequestIndicatorRow & { channel: ServiceChannel }>;
+  /** Pelo responsável atual. */
+  byPerson: Array<ServiceRequestIndicatorRow & { user: { id: string; name: string } | null }>;
 }

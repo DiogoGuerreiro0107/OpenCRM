@@ -12,12 +12,15 @@ export interface ClientLink {
   label: string;
   /** O título na exportação: o primeiro destes campos com valor. */
   titleFields: string[];
+  /** A chave da tabela, quando não é `id` (os pedidos de atendimento são `workItemId`). */
+  idField?: string;
 }
 
 export const CLIENT_LINKS: ClientLink[] = [
   { model: "Deal", field: "contactId", owner: "Contact", label: "Negócios", titleFields: ["title"] },
   { model: "WorkItem", field: "contactId", owner: "Contact", label: "Tarefas e assistências", titleFields: ["title"] },
   { model: "WorkItem", field: "leadId", owner: "Lead", label: "Tarefas e assistências", titleFields: ["title"] },
+  { model: "ServiceRequest", field: "leadId", owner: "Lead", label: "Pedidos de atendimento", titleFields: ["customerName", "number"], idField: "workItemId" },
   { model: "SalesOrder", field: "contactId", owner: "Contact", label: "Encomendas", titleFields: ["number"] },
   { model: "Proposal", field: "contactId", owner: "Contact", label: "Propostas", titleFields: ["title"] },
   { model: "Equipment", field: "contactId", owner: "Contact", label: "Equipamentos", titleFields: ["name", "number"] },

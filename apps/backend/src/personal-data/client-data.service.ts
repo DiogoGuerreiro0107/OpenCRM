@@ -154,12 +154,13 @@ export class ClientDataService {
     const out: Record<string, Array<{ id: string; title: string }>> = {};
     for (const link of CLIENT_LINKS.filter((l) => l.owner === owner)) {
       const finder = (this.prisma as unknown as Record<string, Finder>)[delegateOf(link.model)];
+      const key = link.idField ?? "id";
       const rows = await finder.findMany({
         where: { [link.field]: id },
-        select: Object.fromEntries([["id", true], ...link.titleFields.map((f) => [f, true])]),
-        orderBy: { id: "asc" },
+        select: Object.fromEntries([[key, true], ...link.titleFields.map((f) => [f, true])]),
+        orderBy: { [key]: "asc" },
       });
-      if (rows.length) out[link.label] = rows.map((r) => ({ id: r.id as string, title: titleOf(link, r) }));
+      if (rows.length) out[link.label] = rows.map((r) => ({ id: r[key] as string, title: titleOf(link, r) }));
     }
     return out;
   }

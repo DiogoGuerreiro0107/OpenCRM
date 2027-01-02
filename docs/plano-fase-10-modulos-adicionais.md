@@ -3307,3 +3307,105 @@ entra no dicionário.
     - a política dos pedidos nas políticas de SLA;
   - a migração não foi ensaiada numa cópia da base de desenvolvimento (o modo automático não o permite); ficou
     verificada contra a base sombra.
+
+### 10h4 — Métricas e conversões (plano, 2027-01-02)
+
+O último pacote do atendimento: os indicadores, e converter um pedido em lead ou em encomenda (a conversão em
+assistência já existe desde o 10h1).
+
+**Os indicadores** (`GET /service-requests/indicators`, página «Atendimento › Indicadores»):
+- **o período:** [from, to), por omissão o mês corrente, no máximo 10 anos (como os indicadores das assistências);
+- **filtros:** a pessoa (seletor com pesquisa) e o canal;
+- **quem vê:** todos os que usam o atendimento, com o âmbito das tarefas (como na caixa: os pedidos dos responsáveis
+  que se veem, e os por atribuir);
+- **os números:**
+  - recebidos no período; resolvidos e fechados sem resolver no período (pela data de fecho);
+  - agora, em aberto: o total, à espera de nós, à espera do cliente e por atribuir;
+  - **a primeira resposta:** a média e a mediana do tempo da entrada à primeira resposta ao cliente, nos pedidos
+    respondidos no período. Os pedidos sem canal de resposta (uma chamada perdida, o balcão sem email) não têm
+    resposta escrita e não entram;
+  - **a resolução:** a média e a mediana do tempo da entrada à resolução, nos resolvidos no período;
+  - **os prazos** (com o módulo «SLA»): respostas e resoluções no período dentro e fora do prazo (e a percentagem
+    cumprida), e os em aberto em risco e falhados agora;
+  - **por canal:** recebidos, resolvidos e a mediana da primeira resposta;
+  - **por pessoa** (o responsável atual): recebidos, resolvidos, em aberto agora e a mediana da primeira resposta;
+  - **as conversões no período:** em assistência, em lead e em encomenda (pela data de criação do que se criou).
+- Sem gráficos: números e tabelas, como os indicadores das assistências.
+
+**Converter em lead** (`POST /service-requests/:id/convert-lead`, com o módulo «Leads» ligado):
+- quem pode: quem escreve nas leads e vê o pedido;
+- a lead fica com:
+  - o nome: a empresa do pedido (numa lead de empresa), senão o contacto, o nome do cliente, o email ou o telefone;
+  - o email (se o pedido se responde por email) e o telefone do pedido;
+  - a empresa e o contacto do pedido, quando os tem;
+  - a origem «Atendimento»;
+  - nas notas, o código e o título do pedido e o que o cliente escreveu primeiro (até ao limite das notas);
+  - o responsável escolhido (por omissão, o do pedido);
+- o tipo (empresa ou pessoa) segue o modo das leads, como na entrada por email;
+- passa pelas regras dos campos das leads, pelas automações («Primeiro contacto da lead») e pelo webhook
+  `lead.created`, como qualquer lead nova.
+
+**Converter em encomenda** (`POST /service-requests/:id/convert-order`, com o módulo «Encomendas» ligado):
+- quem pode: quem escreve nas encomendas e vê o pedido;
+- o pedido tem de ter a empresa ou o contacto (uma encomenda precisa de cliente): senão, `400` com a razão;
+- cria um rascunho com o cliente do pedido, o responsável escolhido (por omissão, o do pedido) e, nas notas, o
+  código, o título e o que o cliente escreveu primeiro. As linhas põem-se na encomenda;
+- passa pelas regras dos campos e pelo webhook `order.created`, como qualquer encomenda nova.
+
+**Nas três conversões:**
+- cada pedido converte-se no máximo uma vez em cada coisa (uma assistência, uma lead, uma encomenda). Pode ter as três;
+- uma nota na conversa («Convertido na lead …», «Convertido na encomenda EN-0001») e um evento na timeline do que se
+  criou («Criada a partir do pedido de atendimento AT-0001»);
+- «resolver o pedido» (por omissão, sim), como na assistência;
+- dois pedidos ao mesmo tempo para a mesma conversão: o segundo recebe `409`;
+- apagar a lead ou o rascunho da encomenda desfaz a ligação (o pedido pode voltar a converter-se).
+
+**Modelo de dados:** no pedido, `leadId` e `orderId` (únicos, a apagar desligam).
+
+**Campos configuráveis:** as ligações são de sistema; a lead e a encomenda passam pelas regras dos seus campos.
+
+**Dados pessoais:** nada de novo. A lead fica com os dados do cliente e segue as regras das leads (anonimizar,
+exportar).
+
+**Interface:**
+- **no painel do pedido:** «Converter em…» com assistência, lead e encomenda (cada um com o módulo ligado e a
+  permissão); um diálogo com o responsável e «resolver o pedido»; depois, a ligação ao que se criou;
+- **na caixa:** o botão «Indicadores»;
+- **a página dos indicadores:** o período (os mesmos atalhos das assistências), a pessoa e o canal.
+
+**Fora do 10h4:** gráficos ao longo do tempo, exportar os indicadores, e converter em proposta ou em negócio.
+
+**Validação:**
+- unitários: o nome e os dados da lead a partir do pedido, as notas, a mediana;
+- e2e:
+  - os indicadores: os números num período com pedidos de vários canais e pessoas, os prazos, as conversões, o âmbito
+    e os filtros;
+  - converter em lead e em encomenda: os dados, a nota e o evento, resolver ou não, uma vez só, sem cliente, os módulos
+    desligados e as permissões, apagar o que se criou;
+- prova por mutação, a base de testes igual ao schema, a migração contra a base sombra, o Docker e o browser.
+
+### Execução do 10h4
+
+Feito como planeado, com estes acertos:
+- o email da lead vem do pedido quando se responde por email e, sem ele, do contacto (o mesmo para o telefone);
+- o responsável por omissão é o do pedido só se ainda está ativo; senão, quem converte;
+- a regra dos campos que recuse a lead ou a encomenda recusa a conversão inteira (o teste usa o comprimento máximo das
+  observações da encomenda);
+- as peças comuns das páginas de indicadores (o período, os números, as barras) passaram a um componente partilhado;
+- a lead do pedido não é única: juntar leads duplicadas passa os pedidos para a que fica (os testes estruturais da junção
+  e dos dados pessoais apanharam a coluna nova);
+- a exportação dos dados de uma lead lista os pedidos de onde veio (as ligações dos dados pessoais aceitam uma chave que
+  não se chama `id`);
+- a barra dos indicadores fica vazia num zero (antes mostrava sempre um traço).
+
+**Validação:**
+- unitários (os dados da lead, as notas, as horas e as percentagens): 791, todos a passar;
+- e2e com 3 testes novos (converter em lead e em encomenda, incluindo um pedido por email com o texto apagado, a junção
+  de leads e a exportação; os indicadores com vários canais, pessoas, prazos, conversões, filtros e âmbito); a corrida
+  completa, 908 testes, toda a passar;
+- prova por mutação: 61 mutações, todas apanhadas (a primeira corrida deixou 9, todas por buracos nos testes, que se
+  taparam);
+- a base de testes igual ao schema, e as migrações contra a base sombra sem diferenças;
+- as imagens Docker; `pnpm audit` como antes (5 moderadas, nenhuma alta);
+- no browser: os indicadores (este mês, últimos 30 dias, o filtro do canal), converter em lead e em encomenda (sem
+  resolver), a encomenda e a lead criadas, e o Técnico só com «Converter em assistência».

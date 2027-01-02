@@ -142,6 +142,7 @@ export const MERGE_MAP: Record<DuplicateType, MergeEntity> = {
     refs: [
       { table: "WorkItem", column: "leadId", one: "tarefa", many: "tarefas", resource: "tasks" },
       { table: "EmailIntake", column: "leadId", one: "entrada por email", many: "entradas por email", resource: "email" },
+      { table: "ServiceRequest", column: "leadId", one: "pedido de atendimento", many: "pedidos de atendimento", resource: "service-requests" },
     ],
     fields: [
       { key: "name", label: "Nome", kind: "text" },

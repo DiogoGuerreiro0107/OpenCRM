@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { Prisma, ServiceChannel, WorkItemPriority, WorkItemStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
@@ -44,6 +44,11 @@ import { ServiceQueueService } from "./service-queue.service";
 import { nextTags } from "./queue-rules";
 import { SetServiceRequestTagsDto } from "./dto/service-queue.dto";
 import { SlaService, requestOverdueFilter } from "../sla/sla.service";
+import { PermissionsService } from "../auth/permissions.service";
+import { LeadsService } from "../leads/leads.service";
+import { OrdersService } from "../orders/orders.service";
+import { orderCode } from "../orders/order-code";
+import { conversionNotes, leadFromRequest, ORDER_NOTES_MAX } from "./conversion-rules";
 
 export const REQUESTS_MODULE = "atendimento";
 const REALTIME = "service-requests";
@@ -63,6 +68,8 @@ const REQUEST_INCLUDE = {
   },
   account: { select: { id: true, email: true } },
   serviceCase: { select: { workItemId: true, number: true } },
+  lead: { select: { id: true, name: true } },
+  order: { select: { id: true, number: true } },
   slaPolicy: { select: { id: true, name: true } },
   tags: { select: { tag: { select: { id: true, name: true, color: true, active: true } } }, orderBy: { tag: { nameKey: "asc" } } },
 } satisfies Prisma.ServiceRequestInclude;
@@ -190,6 +197,9 @@ export class ServiceRequestsService implements OnModuleInit {
     private readonly settings: ExtensionSettingsService,
     private readonly queue: ServiceQueueService,
     private readonly sla: SlaService,
+    private readonly permissions: PermissionsService,
+    private readonly leads: LeadsService,
+    private readonly orders: OrdersService,
     emailChannel: EmailChannel,
     whatsappChannel: WhatsAppChannel,
   ) {
@@ -849,6 +859,137 @@ export class ServiceRequestsService implements OnModuleInit {
     }
   }
 
+  /**
+   * Converter em lead (Fase 10h4): a lead leva o cliente do pedido e o que ele escreveu, e passa pelas regras dos
+   * campos, pelas automações e pelo webhook como qualquer lead nova. Uma por pedido (apagar a lead desliga).
+   */
+  async convertLead(id: string, dto: ConvertServiceRequestDto, viewer: Viewer) {
+    return this.convertOnce("lead", id, viewer, async () => {
+      if (!this.modules.isEnabled("leads")) throw new BadRequestException("O módulo «Leads» está desligado");
+      if (!this.permissions.canWrite(viewer.role, "leads")) throw new ForbiddenException("Converter em lead é de quem escreve nas leads");
+      const facts = await this.conversionFacts(id);
+      if (facts.lead) throw new ConflictException(`O pedido já foi convertido na lead «${facts.lead.name}»`);
+      const assigneeId = await this.conversionAssignee(dto, facts, viewer);
+      const lead = await this.leads.create({ ...leadFromRequest(facts, this.leads.mode()), responsavelId: assigneeId }, viewer.userId);
+      await this.linkConversion(id, facts, viewer, { leadId: lead.id }, `Convertido na lead «${lead.name}»`, { entityType: "LEAD", entityId: lead.id });
+      const warning = dto.resolve === false ? null : await this.trySetStatus(id, "DONE", viewer.userId, "A lead foi criada");
+      this.realtime.emit(REALTIME, "converted");
+      return { request: await this.findOne(id, viewer), lead: { id: lead.id, name: lead.name }, warning };
+    });
+  }
+
+  /**
+   * Converter em encomenda (Fase 10h4): um rascunho com o cliente do pedido (tem de o ter) e, nas notas, o que ele
+   * escreveu; as linhas põem-se na encomenda. Uma por pedido (apagar o rascunho desliga).
+   */
+  async convertOrder(id: string, dto: ConvertServiceRequestDto, viewer: Viewer) {
+    return this.convertOnce("order", id, viewer, async () => {
+      if (!this.modules.isEnabled("encomendas")) throw new BadRequestException("O módulo «Encomendas» está desligado");
+      if (!this.permissions.canWrite(viewer.role, "orders")) throw new ForbiddenException("Converter em encomenda é de quem escreve nas encomendas");
+      const facts = await this.conversionFacts(id);
+      if (facts.order) throw new ConflictException(`O pedido já foi convertido na encomenda ${orderCode(facts.order.number)}`);
+      if (!facts.company && !facts.contact) throw new BadRequestException("Liga o pedido a uma empresa ou a um contacto: a encomenda precisa de cliente");
+      const assigneeId = await this.conversionAssignee(dto, facts, viewer);
+      const order = await this.orders.create(
+        { companyId: facts.company?.id, contactId: facts.contact?.id, assigneeId, notes: conversionNotes(facts, ORDER_NOTES_MAX) },
+        viewer.userId,
+      );
+      await this.linkConversion(id, facts, viewer, { orderId: order.id }, `Convertido na encomenda ${order.code}`, { entityType: "ORDER", entityId: order.id });
+      const warning = dto.resolve === false ? null : await this.trySetStatus(id, "DONE", viewer.userId, "A encomenda foi criada");
+      this.realtime.emit(REALTIME, "converted");
+      return { request: await this.findOne(id, viewer), order: { id: order.id, code: order.code }, warning };
+    });
+  }
+
+  /** Vê o pedido e guarda contra duas conversões iguais ao mesmo tempo (um servidor só): a segunda recebe 409. */
+  private async convertOnce<T>(kind: "lead" | "order", id: string, viewer: Viewer, run: () => Promise<T>): Promise<T> {
+    await this.assertVisible(id, viewer);
+    const key = `${kind}:${id}`;
+    if (this.converting.has(key)) throw new ConflictException("O pedido já está a ser convertido");
+    this.converting.add(key);
+    try {
+      return await run();
+    } finally {
+      this.converting.delete(key);
+    }
+  }
+
+  /** O que a conversão leva do pedido: o cliente, o título, o responsável e o que o cliente escreveu primeiro. */
+  private async conversionFacts(id: string) {
+    const r = await this.prisma.serviceRequest.findUnique({
+      where: { workItemId: id },
+      select: {
+        number: true,
+        channel: true,
+        customerName: true,
+        customerAddress: true,
+        customerPhone: true,
+        lead: { select: { id: true, name: true } },
+        order: { select: { id: true, number: true } },
+        workItem: {
+          select: {
+            title: true,
+            assignee: { select: { id: true, active: true } },
+            company: { select: { id: true, name: true } },
+            contact: { select: { id: true, name: true, email: true, phone: true, mobilePhone: true } },
+          },
+        },
+        messages: {
+          where: { kind: "INBOUND" },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          take: 1,
+          select: { body: true, emailMessage: { select: { textBody: true, redactedAt: true } } },
+        },
+      },
+    });
+    if (!r) throw new NotFoundException("Pedido não encontrado");
+    const first = r.messages[0];
+    const contact = r.workItem.contact;
+    return {
+      code: requestCode(r.number),
+      title: r.workItem.title,
+      channel: r.channel,
+      customerName: r.customerName,
+      customerAddress: r.customerAddress,
+      customerPhone: r.customerPhone,
+      firstMessage: first?.emailMessage ? (first.emailMessage.redactedAt ? "" : (first.emailMessage.textBody ?? "")) : (first?.body ?? ""),
+      company: r.workItem.company,
+      contact: contact ? { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone ?? contact.mobilePhone } : null,
+      assignee: r.workItem.assignee,
+      lead: r.lead,
+      order: r.order,
+    };
+  }
+
+  /** Liga o que se criou ao pedido, com uma nota na conversa e um evento na timeline do que se criou. */
+  private async linkConversion(
+    id: string,
+    facts: { code: string; channel: ServiceChannel },
+    viewer: Viewer,
+    link: { leadId: string } | { orderId: string },
+    note: string,
+    target: { entityType: "LEAD" | "ORDER"; entityId: string },
+  ) {
+    const now = monotonicNow();
+    await this.prisma.$transaction([
+      this.prisma.serviceRequest.update({ where: { workItemId: id }, data: link }),
+      this.prisma.serviceRequestMessage.create({ data: { requestId: id, kind: "NOTE", channel: facts.channel, authorId: viewer.userId, body: note, createdAt: now } }),
+      this.prisma.timelineEvent.create({
+        data: { ...target, type: "SYSTEM", description: `Criada a partir do pedido de atendimento ${facts.code}`, userId: viewer.userId, createdAt: now },
+      }),
+    ]);
+  }
+
+  /** O responsável do que se cria: o escolhido (um utilizador ativo); senão, o do pedido, se ainda está ativo; senão, quem converte. */
+  private async conversionAssignee(dto: ConvertServiceRequestDto, facts: { assignee: { id: string; active: boolean } | null }, viewer: Viewer) {
+    if (dto.assigneeId) {
+      const user = await this.prisma.user.findUnique({ where: { id: dto.assigneeId }, select: { active: true } });
+      if (!user?.active) throw new BadRequestException("O responsável escolhido não existe ou está desativado");
+      return dto.assigneeId;
+    }
+    return facts.assignee?.active ? facts.assignee.id : viewer.userId;
+  }
+
   /** Volta a pôr na fila uma resposta por WhatsApp que não saiu (e avisa outra vez o n8n). */
   async retry(id: string, messageId: string, viewer: Viewer) {
     await this.assertVisible(id, viewer);
@@ -940,6 +1081,8 @@ export class ServiceRequestsService implements OnModuleInit {
       lastMessageAt: r.lastMessageAt.toISOString(),
       createdAt: r.createdAt.toISOString(),
       serviceCase: r.serviceCase ? { id: r.serviceCase.workItemId, code: serviceCode(r.serviceCase.number) } : null,
+      lead: r.lead,
+      order: r.order ? { id: r.order.id, code: orderCode(r.order.number) } : null,
       queuedAt: r.queuedAt?.toISOString() ?? null,
       tags: r.tags.map((t) => t.tag),
       sla: this.sla.view({

@@ -8,6 +8,9 @@ import type {
   ServiceTag,
   ServiceTagDetail,
   ServiceRequestConvertResult,
+  ServiceRequestIndicators,
+  ServiceRequestLeadResult,
+  ServiceRequestOrderResult,
   ServiceRequestMessage,
   ServiceRequestReplyResult,
   ServiceRequestView,
@@ -183,5 +186,22 @@ export async function removeServiceAgent(userId: string) {
 
 export async function convertServiceRequest(id: string, input: { assigneeId?: string; resolve?: boolean }) {
   const { data } = await api.post<ServiceRequestConvertResult>(`/service-requests/${id}/convert`, input);
+  return data;
+}
+
+/** Converter em lead e em encomenda (Fase 10h4). */
+export async function convertServiceRequestToLead(id: string, input: { assigneeId?: string; resolve?: boolean }) {
+  const { data } = await api.post<ServiceRequestLeadResult>(`/service-requests/${id}/convert-lead`, input);
+  return data;
+}
+
+export async function convertServiceRequestToOrder(id: string, input: { assigneeId?: string; resolve?: boolean }) {
+  const { data } = await api.post<ServiceRequestOrderResult>(`/service-requests/${id}/convert-order`, input);
+  return data;
+}
+
+/** Indicadores (Fase 10h4). */
+export async function getServiceRequestIndicators(params: { from: string; to: string; assigneeId?: string; channel?: ServiceChannel }) {
+  const { data } = await api.get<ServiceRequestIndicators>("/service-requests/indicators", { params });
   return data;
 }

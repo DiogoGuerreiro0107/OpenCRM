@@ -7,6 +7,8 @@ import {
   CHANNEL_LABELS,
   claimServiceRequest,
   convertServiceRequest,
+  convertServiceRequestToLead,
+  convertServiceRequestToOrder,
   customerLabel,
   getServiceRequest,
   listServiceRequestMessages,
@@ -292,31 +294,74 @@ function Composer({ request }: { request: ServiceRequest }) {
   );
 }
 
-/** Converter em assistência: o primeiro email passa a problema reportado; por omissão resolve o pedido. */
-function ConvertDialog({ request, onClose }: { request: ServiceRequest; onClose: () => void }) {
+type ConvertTarget = "case" | "lead" | "order";
+
+/** O que muda entre as três conversões: o título, a explicação, o responsável, o pedido e para onde vai a ligação. */
+const CONVERT: Record<
+  ConvertTarget,
+  { title: string; hint: string; assignee: string; created: string; invalidate: string; run: (id: string, input: { assigneeId: string; resolve: boolean }) => Promise<{ label: string; to: string; warning: string | null }> }
+> = {
+  case: {
+    title: "Converter em assistência",
+    hint: "O título passa à assistência e a primeira mensagem do cliente a problema reportado, com o mesmo cliente.",
+    assignee: "Responsável da assistência",
+    created: "Criada a assistência",
+    invalidate: "service-cases",
+    run: async (id, input) => {
+      const res = await convertServiceRequest(id, input);
+      return { label: res.serviceCase.code, to: `/assistencias/${res.serviceCase.id}`, warning: res.warning };
+    },
+  },
+  lead: {
+    title: "Converter em lead",
+    hint: "A lead fica com o cliente do pedido (a empresa, o contacto, o email e o telefone) e, nas observações, o que ele escreveu. A origem é «Atendimento».",
+    assignee: "Responsável da lead",
+    created: "Criada a lead",
+    invalidate: "leads",
+    run: async (id, input) => {
+      const res = await convertServiceRequestToLead(id, input);
+      return { label: res.lead.name, to: "/leads", warning: res.warning };
+    },
+  },
+  order: {
+    title: "Converter em encomenda",
+    hint: "Cria um rascunho com o cliente do pedido e, nas observações, o que ele escreveu. As linhas põem-se depois, na encomenda.",
+    assignee: "Responsável da encomenda",
+    created: "Criado o rascunho da encomenda",
+    invalidate: "orders",
+    run: async (id, input) => {
+      const res = await convertServiceRequestToOrder(id, input);
+      return { label: res.order.code, to: `/encomendas/${res.order.id}`, warning: res.warning };
+    },
+  },
+};
+
+/** Converter em assistência, lead ou encomenda (Fase 10h4): por omissão resolve o pedido. */
+function ConvertDialog({ request, target, onClose }: { request: ServiceRequest; target: ConvertTarget; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const spec = CONVERT[target];
   const [assigneeId, setAssigneeId] = useState(request.assignee.id);
   const [resolve, setResolve] = useState(true);
-  const [done, setDone] = useState<{ id: string; code: string; warning: string | null } | null>(null);
+  const [done, setDone] = useState<{ label: string; to: string; warning: string | null } | null>(null);
   const convert = useMutation({
-    mutationFn: () => convertServiceRequest(request.id, { assigneeId, resolve }),
+    mutationFn: () => spec.run(request.id, { assigneeId, resolve }),
     onSuccess: (res) => {
-      setDone({ ...res.serviceCase, warning: res.warning });
+      setDone(res);
       queryClient.invalidateQueries({ queryKey: ["service-requests"] });
-      queryClient.invalidateQueries({ queryKey: ["service-cases"] });
+      queryClient.invalidateQueries({ queryKey: [spec.invalidate] });
     },
   });
   return (
     <Dialog open onClose={onClose}>
       <DialogHeader>
-        <DialogTitle>Converter em assistência</DialogTitle>
+        <DialogTitle>{spec.title}</DialogTitle>
       </DialogHeader>
       {done ? (
         <div className="space-y-3 text-sm">
           <p>
-            Criada a assistência{" "}
-            <Link className="font-medium text-primary hover:underline" to={`/assistencias/${done.id}`}>
-              {done.code}
+            {spec.created}{" "}
+            <Link className="font-medium text-primary hover:underline" to={done.to}>
+              {done.label}
             </Link>
             .
           </p>
@@ -331,9 +376,9 @@ function ConvertDialog({ request, onClose }: { request: ServiceRequest; onClose:
             convert.mutate();
           }}
         >
-          <p className="text-sm text-muted-foreground">O título passa à assistência e a primeira mensagem do cliente a problema reportado, com o mesmo cliente.</p>
+          <p className="text-sm text-muted-foreground">{spec.hint}</p>
           <div className="space-y-1">
-            <Label htmlFor="convert-assignee">Responsável da assistência</Label>
+            <Label htmlFor="convert-assignee">{spec.assignee}</Label>
             <UserPicker id="convert-assignee" value={assigneeId} allowEmpty={false} onChange={(v) => v && setAssigneeId(v)} selectedLabel={assigneeId === request.assignee.id ? request.assignee.name : undefined} />
           </div>
           <label className="flex items-center gap-2 text-sm">
@@ -380,11 +425,39 @@ function QueuedBanner({ request, canWrite }: { request: ServiceRequest; canWrite
   );
 }
 
+/** O que se criou a partir do pedido: a assistência, a lead e a encomenda, com a ligação a cada uma. */
+function ConversionLinks({ request }: { request: ServiceRequest }) {
+  const links = [
+    request.serviceCase && { key: "case", label: "na assistência", text: request.serviceCase.code, to: `/assistencias/${request.serviceCase.id}` },
+    request.lead && { key: "lead", label: "na lead", text: request.lead.name, to: "/leads" },
+    request.order && { key: "order", label: "na encomenda", text: request.order.code, to: `/encomendas/${request.order.id}` },
+  ].filter((l): l is { key: string; label: string; text: string; to: string } => !!l);
+  if (links.length === 0) return null;
+  return (
+    <ul className="space-y-1">
+      {links.map((l) => (
+        <li key={l.key}>
+          Convertido {l.label}{" "}
+          <Link className="font-medium text-primary hover:underline" to={l.to}>
+            {l.text}
+          </Link>
+          .
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** O painel ao lado: estado, responsável, prioridade, cliente (pela API das tarefas), etiquetas, prazos, conversão e campos. */
 function SidePanel({ request, canWrite }: { request: ServiceRequest; canWrite: boolean }) {
   const queryClient = useQueryClient();
   const servicesOn = useModuleEnabled("assistencias");
-  const [converting, setConverting] = useState(false);
+  const leadsOn = useModuleEnabled("leads");
+  const ordersOn = useModuleEnabled("encomendas");
+  const canWriteLeads = useCanWrite("leads");
+  const canWriteOrders = useCanWrite("orders");
+  const [converting, setConverting] = useState<ConvertTarget | null>(null);
+  const hasCustomer = !!request.company || !!request.contact;
   const update = useMutation({
     mutationFn: (input: Partial<TaskInput>) => updateTask(request.id, input),
     onSuccess: () => {
@@ -491,27 +564,37 @@ function SidePanel({ request, canWrite }: { request: ServiceRequest; canWrite: b
           <dd className="inline">{request.firstResponseAt ? formatDate(request.firstResponseAt) : "ainda não"}</dd>
         </div>
       </dl>
-      {request.serviceCase ? (
-        <p>
-          Convertido na assistência{" "}
-          <Link className="font-medium text-primary hover:underline" to={`/assistencias/${request.serviceCase.id}`}>
-            {request.serviceCase.code}
-          </Link>
-          .
-        </p>
-      ) : (
-        servicesOn &&
-        canWrite && (
-          <Button size="sm" variant="outline" onClick={() => setConverting(true)}>
-            Converter em assistência
-          </Button>
-        )
+      <ConversionLinks request={request} />
+      {canWrite && (
+        <div className="flex flex-wrap gap-2">
+          {servicesOn && !request.serviceCase && (
+            <Button size="sm" variant="outline" onClick={() => setConverting("case")}>
+              Converter em assistência
+            </Button>
+          )}
+          {leadsOn && canWriteLeads && !request.lead && (
+            <Button size="sm" variant="outline" onClick={() => setConverting("lead")}>
+              Converter em lead
+            </Button>
+          )}
+          {ordersOn && canWriteOrders && !request.order && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!hasCustomer}
+              title={hasCustomer ? undefined : "Liga o pedido a uma empresa ou a um contacto: a encomenda precisa de cliente"}
+              onClick={() => setConverting("order")}
+            >
+              Converter em encomenda
+            </Button>
+          )}
+        </div>
       )}
       <div className="space-y-2">
         <h3 className="font-medium">Campos personalizados</h3>
         <CustomFieldsSection entityType="WORK_ITEM" entityId={request.id} scopeId="PEDIDO" />
       </div>
-      {converting && <ConvertDialog request={request} onClose={() => setConverting(false)} />}
+      {converting && <ConvertDialog request={request} target={converting} onClose={() => setConverting(null)} />}
     </aside>
   );
 }

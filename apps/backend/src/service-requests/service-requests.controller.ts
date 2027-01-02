@@ -6,8 +6,9 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ModuleGuard } from "../modules/module.guard";
 import { RequireModule } from "../modules/require-module.decorator";
 import { Viewer } from "../auth/read-scopes";
-import { ConvertServiceRequestDto, CreateServiceRequestDto, NoteServiceRequestDto, QueryServiceRequestsDto, ReplyServiceRequestDto } from "./dto/service-requests.dto";
+import { ConvertServiceRequestDto, CreateServiceRequestDto, ServiceRequestIndicatorsQueryDto, NoteServiceRequestDto, QueryServiceRequestsDto, ReplyServiceRequestDto } from "./dto/service-requests.dto";
 import { ServiceRequestsService } from "./service-requests.service";
+import { ServiceRequestIndicatorsService } from "./service-request-indicators.service";
 import { SetServiceRequestTagsDto } from "./dto/service-queue.dto";
 
 /**
@@ -20,7 +21,10 @@ import { SetServiceRequestTagsDto } from "./dto/service-queue.dto";
 @WriteArea("dailyWork")
 @Controller("service-requests")
 export class ServiceRequestsController {
-  constructor(private readonly requests: ServiceRequestsService) {}
+  constructor(
+    private readonly requests: ServiceRequestsService,
+    private readonly indicatorsService: ServiceRequestIndicatorsService,
+  ) {}
 
   @Get()
   list(@Query() q: QueryServiceRequestsDto, @CurrentUser() user: Viewer) {
@@ -35,6 +39,12 @@ export class ServiceRequestsController {
   @Get("counts")
   counts(@CurrentUser() user: Viewer) {
     return this.requests.counts(user);
+  }
+
+  /** Indicadores (Fase 10h4). Antes de `:id`, senão «indicators» seria lido como um id. */
+  @Get("indicators")
+  indicators(@Query() q: ServiceRequestIndicatorsQueryDto, @CurrentUser() user: Viewer) {
+    return this.indicatorsService.indicators(q, user);
   }
 
   @Get(":id")
@@ -76,5 +86,16 @@ export class ServiceRequestsController {
   @Post(":id/convert")
   convert(@Param("id", ParseUUIDPipe) id: string, @Body() dto: ConvertServiceRequestDto, @CurrentUser() user: Viewer) {
     return this.requests.convert(id, dto, user);
+  }
+
+  /** Converter em lead e em encomenda (Fase 10h4): também de quem escreve nas leads, ou nas encomendas (no serviço). */
+  @Post(":id/convert-lead")
+  convertLead(@Param("id", ParseUUIDPipe) id: string, @Body() dto: ConvertServiceRequestDto, @CurrentUser() user: Viewer) {
+    return this.requests.convertLead(id, dto, user);
+  }
+
+  @Post(":id/convert-order")
+  convertOrder(@Param("id", ParseUUIDPipe) id: string, @Body() dto: ConvertServiceRequestDto, @CurrentUser() user: Viewer) {
+    return this.requests.convertOrder(id, dto, user);
   }
 }
