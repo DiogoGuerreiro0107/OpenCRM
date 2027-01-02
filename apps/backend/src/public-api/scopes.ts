@@ -9,6 +9,9 @@ export const API_SCOPES = {
   "products:read": "Ler produtos: preço, IVA e stock disponível (sem custos nem fornecedores)",
   "orders:read": "Ler encomendas: estado, linhas e expedições",
   "orders:write": "Criar encomendas (p. ex. a partir de uma loja online)",
+  "service-requests:write": "Criar pedidos de atendimento (p. ex. a partir do formulário do site)",
+  "whatsapp:relay":
+    "Passar as mensagens de WhatsApp dos pedidos de atendimento (o n8n com o WAHA): entregar as que chegam, ler e confirmar as respostas a enviar",
 } as const;
 
 export type ApiScope = keyof typeof API_SCOPES;

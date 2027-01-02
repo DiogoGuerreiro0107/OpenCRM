@@ -11,6 +11,8 @@ import { normalizePhone, signZadarmaRequest } from "./zadarma.utils";
 import { ModulesService } from "../modules/modules.service";
 import { SecretsService } from "../common/secrets.service";
 import { ExtensionSettingsService, settingSecretContext } from "../extensions/extension-settings.service";
+import { MissedCallOutcome, ServiceRequestsService } from "../service-requests/service-requests.service";
+import { isMissedCall } from "../service-requests/request-rules";
 
 const ZADARMA_API_BASE = "https://api.zadarma.com";
 
@@ -36,6 +38,7 @@ export class ZadarmaService implements OnModuleInit {
     private readonly modules: ModulesService,
     private readonly secrets: SecretsService,
     private readonly settings: ExtensionSettingsService,
+    private readonly requests: ServiceRequestsService,
     jobs: JobsService,
   ) {
     jobs.handle("zadarma.sync", () => this.syncCallHistory());
@@ -131,24 +134,42 @@ export class ZadarmaService implements OnModuleInit {
 
       const calls = Array.isArray(data?.stats) ? data.stats : [];
       let created = 0;
+      const missed: Partial<Record<MissedCallOutcome | "failed", number>> = {};
       for (const call of calls) {
-        if (await this.upsertCallRecord(call)) created++;
+        const record = await this.upsertCallRecord(call);
+        if (!record) continue;
+        created++;
+        if (isMissedCall(record.direction, record.disposition, record.fromNumber)) {
+          const outcome = await this.missedCall(record);
+          missed[outcome] = (missed[outcome] ?? 0) + 1;
+        }
       }
 
       await this.modules.setState("zadarma", { lastSyncAt: now.toISOString() });
-      return { summary: `${created} ${created === 1 ? "chamada nova" : "chamadas novas"}`, idle: created === 0 };
+      return { summary: `${created} ${created === 1 ? "chamada nova" : "chamadas novas"}${missedSummary(missed)}`, idle: created === 0 };
     } catch (err) {
       this.logger.warn(`Falha ao sincronizar histórico de chamadas da Zadarma: ${(err as Error).message}`);
       throw new Error(`Falha ao sincronizar com a Zadarma: ${(err as Error).message}`);
     }
   }
 
+  /** Fase 10h2: a chamada perdida pode abrir (ou juntar-se a) um pedido de atendimento; uma falha não para a sincronização. */
+  private async missedCall(record: { externalId: string; fromNumber: string; contactId: string | null; companyId: string | null }): Promise<MissedCallOutcome | "failed"> {
+    try {
+      return await this.requests.fromMissedCall(record);
+    } catch (err) {
+      this.logger.warn(`A chamada perdida ${record.externalId} não abriu pedido: ${(err as Error).message}`);
+      return "failed";
+    }
+  }
+
+  /** A chamada nova gravada, ou null se já existia ou não tem id. */
   private async upsertCallRecord(call: Record<string, unknown>) {
     const externalId = String(call.pbx_call_id ?? call.call_id_with_rec ?? call.id ?? "");
-    if (!externalId) return false;
+    if (!externalId) return null;
 
     const exists = await this.prisma.callRecord.findUnique({ where: { externalId } });
-    if (exists) return false;
+    if (exists) return null;
 
     const fromNumber = String(call.from ?? "");
     const toNumber = String(call.to ?? "");
@@ -157,7 +178,7 @@ export class ZadarmaService implements OnModuleInit {
 
     const { contactId, companyId } = await this.matchPhoneNumber(otherPartyNumber);
 
-    await this.prisma.callRecord.create({
+    return this.prisma.callRecord.create({
       data: {
         externalId,
         direction,
@@ -171,7 +192,6 @@ export class ZadarmaService implements OnModuleInit {
         startedAt: call.call_start ? new Date(String(call.call_start)) : new Date(),
       },
     });
-    return true;
   }
 
   private async matchPhoneNumber(phone: string): Promise<{ contactId?: string; companyId?: string }> {
@@ -221,4 +241,14 @@ export class ZadarmaService implements OnModuleInit {
     });
     return response.data;
   }
+}
+
+/** O resumo das chamadas perdidas na sincronização (só o que aconteceu). */
+function missedSummary(m: Partial<Record<MissedCallOutcome | "failed", number>>): string {
+  const parts: string[] = [];
+  if (m.created) parts.push(`${m.created} ${m.created === 1 ? "pedido novo" : "pedidos novos"} de chamadas perdidas`);
+  if (m.joined) parts.push(`${m.joined} ${m.joined === 1 ? "chamada perdida juntou-se" : "chamadas perdidas juntaram-se"} a pedidos em aberto`);
+  if (m["no-assignee"]) parts.push(`${m["no-assignee"]} sem pedido (o responsável das chamadas perdidas não está ativo)`);
+  if (m.failed) parts.push(`${m.failed} sem pedido por erro`);
+  return parts.length ? `; ${parts.join("; ")}` : "";
 }

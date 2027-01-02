@@ -565,11 +565,26 @@ export const MODULE_MANIFESTS: ModuleManifest[] = [
     id: "atendimento",
     label: "Atendimento",
     description:
-      "A caixa dos pedidos dos clientes: cada email que uma regra da entrada por email manda para o atendimento abre um pedido, com a conversa, as respostas do cliente a juntarem-se sozinhas, as respostas e as notas internas escritas no CRM, os modelos de email e a conversão em assistência.",
+      "A caixa dos pedidos dos clientes, com a conversa: os emails que uma regra da entrada por email manda para o atendimento, as mensagens de WhatsApp (pelo n8n com o WAHA, pela API pública), o formulário do site, as chamadas perdidas e os pedidos registados à mão (telefone, balcão). As respostas do cliente juntam-se sozinhas; responde-se por email ou WhatsApp a partir do CRM, com notas internas, modelos e a conversão em assistência.",
     dependsOn: ["entrada-email"],
     // Envia emails aos clientes em nome da empresa: liga-se quando se quiser usar.
     defaultEnabled: false,
-    permissions: ["data:dailyWork:write", "net:egress:configured"],
+    permissions: ["data:dailyWork:write", "net:egress:configured", "webhooks:emit"],
+    settings: [
+      {
+        key: "missedCalls",
+        label: "Chamadas perdidas criam pedidos",
+        description: "Cada chamada recebida e não atendida (da Zadarma) abre um pedido, ou junta-se ao pedido em aberto do mesmo número.",
+        type: "boolean",
+        default: false,
+      },
+      {
+        key: "missedCallsAssignee",
+        label: "Responsável dos pedidos das chamadas perdidas",
+        description: "Quem fica com os pedidos novos das chamadas perdidas.",
+        type: "user",
+      },
+    ],
   },
 ];
 

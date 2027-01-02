@@ -74,6 +74,12 @@ export class ClientDataService {
       customFields: await this.customValues("CONTACT", id),
       leads: await this.prisma.lead.findMany({ where: { contactId: id }, select: { id: true, name: true, status: true, createdAt: true, anonymizedAt: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
       emails: await this.emails({ contactId: id }),
+      // Fase 10h2: as mensagens com texto dos pedidos de atendimento do contacto (WhatsApp, formulário, chamadas, à mão).
+      serviceRequestMessages: await this.prisma.serviceRequestMessage.findMany({
+        where: { request: { workItem: { contactId: id } }, kind: { not: "NOTE" }, emailMessageId: null },
+        select: { id: true, kind: true, channel: true, body: true, redactedAt: true, createdAt: true, request: { select: { number: true } } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
       calls: await this.prisma.callRecord.findMany({
         where: { contactId: id },
         select: { id: true, direction: true, fromNumber: true, toNumber: true, startedAt: true, duration: true, disposition: true, recordingUrl: true },
@@ -189,9 +195,10 @@ export class ClientDataService {
       });
       const customValues = (await tx.customFieldValue.deleteMany({ where: { entityType: "CONTACT", entityId: id } })).count;
       // Os emails do contacto e os das conversas dos pedidos de atendimento dele (Fase 10h1: o pedido pode ter sido
-      // ligado ao contacto depois de os emails chegarem), e o nome e o endereço do cliente nesses pedidos.
+      // ligado ao contacto depois de os emails chegarem), e o nome, o endereço e o telefone do cliente nesses pedidos,
+      // com o texto das mensagens de WhatsApp, do formulário e das chamadas (10h2).
       const emails = await redactEmails(tx, { OR: [{ contactId: id }, { serviceRequestMessage: { request: { workItem: { contactId: id } } } }] }, now);
-      await anonymizeRequestCustomers(tx, id);
+      await anonymizeRequestCustomers(tx, id, now);
       const calls = (await tx.callRecord.updateMany({ where: { contactId: id }, data: { fromNumber: "", toNumber: "", recordingUrl: null } })).count;
       const timeline = (await tx.timelineEvent.deleteMany({ where: { entityType: "CONTACT", entityId: id } })).count;
       const notifications = (await tx.notification.deleteMany({ where: { entityId: id } })).count;

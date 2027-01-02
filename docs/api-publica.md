@@ -16,7 +16,7 @@ curl -H "Authorization: Bearer ocrm_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 ```
 
 - A chave tem o formato `ocrm_` + 43 caracteres e **só se vê uma vez**, ao criar. O CRM guarda apenas um hash; se a perderes, revoga-a e cria outra.
-- **Âmbitos:** cada chave só pode fazer o que lhe deram (`companies:read`, `contacts:read`, `leads:write`, `products:read`, `orders:read`, `orders:write`). Sem o âmbito → `403`.
+- **Âmbitos:** cada chave só pode fazer o que lhe deram (`companies:read`, `contacts:read`, `leads:write`, `products:read`, `orders:read`, `orders:write`, `service-requests:write`, `whatsapp:relay`). Sem o âmbito → `403`.
 - **Duas portas separadas:** a `/api/v1` aceita **só** chaves de API (nunca o login de uma pessoa), e a API da interface aceita **só** login (nunca chaves).
 - Chave em falta, inválida, **revogada ou expirada** dão o **mesmo** `401` (não se revela qual).
 - **Limite:** por omissão 120 pedidos por minuto por chave (configurável). Acima disso, `429` com `Retry-After` (segundos).
@@ -153,6 +153,44 @@ Campos: `id`, `code` («EN-0001», sem valor fiscal), `status` (`DRAFT`, `CONFIR
 
 Para a loja saber quando a encomenda sai, o melhor são os **webhooks** `order.shipped` e `order.status_changed` (abaixo); a leitura serve para conferir ou recuperar.
 
+### `POST /api/v1/service-requests` — âmbito `service-requests:write`
+O formulário do site abre um **pedido de atendimento** (Fase 10h2). Exige `Idempotency-Key`. Só existe se o módulo do **Atendimento** estiver ligado (senão `404`).
+
+```bash
+curl -X POST http://IP-DO-CRM:3000/api/v1/service-requests \
+  -H "Authorization: Bearer ocrm_…" \
+  -H "Idempotency-Key: 2d9e5a7c-1b3f-4c8e-9a6d-0f1e2d3c4b5a" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Maria Silva", "email": "maria@exemplo.pt", "phone": "912345678", "subject": "A impressora não imprime", "message": "Desde ontem que a impressora do escritório dá erro." }'
+```
+
+Corpo: `name` e `message` (obrigatórios), `email` e/ou `phone` (pelo menos um), `subject` (o título; sem ele, «Pedido de <nome>»). Resposta `201` com `id`, `code` («AT-0001»), `channel` (`FORM`), `status` e `created_at`.
+
+Efeitos: o pedido fica para **quem criou a chave** (avisado), com a mensagem como a primeira da conversa; o contacto e a empresa vêm do email (ou do telefone). Responde-se a partir do CRM por email, se o cliente o deu.
+
+### WhatsApp (o n8n com o WAHA) — âmbito `whatsapp:relay`
+O CRM **não fala com o WAHA**: o n8n passa as mensagens nos dois sentidos. Dá ao n8n uma chave só com `whatsapp:relay` (a chave do formulário não entra nas conversas). Só com o módulo do **Atendimento** ligado.
+
+**A entrar — `POST /api/v1/whatsapp/messages`**, por cada mensagem que chega (o `Idempotency-Key` é opcional: o `external_id` já evita duplicados):
+
+```json
+{ "external_id": "false_351912345678@c.us_3EB0A1B2C3", "from": "351912345678@c.us", "name": "Maria Silva", "text": "Bom dia, a impressora não imprime" }
+```
+
+- O número limpa-se (`351912345678@c.us` → `+351912345678`).
+- Junta-se ao pedido de WhatsApp mais recente do número, se estiver em aberto, ou resolvido há menos de 7 dias (e então reabre); senão abre um pedido novo para quem criou a chave, com o contacto e a empresa do telefone.
+- Resposta `201`: `message_id`, `request_id`, `request_code`, `created_request` (abriu um pedido) e `duplicate` (o mesmo `external_id` já tinha entrado: nada mudou).
+- Só texto: uma fotografia ou um áudio podem chegar como «[imagem]» ou «[áudio]». Não mandes as mensagens que a própria empresa enviou (`fromMe`).
+
+**A sair:** quem responde no CRM põe a resposta na fila («a enviar») e o CRM dispara o webhook `service_request.whatsapp_reply` (só os ids). O n8n:
+1. lê a resposta em `GET /api/v1/whatsapp/outbox/{id}`: `to` (o número), `text`, `request_code`, `status`;
+2. envia-a pelo WAHA;
+3. confirma em `POST /api/v1/whatsapp/outbox/{id}/result`, com `{ "status": "sent", "external_id": "<id do WhatsApp>" }` ou `{ "status": "failed", "error": "<razão>" }`.
+
+Um resultado repetido não muda nada; `sent` depois de `failed` conta (o envio atrasado); nada volta atrás de `sent`. Quem respondeu vê na conversa «A enviar», «Enviada» ou «Não saiu: …», com «Tentar outra vez» (volta à fila e dispara o webhook outra vez).
+
+`GET /api/v1/whatsapp/outbox` lista as que estão por enviar, as mais antigas primeiro (paginada, como as outras listas): para ir buscá-las de tempos a tempos em vez do webhook, ou para apanhar alguma que se tenha perdido. Uma resposta cujo texto se apagou (anonimização do contacto, prazo de conservação) sai da fila como «não saiu».
+
 ## Webhooks (o CRM avisa o teu sistema)
 
 Em vez de perguntares à API «há novidades?», o CRM chama um endereço teu quando algo acontece. Um Administrador cria a subscrição em **Configurações > Webhooks** (nome, URL de destino, eventos) e recebe um **segredo de assinatura** (`whsec_…`), mostrado **uma única vez**.
@@ -192,6 +230,7 @@ Cabeçalhos: `X-OpenCRM-Event` (o tipo), `X-OpenCRM-Delivery` (id desta entrega)
 | `lead.merged` | leads duplicadas juntadas numa só | `lead_id`, `merged_ids` |
 | `proposal.created` | proposta interna criada (o CRM não emite a proposta: é a versão da equipa) | `proposal_id`, `number` («PI-0001»), `title`, `status`, `company_id`, `contact_id`, `deal_id`, `assignee_id`, `external_reference`, `valid_until`, `term_months`, `one_off_subtotal`, `monthly_subtotal` (sem IVA); **sem** custos nem margens |
 | `proposal.status_changed` | proposta preparada, reaberta, enviada, aceite ou rejeitada | os de `proposal.created` + `from`, `to` e, na rejeição, `reason` |
+| `service_request.whatsapp_reply` | resposta por WhatsApp de um pedido de atendimento à espera de envio (Fase 10h2) | `message_id`, `request_id`, `code` («AT-0001»); o número e o texto leem-se em `GET /api/v1/whatsapp/outbox/{id}` |
 | `automation.deal_moved` | uma automação moveu um negócio | `deal_id`, `rule_id`, `rule_name`, `to_stage_id`, `to_pipeline_id` |
 | `automation.triggered` (ou o nome que deres na regra) | uma automação disparou um webhook | `entity_type` (`DEAL`, `WORK_ITEM`, `LEAD`, `PROPOSAL`), `entity_id`, `rule_id`, `rule_name` e, nos negócios, `deal_id` |
 | `webhook.test` | botão «Enviar teste» | `message`, `subscription_name` |

@@ -308,7 +308,7 @@ export interface EmailMessage {
 
 /** Um prazo de conservação (Fase 10c2). `days` vazio = nunca. */
 export interface RetentionSetting {
-  category: "AUDIT" | "EMAILS" | "CALL_RECORDINGS" | "LOST_LEADS" | "CHAT_MESSAGES";
+  category: "AUDIT" | "EMAILS" | "CALL_RECORDINGS" | "LOST_LEADS" | "CHAT_MESSAGES" | "SERVICE_MESSAGES";
   label: string;
   description: string;
   minDays: number;
@@ -2849,7 +2849,12 @@ export interface MapRouteResponse {
 
 // ---- Atendimento (Fase 10h1) ----
 
-export type ServiceChannel = "EMAIL";
+/** Por onde o pedido entrou (Fase 10h2: WhatsApp, telefone, formulário do site e balcão). */
+export type ServiceChannel = "EMAIL" | "WHATSAPP" | "PHONE" | "FORM" | "COUNTER";
+/** Por onde se responde: email ou WhatsApp (sem nenhum, só notas). */
+export type ServiceReplyChannel = "EMAIL" | "WHATSAPP";
+/** O envio de uma resposta por WhatsApp (o n8n confirma). */
+export type ServiceDelivery = "PENDING" | "SENT" | "FAILED";
 export type ServiceMessageKind = "INBOUND" | "OUTBOUND" | "NOTE";
 /** De quem se está à espera: de nós (US) ou do cliente (CUSTOMER). */
 export type ServiceAwaiting = "US" | "CUSTOMER";
@@ -2872,7 +2877,12 @@ export interface ServiceRequest {
   company: { id: string; name: string } | null;
   /** Quem escreveu (nulo depois de anonimizado). */
   customerName: string | null;
+  /** O endereço do cliente no canal de resposta: o email, ou o número de WhatsApp. */
   customerAddress: string | null;
+  /** O telefone do cliente, quando se sabe. */
+  customerPhone: string | null;
+  /** Por onde sai uma resposta; null = só notas (uma chamada perdida, um pedido ao balcão sem email). */
+  replyChannel: ServiceReplyChannel | null;
   /** A caixa por onde o pedido entrou e por onde saem as respostas. */
   account: { id: string; email: string } | null;
   awaiting: ServiceAwaiting;
@@ -2889,8 +2899,12 @@ export interface ServiceRequestMessage {
   createdAt: string;
   /** Quem respondeu ou anotou (nulo nas mensagens do cliente). */
   author: { id: string; name: string } | null;
-  /** O texto das notas internas. */
+  /** O texto: as notas internas e as mensagens sem email (WhatsApp, formulário, chamadas, à mão). */
   body: string | null;
+  /** O texto foi apagado (anonimização ou prazo de conservação). */
+  redacted: boolean;
+  /** O envio das nossas por WhatsApp; null nas outras. */
+  delivery: { status: ServiceDelivery; error: string | null } | null;
   /** O email (recebido ou enviado); sem texto depois de anonimizado ou de passado o prazo de conservação. */
   email: {
     id: string;

@@ -6,12 +6,13 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ModuleGuard } from "../modules/module.guard";
 import { RequireModule } from "../modules/require-module.decorator";
 import { Viewer } from "../auth/read-scopes";
-import { ConvertServiceRequestDto, NoteServiceRequestDto, QueryServiceRequestsDto, ReplyServiceRequestDto } from "./dto/service-requests.dto";
+import { ConvertServiceRequestDto, CreateServiceRequestDto, NoteServiceRequestDto, QueryServiceRequestsDto, ReplyServiceRequestDto } from "./dto/service-requests.dto";
 import { ServiceRequestsService } from "./service-requests.service";
 
 /**
- * Atendimento (Fase 10h1, docs/plano-fase-10-modulos-adicionais.md). Ver segue o âmbito das tarefas; responder,
- * escrever notas e converter é da área de escrita «Trabalho do dia» (a das tarefas), sobre um pedido que se vê.
+ * Atendimento (Fase 10h1, docs/plano-fase-10-modulos-adicionais.md). Ver segue o âmbito das tarefas; registar um pedido
+ * à mão (10h2), responder, escrever notas e converter é da área de escrita «Trabalho do dia» (a das tarefas), sobre um
+ * pedido que se vê. As entradas do WhatsApp e do formulário são da API pública (public-api/v1-service-requests.controller.ts).
  */
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleGuard)
 @RequireModule("atendimento")
@@ -23,6 +24,11 @@ export class ServiceRequestsController {
   @Get()
   list(@Query() q: QueryServiceRequestsDto, @CurrentUser() user: Viewer) {
     return this.requests.list(q, user);
+  }
+
+  @Post()
+  create(@Body() dto: CreateServiceRequestDto, @CurrentUser() user: Viewer) {
+    return this.requests.createManual(dto, user);
   }
 
   @Get("counts")
@@ -48,6 +54,11 @@ export class ServiceRequestsController {
   @Post(":id/notes")
   note(@Param("id", ParseUUIDPipe) id: string, @Body() dto: NoteServiceRequestDto, @CurrentUser() user: Viewer) {
     return this.requests.note(id, dto, user);
+  }
+
+  @Post(":id/messages/:messageId/retry")
+  retry(@Param("id", ParseUUIDPipe) id: string, @Param("messageId", ParseUUIDPipe) messageId: string, @CurrentUser() user: Viewer) {
+    return this.requests.retry(id, messageId, user);
   }
 
   @Post(":id/convert")

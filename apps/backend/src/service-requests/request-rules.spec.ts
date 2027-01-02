@@ -1,4 +1,23 @@
-import { afterInbound, afterOutbound, canReply, replyHeaders, replySubject, requestCode, searchNumber, tokenNumber, viewFilter, MAX_REFERENCES } from "./request-rules";
+import {
+  afterInbound,
+  afterOutbound,
+  canReply,
+  cleanPhone,
+  deliveryAfter,
+  isMissedCall,
+  joinsLatest,
+  replyChannel,
+  replyHeaders,
+  replySubject,
+  requestCode,
+  requestSettingsError,
+  searchNumber,
+  titleFrom,
+  tokenNumber,
+  viewFilter,
+  MAX_REFERENCES,
+  MAX_TITLE,
+} from "./request-rules";
 
 describe("regras do atendimento", () => {
   it("o número do pedido e a marca no assunto", () => {
@@ -74,5 +93,83 @@ describe("regras do atendimento", () => {
     expect(viewFilter("WAITING_CUSTOMER")).toEqual({ status: ["PENDING", "IN_PROGRESS"], awaiting: "CUSTOMER" });
     expect(viewFilter("DONE")).toEqual({ status: ["DONE"] });
     expect(viewFilter("CANCELLED")).toEqual({ status: ["CANCELLED"] });
+  });
+
+  describe("outros canais (Fase 10h2)", () => {
+    it("o telefone limpo: dígitos, com + quando tem indicativo", () => {
+      expect(cleanPhone("351912345678@c.us")).toBe("+351912345678");
+      expect(cleanPhone("351912345678:12@s.whatsapp.net")).toBe("+351912345678");
+      expect(cleanPhone("34612:3@c.us")).toBe("+34612");
+      expect(cleanPhone("+351 912 345 678")).toBe("+351912345678");
+      expect(cleanPhone("00351912345678")).toBe("+351912345678");
+      expect(cleanPhone("351912345678")).toBe("+351912345678");
+      expect(cleanPhone("912 345 678")).toBe("912345678");
+      expect(cleanPhone("21-123-4567")).toBe("211234567");
+      expect(cleanPhone("100")).toBe("100");
+      expect(cleanPhone("12")).toBeNull();
+      expect(cleanPhone("1".repeat(21))).toBeNull();
+      expect(cleanPhone("+" + "1".repeat(20))).toBe("+" + "1".repeat(20));
+      expect(cleanPhone("anónimo")).toBeNull();
+      expect(cleanPhone("")).toBeNull();
+      expect(cleanPhone(null)).toBeNull();
+    });
+
+    it("por onde se responde", () => {
+      expect(replyChannel("WHATSAPP", "+351912345678")).toBe("WHATSAPP");
+      expect(replyChannel("EMAIL", "a@b.pt")).toBe("EMAIL");
+      expect(replyChannel("FORM", "a@b.pt")).toBe("EMAIL");
+      expect(replyChannel("COUNTER", "a@b.pt")).toBe("EMAIL");
+      for (const channel of ["WHATSAPP", "EMAIL", "PHONE", "FORM"]) {
+        expect(replyChannel(channel, null)).toBeNull();
+        expect(replyChannel(channel, "")).toBeNull();
+      }
+    });
+
+    it("WhatsApp: junta-se ao em aberto e ao resolvido há menos de 7 dias; o fechado e o resolvido antigo ficam", () => {
+      const now = new Date("2027-01-10T12:00:00Z");
+      const daysAgo = (d: number) => new Date(now.getTime() - d * 864e5);
+      expect(joinsLatest("PENDING", daysAgo(300), now)).toBe(true);
+      expect(joinsLatest("IN_PROGRESS", daysAgo(300), now)).toBe(true);
+      expect(joinsLatest("DONE", daysAgo(6), now)).toBe(true);
+      expect(joinsLatest("DONE", new Date(daysAgo(7).getTime() + 1), now)).toBe(true);
+      expect(joinsLatest("DONE", daysAgo(7), now)).toBe(false);
+      expect(joinsLatest("DONE", daysAgo(8), now)).toBe(false);
+      expect(joinsLatest("CANCELLED", daysAgo(0), now)).toBe(false);
+    });
+
+    it("a chamada perdida: recebida, não atendida, com número", () => {
+      expect(isMissedCall("INBOUND", "no answer", "351912345678")).toBe(true);
+      expect(isMissedCall("INBOUND", "busy", "912345678")).toBe(true);
+      expect(isMissedCall("INBOUND", null, "912345678")).toBe(true);
+      expect(isMissedCall("INBOUND", " ANSWERED ", "912345678")).toBe(false);
+      expect(isMissedCall("OUTBOUND", "no answer", "912345678")).toBe(false);
+      expect(isMissedCall("INBOUND", "no answer", "")).toBe(false);
+      expect(isMissedCall("INBOUND", "no answer", "anonymous")).toBe(false);
+    });
+
+    it("o título tirado do texto: a primeira linha com texto, cortada", () => {
+      expect(titleFrom("\n  \r\n  Olá, a impressora não imprime  \nsegunda linha", "X")).toBe("Olá, a impressora não imprime");
+      expect(titleFrom("   ", "WhatsApp de Ana")).toBe("WhatsApp de Ana");
+      expect(titleFrom(null, "X")).toBe("X");
+      const long = titleFrom("a".repeat(500), "X");
+      expect(long).toHaveLength(MAX_TITLE);
+      expect(long.endsWith("…")).toBe(true);
+      expect(titleFrom("a".repeat(MAX_TITLE), "X")).toBe("a".repeat(MAX_TITLE));
+    });
+
+    it("o resultado do envio por WhatsApp: repetido não muda, o atrasado conta, nada volta atrás de «enviada»", () => {
+      expect(deliveryAfter("PENDING", "SENT")).toBe("SENT");
+      expect(deliveryAfter("PENDING", "FAILED")).toBe("FAILED");
+      expect(deliveryAfter("FAILED", "SENT")).toBe("SENT");
+      expect(deliveryAfter("FAILED", "FAILED")).toBeNull();
+      expect(deliveryAfter("SENT", "SENT")).toBeNull();
+      expect(deliveryAfter("SENT", "FAILED")).toBeNull();
+    });
+
+    it("as definições: as chamadas perdidas precisam de responsável", () => {
+      expect(requestSettingsError({ missedCalls: true, missedCallsAssignee: null })).toBe("Escolhe o responsável dos pedidos das chamadas perdidas");
+      expect(requestSettingsError({ missedCalls: true, missedCallsAssignee: "u" })).toBeNull();
+      expect(requestSettingsError({ missedCalls: false, missedCallsAssignee: null })).toBeNull();
+    });
   });
 });

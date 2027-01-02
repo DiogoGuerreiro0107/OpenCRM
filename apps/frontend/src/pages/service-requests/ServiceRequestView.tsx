@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ServiceRequest, ServiceRequestMessage, TaskPriority, TaskStatus } from "@opencrm/shared-types";
 import {
   AWAITING_LABELS,
+  CHANNEL_LABELS,
   convertServiceRequest,
   customerLabel,
   getServiceRequest,
@@ -13,6 +14,7 @@ import {
   REPLY_MAX_LENGTH,
   replyServiceRequest,
   REQUEST_STATUS_LABELS,
+  retryServiceRequestMessage,
 } from "@/lib/service-requests-api";
 import { applyTemplateVariables, listEmailTemplates } from "@/lib/email-templates-api";
 import { updateTask, type TaskInput } from "@/lib/tasks-api";
@@ -33,14 +35,54 @@ import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ChannelIcon } from "./ChannelIcon";
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "short" });
 const isOpen = (status: TaskStatus) => status === "PENDING" || status === "IN_PROGRESS";
 
+const REDACTED_TEXT = "Texto apagado (anonimização ou prazo de conservação).";
+
+/** O envio de uma resposta por WhatsApp (o n8n confirma), com «Tentar outra vez» quando não saiu. */
+function DeliveryStatus({ m, requestId, canRetry }: { m: ServiceRequestMessage; requestId: string; canRetry: boolean }) {
+  const queryClient = useQueryClient();
+  const retry = useMutation({
+    mutationFn: () => retryServiceRequestMessage(requestId, m.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["service-requests"] }),
+  });
+  if (!m.delivery) return null;
+  const { status, error } = m.delivery;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" role="status">
+      {status === "PENDING" && <span className="text-muted-foreground">A enviar pelo WhatsApp...</span>}
+      {status === "SENT" && <span className="text-green-700">Enviada pelo WhatsApp</span>}
+      {status === "FAILED" && (
+        <>
+          <span className="text-red-600">Não saiu: {error ?? "sem razão indicada"}</span>
+          {canRetry && !m.redacted && (
+            <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={retry.isPending} onClick={() => retry.mutate()}>
+              {retry.isPending ? "A pôr na fila..." : "Tentar outra vez"}
+            </Button>
+          )}
+        </>
+      )}
+      {retry.isError && <span className="text-red-600">{errorMessage(retry.error, "Não foi possível voltar a enviar.")}</span>}
+    </div>
+  );
+}
+
 /** Uma mensagem da conversa: do cliente à esquerda, nossa à direita, as notas internas destacadas. */
-function MessageBubble({ m }: { m: ServiceRequestMessage }) {
+function MessageBubble({ m, customer, requestId, canRetry }: { m: ServiceRequestMessage; customer: string; requestId: string; canRetry: boolean }) {
   const e = m.email;
-  const who = m.kind === "INBOUND" ? (e ? (e.fromName ? `${e.fromName} <${e.fromAddress}>` : e.fromAddress) : "Cliente") : (m.author?.name ?? "Utilizador removido");
+  const who =
+    m.kind === "INBOUND"
+      ? e
+        ? e.fromName
+          ? `${e.fromName} <${e.fromAddress}>`
+          : e.fromAddress
+        : m.author
+          ? `${customer} (registado por ${m.author.name})`
+          : customer
+      : (m.author?.name ?? "Utilizador removido");
   const label = m.kind === "NOTE" ? "Nota interna" : m.kind === "OUTBOUND" ? "Resposta" : "Cliente";
   return (
     <article
@@ -55,6 +97,11 @@ function MessageBubble({ m }: { m: ServiceRequestMessage }) {
       <header className="flex flex-wrap items-baseline gap-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{who}</span>
         {m.kind === "NOTE" && <span>· nota interna (não vai para o cliente)</span>}
+        {m.kind !== "NOTE" && m.channel !== "EMAIL" && (
+          <span className="inline-flex items-center gap-1">
+            · <ChannelIcon channel={m.channel} /> {CHANNEL_LABELS[m.channel]}
+          </span>
+        )}
         <span className="ml-auto">{formatDate(e?.sentAt ?? m.createdAt)}</span>
       </header>
       {e?.subject && m.kind === "INBOUND" && <p className="text-xs font-medium">{e.subject}</p>}
@@ -64,9 +111,12 @@ function MessageBubble({ m }: { m: ServiceRequestMessage }) {
         ) : (
           <p className="whitespace-pre-wrap break-words">{e.textBody || <span className="italic text-muted-foreground">(sem texto)</span>}</p>
         )
+      ) : m.redacted ? (
+        <p className="italic text-muted-foreground">{REDACTED_TEXT}</p>
       ) : (
         <p className="whitespace-pre-wrap break-words">{m.body}</p>
       )}
+      {m.delivery && <DeliveryStatus m={m} requestId={requestId} canRetry={canRetry} />}
       {e && !e.redacted && e.attachments.length > 0 && (
         <div className="space-y-1 pt-1">
           {e.attachments.map((a) => (
@@ -79,7 +129,10 @@ function MessageBubble({ m }: { m: ServiceRequestMessage }) {
 }
 
 /** A conversa: as mais recentes em baixo; «Carregar anteriores» em cima. */
-function Thread({ id }: { id: string }) {
+function Thread({ request, canWrite }: { request: ServiceRequest; canWrite: boolean }) {
+  const id = request.id;
+  const customer = customerLabel(request);
+  const canRetry = canWrite && request.status !== "CANCELLED";
   const list = usePagedList(["service-requests", "messages", id], (cursor) => listServiceRequestMessages(id, { cursor, limit: 30 }));
   if (list.isLoading) return <p className="p-4 text-sm text-muted-foreground">A carregar a conversa...</p>;
   if (list.isError) return <p className="p-4 text-sm text-red-600">Não foi possível carregar a conversa.</p>;
@@ -87,18 +140,28 @@ function Thread({ id }: { id: string }) {
     // Em coluna invertida: a lista vem das mais recentes para trás, e a mais recente fica junto da caixa de escrever.
     <div className="flex min-h-0 flex-1 flex-col-reverse gap-3 overflow-y-auto p-4" aria-label="Conversa">
       {list.items.map((m) => (
-        <MessageBubble key={m.id} m={m} />
+        <MessageBubble key={m.id} m={m} customer={customer} requestId={id} canRetry={canRetry} />
       ))}
       <LoadMore shown={list.items.length} hasMore={!!list.hasNextPage} loading={list.isFetchingNextPage} onMore={() => list.fetchNextPage()} noun={["mensagem", "mensagens"]} label="Carregar anteriores" />
     </div>
   );
 }
 
-/** Responder ao cliente (sai por email, pela caixa do pedido) ou deixar uma nota interna. */
+/** Por que não se pode responder a este pedido (fechado, anonimizado, sem canal de resposta), ou null. */
+function cantReplyReason(request: ServiceRequest): string | null {
+  if (request.status === "CANCELLED") return "O pedido está fechado: reabre-o para responder.";
+  if (request.replyChannel) return null;
+  return request.channel === "EMAIL" || request.channel === "WHATSAPP"
+    ? "O pedido já não tem o endereço do cliente (foi anonimizado)."
+    : "Este pedido não tem por onde responder (sem o email do cliente): liga ao cliente e deixa uma nota.";
+}
+
+/** Responder ao cliente (por email, pela caixa do pedido, ou por WhatsApp, pelo n8n) ou deixar uma nota interna. */
 function Composer({ request }: { request: ServiceRequest }) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const [mode, setMode] = useState<"reply" | "note">("reply");
+  // Sem canal de resposta (uma chamada perdida, um pedido ao balcão sem email), começa na nota.
+  const [mode, setMode] = useState<"reply" | "note">(request.replyChannel ? "reply" : "note");
   const [text, setText] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [warning, setWarning] = useState<string | null>(null);
@@ -122,7 +185,8 @@ function Composer({ request }: { request: ServiceRequest }) {
       refresh();
     },
   });
-  const cantReply = request.status === "CANCELLED" ? "O pedido está fechado: reabre-o para responder." : !request.customerAddress ? "O pedido já não tem o endereço do cliente (foi anonimizado)." : null;
+  const cantReply = cantReplyReason(request);
+  const whatsapp = request.replyChannel === "WHATSAPP";
   const max = mode === "reply" ? REPLY_MAX_LENGTH : NOTE_MAX_LENGTH;
   const busy = reply.isPending || note.isPending;
   const error = reply.error ?? note.error;
@@ -136,8 +200,8 @@ function Composer({ request }: { request: ServiceRequest }) {
         nome_cliente: request.contact?.name ?? request.customerName ?? "",
         empresa: request.company?.name ?? "",
         responsavel: user?.name ?? "",
-        telefone: request.contact?.phone ?? "",
-        email: request.contact?.email ?? request.customerAddress ?? "",
+        telefone: request.contact?.phone ?? request.customerPhone ?? "",
+        email: request.contact?.email ?? (request.replyChannel === "EMAIL" ? request.customerAddress : null) ?? "",
       }),
     );
   }
@@ -162,12 +226,12 @@ function Composer({ request }: { request: ServiceRequest }) {
               onClick={() => setMode(m)}
               className={cn("rounded-md border border-border px-2 py-1 text-xs", mode === m ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}
             >
-              {m === "reply" ? "Responder ao cliente" : "Nota interna"}
+              {m === "note" ? "Nota interna" : whatsapp ? "Responder por WhatsApp" : request.replyChannel === "EMAIL" ? "Responder por email" : "Responder ao cliente"}
             </button>
           ))}
         </div>
         {mode === "reply" && active.length > 0 && (
-          <Select aria-label="Modelo de email" value={templateId} onChange={(e) => applyTemplate(e.target.value)} className="ml-auto h-8 w-56 text-xs">
+          <Select aria-label="Modelo" value={templateId} onChange={(e) => applyTemplate(e.target.value)} className="ml-auto h-8 w-56 text-xs">
             <option value="">Usar um modelo...</option>
             {active.map((t) => (
               <option key={t.id} value={t.id}>
@@ -187,7 +251,13 @@ function Composer({ request }: { request: ServiceRequest }) {
             maxLength={max}
             rows={4}
             onChange={(e) => setText(e.target.value)}
-            placeholder={mode === "reply" ? `Para ${request.customerAddress}${request.account ? `, a partir de ${request.account.email}` : ""}` : "Só a equipa vê as notas."}
+            placeholder={
+              mode === "note"
+                ? "Só a equipa vê as notas."
+                : whatsapp
+                  ? `Para ${request.customerAddress}, por WhatsApp (sai pelo n8n)`
+                  : `Para ${request.customerAddress}${request.account ? `, a partir de ${request.account.email}` : ""}`
+            }
             className={cn(mode === "note" && "bg-amber-50")}
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -258,7 +328,7 @@ function ConvertDialog({ request, onClose }: { request: ServiceRequest; onClose:
             convert.mutate();
           }}
         >
-          <p className="text-sm text-muted-foreground">O assunto passa a título e o primeiro email a problema reportado, com o mesmo cliente.</p>
+          <p className="text-sm text-muted-foreground">O título passa à assistência e a primeira mensagem do cliente a problema reportado, com o mesmo cliente.</p>
           <div className="space-y-1">
             <Label htmlFor="convert-assignee">Responsável da assistência</Label>
             <UserPicker id="convert-assignee" value={assigneeId} allowEmpty={false} onChange={(v) => v && setAssigneeId(v)} selectedLabel={assigneeId === request.assignee.id ? request.assignee.name : undefined} />
@@ -356,9 +426,25 @@ function SidePanel({ request, canWrite }: { request: ServiceRequest; canWrite: b
       {update.isError && <p className="text-red-600">{errorMessage(update.error, "Não foi possível alterar o pedido.")}</p>}
       <dl className="space-y-1 text-xs text-muted-foreground">
         <div>
-          <dt className="inline">Caixa: </dt>
-          <dd className="inline">{request.account?.email ?? "a predefinida"}</dd>
+          <dt className="inline">Canal: </dt>
+          <dd className="inline">{CHANNEL_LABELS[request.channel]}</dd>
         </div>
+        {request.customerPhone && (
+          <div>
+            <dt className="inline">Telefone: </dt>
+            <dd className="inline">
+              <a className="text-primary hover:underline" href={`tel:${request.customerPhone}`}>
+                {request.customerPhone}
+              </a>
+            </dd>
+          </div>
+        )}
+        {request.replyChannel === "EMAIL" && (
+          <div>
+            <dt className="inline">Caixa: </dt>
+            <dd className="inline">{request.account?.email ?? "a predefinida"}</dd>
+          </div>
+        )}
         <div>
           <dt className="inline">Recebido: </dt>
           <dd className="inline">{formatDate(request.createdAt)}</dd>
@@ -415,15 +501,16 @@ export function ServiceRequestView({ id, onBack }: { id: string; onBack: () => v
           <button type="button" className="text-xs text-muted-foreground hover:underline 2xl:hidden" onClick={onBack}>
             ← Pedidos
           </button>
-          <h2 className="text-lg font-semibold">
-            <span className="mr-2 font-mono text-sm text-muted-foreground">{request.code}</span>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <ChannelIcon channel={request.channel} />
+            <span className="font-mono text-sm text-muted-foreground">{request.code}</span>
             {request.title}
           </h2>
           <p className="text-xs text-muted-foreground">
             {customerLabel(request)} · {request.assignee.name} · {PRIORITY_LABELS[request.priority]}
           </p>
         </header>
-        <Thread id={request.id} />
+        <Thread request={request} canWrite={canWrite} />
         {canWrite && <Composer request={request} />}
       </div>
       <SidePanel request={request} canWrite={canWrite} />

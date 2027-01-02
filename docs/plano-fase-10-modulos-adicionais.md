@@ -1,6 +1,6 @@
 # Fase 10 — Módulos adicionais
 
-**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30; 10g1 feito a 2026-12-31; 10g2 e 10h1 feitos a 2027-01-01). Põe em prática o
+**Estado:** em curso (10a, 10b1, 10b2 e 10c1 feitos a 2026-12-28; 10c2, 10d1, 10d2, 10d3, 10e1 e 10e2 feitos a 2026-12-29; 10e3, 10f1, 10f2 e 10f3 feitos a 2026-12-30; 10g1 feito a 2026-12-31; 10g2, 10h1 e 10h2 feitos a 2027-01-01). Põe em prática o
 [plano dos módulos adicionais](plano-modulos-adicionais.md) (chat, atendimento, ponto, férias, mapas). Antes dos
 módulos, vêm as peças de plataforma que eles pedem (§3 desse plano).
 
@@ -2967,5 +2967,169 @@ atendimento», com a conversa à parte, independente do canal. É grande de mais
   - browser (com um SMTP falso): a caixa e o contador no menu, responder com um modelo (assunto e cabeçalhos
     verificados no SMTP), a resposta do cliente a chegar em tempo real, a nota, a conversão em assistência, o destino
     novo nas regras, e a leitura apenas sem compositor nem botões;
+  - a migração não foi ensaiada numa cópia da base de desenvolvimento (o modo automático não o permite); ficou
+    verificada contra a base sombra.
+
+### 10h2 — Outros canais (plano, 2027-01-01)
+
+Os pedidos deixam de chegar só por email: WhatsApp, chamadas perdidas, o formulário do site e o pedido registado à mão.
+O pedido, a caixa, os estados e a conversa são os do 10h1; muda por onde entra e por onde se responde.
+
+**Canais** (`ServiceChannel`, o canal por onde o pedido entrou):
+- `EMAIL` (10h1), `WHATSAPP`, `PHONE` (chamada perdida ou registada à mão), `FORM` (o formulário do site) e `COUNTER`
+  (balcão, registado à mão).
+- **Por onde se responde** (regra pura `replyChannel`):
+  - pedido de WhatsApp com número → WhatsApp;
+  - outro pedido com email do cliente → email (da caixa do pedido, ou da primeira, como no 10h1);
+  - sem nenhum dos dois (uma chamada perdida, um pedido ao balcão sem email) → não se responde no CRM: só notas (liga-se
+    ao cliente e deixa-se nota). Responder dá `400` com a razão.
+- **O cliente:** `customerAddress` é o endereço do canal de resposta (o email, ou o número de WhatsApp); a coluna nova
+  `customerPhone` guarda o telefone quando se sabe (WhatsApp, chamadas, formulário, à mão) e entra na pesquisa.
+
+**O contrato `ChannelProvider`** (regra de dois: email + WhatsApp):
+- `send(pedido, texto)` envia ou põe na fila a resposta e devolve o que se grava na conversa (o email enviado, ou o
+  texto com o estado de envio); se lançar, nada se grava;
+- `afterSave(mensagem)` corre depois de gravada (no WhatsApp, avisa o n8n);
+- o email passa a ser o primeiro adaptador (o código do 10h1, sem mudar o comportamento); o WhatsApp o segundo;
+- uma suite de conformidade corre os dois adaptadores contra serviços falsos: cada um devolve um email ou um texto,
+  nunca os dois nem nenhum (a mesma regra da base de dados).
+
+**As mensagens com texto** (WhatsApp, formulário, chamadas, o pedido à mão):
+- guardam o texto na conversa (`body`), porque não há email de onde o ler;
+- `externalId` (o id do WAHA ou da chamada), único por canal: a mesma mensagem duas vezes não duplica;
+- o estado de envio das nossas por WhatsApp (`PENDING`, `SENT`, `FAILED`, com o erro);
+- `redactedAt`: anonimizar o contacto ou o prazo de conservação apaga o texto e fica a data;
+- a restrição da base de dados passa a «email, ou texto, ou texto apagado».
+
+**WhatsApp** (pela API pública, com o n8n + WAHA que já existe; o CRM nunca fala com o WAHA):
+- **A entrar:** `POST /api/v1/whatsapp/messages` (`external_id`, `from`, `name`, `text`, `sent_at`).
+  - O número limpa-se (`351912345678@c.us` → `+351912345678`).
+  - Junta-se ao pedido de WhatsApp mais recente do número, se estiver em aberto, ou se estiver resolvido há menos de 7
+    dias (reabre-o). Senão, cria um pedido novo (o título é a primeira linha do texto; o contacto e a empresa vêm do
+    telefone, como nas chamadas).
+  - O responsável de um pedido novo é quem criou a chave, como nas leads pela API («uma chave não é uma pessoa»).
+  - O aviso e o tempo real são os das respostas por email.
+  - Um `external_id` repetido devolve a mensagem que já existe (`duplicate: true`), sem juntar outra vez.
+- **A sair:** responder grava a mensagem «a enviar» e dispara o evento `service_request.whatsapp_reply` (ids só). O
+  n8n lê o texto e o número em `GET /api/v1/whatsapp/outbox/:id`, envia pelo WAHA e confirma em
+  `POST /api/v1/whatsapp/outbox/:id/result` (`sent` com o `external_id`, ou `failed` com o erro).
+  - `GET /api/v1/whatsapp/outbox`: as que estão por enviar, as mais antigas primeiro, paginadas. Para quem prefira ir
+    buscá-las de tempos a tempos em vez do webhook, ou para apanhar alguma perdida.
+  - Ao contrário do email (`502` e nada se grava), a falha do WhatsApp chega depois: a mensagem fica «Não saiu: …» na
+    conversa, com «Tentar outra vez» (volta a «a enviar» e dispara outra vez o evento).
+  - Um resultado repetido não muda nada. `sent` depois de `failed` conta (o envio atrasado), e `failed` depois de
+    `sent` não.
+- **Âmbito novo** `whatsapp:relay` («Passar mensagens de WhatsApp: entregar as que chegam, ler e confirmar as respostas
+  a enviar»). É uma chave só para o n8n: a chave do formulário não entra nas conversas.
+
+**O formulário do site** (`POST /api/v1/service-requests`, âmbito novo `service-requests:write`, `Idempotency-Key`
+obrigatória):
+- o nome, o email e/ou o telefone (pelo menos um), o assunto (opcional) e a mensagem;
+- cria um pedido `FORM`: o título é o assunto (ou «Pedido de <nome>»), a mensagem é a primeira da conversa, e o
+  contacto e a empresa vêm do email (ou do telefone);
+- o responsável é quem criou a chave; responde-se por email, se o cliente o deu.
+
+**A chamada perdida** (Zadarma):
+- **Definições novas do atendimento:** «Chamadas perdidas criam pedidos» (desligado por omissão) e «Responsável dos
+  pedidos das chamadas perdidas» (um utilizador). Por isso, as definições das extensões ganham o tipo `user`: um
+  seletor de utilizadores, validado contra os utilizadores ativos.
+- **Perdida** = chamada recebida que não foi atendida (`disposition` diferente de `answered`), com número.
+- Na sincronização das chamadas (`zadarma.sync`), cada chamada perdida nova:
+  - junta-se ao pedido `PHONE` em aberto do mesmo número, com uma mensagem «Chamada perdida de …»;
+  - ou cria um pedido novo («Chamada perdida de <contacto ou número>»), com o contacto e a empresa da chamada, para o
+    responsável das definições.
+- Com o atendimento desligado, a opção desligada ou sem responsável ativo, não se cria nada (o resumo da tarefa diz
+  quantas ficaram de fora e porquê).
+
+**O pedido à mão** (`POST /service-requests`, área «Trabalho do dia»):
+- o canal (`PHONE` «Telefone» ou `COUNTER` «Balcão»), o título, o que o cliente pediu (a primeira mensagem, marcada com
+  quem a registou), o contacto e a empresa (seletores), o nome, o email e o telefone do cliente, o responsável (por
+  omissão, quem regista) e a prioridade;
+- o email, se houver, é por onde se responde.
+
+**O resto:**
+- **Converter em assistência:** o problema reportado é o texto da primeira mensagem do cliente (o email ou o texto).
+- **Dados pessoais:**
+  - anonimizar um contacto apaga também o telefone do cliente e o texto das mensagens dos pedidos dele (as notas ficam,
+    como no 10h1); uma resposta por WhatsApp ainda por enviar passa a «Não saiu: o contacto foi anonimizado»;
+  - a exportação do contacto inclui as mensagens com texto dos pedidos dele;
+  - prazo de conservação novo, «Mensagens do atendimento» (só com o módulo ligado, mínimo 90 dias): as mensagens com
+    texto mais antigas ficam sem texto. Os emails seguem o prazo dos emails, e as notas ficam.
+- **Tempo real:** o do 10h1, a cada mensagem e a cada resultado de envio.
+- **Campos configuráveis:** nada de novo (as colunas do pedido são de sistema; o item de trabalho passa pelas regras).
+
+**Interface:**
+- o ícone do canal na caixa e no pedido;
+- **Novo pedido** na caixa (o diálogo do pedido à mão);
+- na conversa, as mensagens com texto: do cliente, as nossas por WhatsApp com o estado de envio e «Tentar outra vez»,
+  e «texto apagado»;
+- o compositor diz por onde sai a resposta («Responder por email para …» ou «Responder por WhatsApp para …»); sem canal
+  de resposta, só a nota interna, com a explicação;
+- no painel, o canal e o telefone do cliente;
+- nas definições do atendimento, as duas das chamadas perdidas.
+
+**Fora do 10h2:**
+- anexos e fotografias do WhatsApp (o n8n pode pôr «[imagem]» no texto);
+- falar com o WAHA diretamente, sem o n8n;
+- juntar pedidos de canais diferentes do mesmo cliente;
+- a fila por atribuir, as etiquetas, os prazos e as métricas (10h3).
+
+**Validação:**
+- unitários: o canal de resposta, o número limpo, juntar ou criar no WhatsApp (em aberto, resolvido há 6 e 8 dias,
+  fechado), a chamada perdida, a suite de conformidade dos dois adaptadores, o tipo `user` das definições;
+- e2e:
+  - o WhatsApp a entrar (novo, junta, reabre, repetido), as respostas pela fila, o evento, o resultado e o reenvio;
+  - os âmbitos (a chave do formulário não entra no WhatsApp), o módulo desligado;
+  - o formulário, o pedido à mão, responder sem canal;
+  - as chamadas perdidas pela sincronização (a Zadarma simulada);
+  - a anonimização, a exportação e o prazo de conservação;
+- prova por mutação, a base de testes igual ao schema, a migração contra a base sombra, o Docker e o browser.
+
+### Execução do 10h2
+
+- **Feito como planeado:**
+  - o contrato `ChannelProvider` com os adaptadores do email (o código do 10h1) e do WhatsApp, e a suite de conformidade
+    que corre os dois;
+  - o WhatsApp pela API pública: a entrada idempotente pelo id da mensagem, o corte dos 7 dias, a fila das respostas
+    com o webhook só com os ids, o resultado do envio e «Tentar outra vez»;
+  - o formulário do site (`POST /api/v1/service-requests`, com `Idempotency-Key` obrigatória), os dois âmbitos novos e
+    a documentação na especificação OpenAPI e em `docs/api-publica.md`;
+  - as chamadas perdidas na sincronização da Zadarma, com as duas definições novas do atendimento e o tipo `user` nas
+    definições das extensões;
+  - o pedido registado à mão (telefone, balcão), com o diálogo «Novo pedido»;
+  - a procura do contacto e da empresa pelo email ou pelo telefone, o telefone na pesquisa;
+  - os dados pessoais: anonimizar, exportar e o prazo «Mensagens do atendimento».
+- **Ajustes durante a execução:**
+  - o número do WhatsApp ignora o dispositivo antes do `@` (`351912345678:12@s.whatsapp.net`), que de outra forma
+    entrava no número;
+  - os pedidos de telefone juntam-se pelo número tal como chega. Um número nacional e o mesmo em formato internacional
+    não se juntam (a Zadarma manda sempre o mesmo formato, por isso chega);
+  - a resposta por enviar de um contacto anonimizado passa a «não saiu», para o n8n nunca enviar um texto que já se
+    apagou;
+  - no ecrã do pedido, sem canal de resposta o compositor abre nas notas e o separador da resposta explica porquê.
+- **Validação:**
+  - unitários 767/767 (16 novos: as regras dos canais, a conformidade dos dois adaptadores e o tipo `user`);
+  - e2e: 901 na corrida completa, com uma suite nova de 5 testes. Quatro testes antigos falharam porque as listas
+    fechadas (os âmbitos, as chaves da exportação e as extensões com definições) passaram a ter os itens novos. Foram
+    corrigidos e voltaram a correr.
+    Um deles, o das fórmulas das extensões, falhou uma vez sem relação com o 10h2 (a auditoria do disjuntor é gravada
+    em segundo plano) e passou ao correr outra vez;
+  - a base de testes igual ao schema e a migração contra a base sombra sem diferenças;
+  - prova por mutação: 90 mutações, todas apanhadas, e 1 equivalente (validar a mensagem devolvida pelo canal: os dois
+    adaptadores devolvem sempre uma válida, e a suite de conformidade prova-o). A primeira corrida deixou 4
+    sobreviventes:
+    - o número com o que vem depois do `@`, que levou ao ajuste do dispositivo;
+    - a mensagem repetida depois de o pedido fechar;
+    - o telefone inválido no formulário com email;
+    - a chamada perdida a juntar-se a um pedido resolvido (o teste usava o mesmo número em formatos diferentes);
+  - Docker: as imagens do backend e do frontend constroem-se;
+  - browser (com um SMTP falso e o n8n simulado pela API):
+    - a caixa com o ícone de cada canal;
+    - a conversa do WhatsApp com o contacto encontrado pelo telefone;
+    - responder por WhatsApp, «não saiu» com a razão em tempo real, «Tentar outra vez» e «enviada»;
+    - o pedido do formulário só com telefone (só notas, com a razão);
+    - o pedido ao balcão com o contacto encontrado pelo email e a resposta por email verificada no SMTP;
+    - as definições das chamadas perdidas, com o erro sem responsável e o seletor com pesquisa;
+    - a leitura apenas sem compositor nem «Novo pedido»;
   - a migração não foi ensaiada numa cópia da base de desenvolvimento (o modo automático não o permite); ficou
     verificada contra a base sombra.

@@ -1,7 +1,8 @@
 import { Transform } from "class-transformer";
-import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { WorkItemPriority } from "@prisma/client";
 import { PageQueryDto } from "../../common/pagination";
-import { MAX_NOTE, MAX_REPLY, REQUEST_VIEWS, RequestView } from "../request-rules";
+import { MANUAL_CHANNELS, ManualChannel, MAX_MESSAGE, MAX_NOTE, MAX_REPLY, MAX_TITLE, REQUEST_VIEWS, RequestView } from "../request-rules";
 
 const bool = ({ value }: { value: unknown }) => (value === "true" || value === true ? true : value === "false" || value === false ? false : value);
 
@@ -51,4 +52,53 @@ export class ConvertServiceRequestDto {
   @IsOptional()
   @IsBoolean()
   resolve?: boolean;
+}
+
+/** Um pedido registado à mão (Fase 10h2): telefone ou balcão. */
+export class CreateServiceRequestDto {
+  @IsIn(MANUAL_CHANNELS, { message: "O canal é «Telefone» ou «Balcão»" })
+  channel!: ManualChannel;
+
+  @IsString()
+  @MinLength(1, { message: "O título não pode ficar vazio" })
+  @MaxLength(MAX_TITLE, { message: `O título tem no máximo ${MAX_TITLE} caracteres` })
+  title!: string;
+
+  /** O que o cliente pediu: a primeira mensagem da conversa. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_MESSAGE, { message: `O pedido tem no máximo ${MAX_MESSAGE} caracteres` })
+  body?: string;
+
+  @IsOptional()
+  @IsUUID("all", { message: "Contacto inválido" })
+  contactId?: string;
+
+  @IsOptional()
+  @IsUUID("all", { message: "Empresa inválida" })
+  companyId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  customerName?: string;
+
+  @IsOptional()
+  @IsEmail({}, { message: "O email do cliente não é válido" })
+  @MaxLength(320)
+  customerEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  customerPhone?: string;
+
+  /** Por omissão, quem regista. */
+  @IsOptional()
+  @IsUUID("all", { message: "Responsável inválido" })
+  assigneeId?: string;
+
+  @IsOptional()
+  @IsEnum(WorkItemPriority, { message: "Prioridade inválida" })
+  priority?: WorkItemPriority;
 }

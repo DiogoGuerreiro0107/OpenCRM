@@ -29,6 +29,8 @@ export const EVENT_CATALOG = {
   "proposal.status_changed": "Proposta interna mudou de estado (preparada, reaberta, enviada, aceite, rejeitada com o motivo)",
   "approval.requested": "Pedido de aprovação de uma proposta ou encomenda (Fase 9h), com os motivos (sem margens)",
   "approval.decided": "Pedido de aprovação aprovado, recusado (com o motivo) ou cancelado",
+  "service_request.whatsapp_reply":
+    "Resposta por WhatsApp de um pedido de atendimento à espera de envio (Fase 10h2): só os ids; o texto e o número leem-se em GET /api/v1/whatsapp/outbox/{id}",
   "automation.deal_moved": "Uma automação moveu um negócio",
   "automation.triggered": "Uma automação disparou um webhook (nome por omissão)",
   "webhook.test": "Evento de teste enviado a partir da página de webhooks",
