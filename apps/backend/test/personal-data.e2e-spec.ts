@@ -179,6 +179,8 @@ describe("Dados pessoais dos colaboradores (e2e)", () => {
     // Outro tipo de registo com o mesmo id não é sobre a pessoa.
     await p.auditEvent.create({ data: { action: "module.updated", actorId: id.ana, actorName: "Ana Admin", targetType: "module", targetId: id.carla } });
 
+    // Fase 10h3: está na equipa do atendimento.
+    await p.serviceAgent.create({ data: { userId: id.carla, lastAssignedAt: past } });
     await api().get(`/users/${id.carla}/personal-data`).set("Authorization", carla).expect(403);
     const data = (await api().get(`/users/${id.carla}/personal-data`).set("Authorization", admin).expect(200)).body;
     expect(data.user).toEqual({
@@ -195,6 +197,7 @@ describe("Dados pessoais dos colaboradores (e2e)", () => {
     expect(data.responsibleFor["Pessoas abaixo"]).toEqual([{ id: id.david, title: "David" }]);
     expect(data.responsibleFor["Encomendas"]).toEqual(expect.arrayContaining([{ id: open.order.id, title: expect.stringMatching(/^\d+$/) }, { id: closed.order.id, title: expect.stringMatching(/^\d+$/) }]));
     expect(data.authored).toEqual({ "TimelineEvent.userId": 1 });
+    expect(data.serviceTeam).toEqual({ createdAt: expect.any(String), lastAssignedAt: past.toISOString() });
     expect(data.notificationSettings).toEqual([{ type: "TASK_ASSIGNED", inApp: true, email: true }]);
     expect(data.notifications).toEqual([{ type: "TASK_ASSIGNED", title: "Tarefa nova", body: null, link: null, createdAt: expect.any(String), readAt: null }]);
     expect(data.timeEntries).toEqual([{ startedAt: past.toISOString(), endedAt: expect.any(String), note: "Visita", workItem: { id: open.task.id, title: "TarefaAberta" } }]);
@@ -208,6 +211,7 @@ describe("Dados pessoais dos colaboradores (e2e)", () => {
     const { open } = await carlaWork();
     const p = prisma();
     const note = await p.timelineEvent.create({ data: { entityType: "COMPANY", entityId: open.company.id, userId: id.carla, description: "Nota" } });
+    await p.serviceAgent.createMany({ data: [{ userId: id.carla }, { userId: id.david }] });
     await p.notification.create({ data: { userId: id.carla, type: "TASK_ASSIGNED", title: "Tarefa nova" } });
     await p.notification.create({ data: { userId: id.david, type: "TASK_ASSIGNED", title: "Do David" } });
     await p.notificationSetting.create({ data: { userId: id.carla, type: "TASK_ASSIGNED", inApp: true, email: true } });
@@ -230,6 +234,8 @@ describe("Dados pessoais dos colaboradores (e2e)", () => {
     expect(row.passwordHash).toMatch(/^\$2[aby]\$/);
     expect(await p.notification.findMany({ select: { userId: true } })).toEqual([{ userId: id.david }]);
     expect(await p.notificationSetting.count()).toBe(0);
+    // Sai da equipa do atendimento (Fase 10h3); os outros ficam.
+    expect((await p.serviceAgent.findMany({ select: { userId: true } })).map((a) => a.userId)).toEqual([id.david]);
     expect((await p.timelineEvent.findUniqueOrThrow({ where: { id: note.id } })).userId).toBe(id.carla);
     expect(await p.auditEvent.count({ where: { action: "user.anonymized", actorId: id.ana, targetType: "user", targetId: id.carla } })).toBe(1);
     await api().post("/auth/login").send({ email: "comercial@e2e.test", password: TEST_PASSWORD }).expect(401);

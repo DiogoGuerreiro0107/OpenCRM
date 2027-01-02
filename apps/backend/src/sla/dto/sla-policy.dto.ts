@@ -44,6 +44,11 @@ export class CreateSlaPolicyDto {
   @IsBoolean()
   isDefault?: boolean;
 
+  /** A política dos pedidos de atendimento (Fase 10h3; no máximo uma: marcar esta tira a marca à outra). */
+  @IsOptional()
+  @IsBoolean()
+  forRequests?: boolean;
+
   @IsOptional()
   @IsBoolean()
   active?: boolean;
@@ -72,6 +77,10 @@ export class UpdateSlaPolicyDto {
   @IsOptional()
   @IsBoolean()
   isDefault?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  forRequests?: boolean;
 
   @IsOptional()
   @IsBoolean()

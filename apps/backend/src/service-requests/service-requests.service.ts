@@ -1,8 +1,8 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { Prisma, ServiceChannel, WorkItemPriority, WorkItemStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ModulesService } from "../modules/modules.service";
-import { TasksService } from "../tasks/tasks.service";
+import { TaskWriteChange, TasksService } from "../tasks/tasks.service";
 import { IngestExtras, IngestedMessage } from "../email/email.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { RealtimeService } from "../realtime/realtime.service";
@@ -40,6 +40,10 @@ import { ChannelProvider, isValidRecord, ReplyTarget } from "./channels/channel-
 import { EmailChannel } from "./channels/email-channel";
 import { WhatsAppChannel } from "./channels/whatsapp-channel";
 import { matchCustomer } from "./customer-match";
+import { ServiceQueueService } from "./service-queue.service";
+import { nextTags } from "./queue-rules";
+import { SetServiceRequestTagsDto } from "./dto/service-queue.dto";
+import { SlaService, requestOverdueFilter } from "../sla/sla.service";
 
 export const REQUESTS_MODULE = "atendimento";
 const REALTIME = "service-requests";
@@ -54,10 +58,13 @@ const REQUEST_INCLUDE = {
       assignee: { select: { id: true, name: true } },
       contact: { select: { id: true, name: true, email: true, phone: true } },
       company: { select: { id: true, name: true } },
+      closedAt: true,
     },
   },
   account: { select: { id: true, email: true } },
   serviceCase: { select: { workItemId: true, number: true } },
+  slaPolicy: { select: { id: true, name: true } },
+  tags: { select: { tag: { select: { id: true, name: true, color: true, active: true } } }, orderBy: { tag: { nameKey: "asc" } } },
 } satisfies Prisma.ServiceRequestInclude;
 type RequestRow = Prisma.ServiceRequestGetPayload<{ include: typeof REQUEST_INCLUDE }>;
 
@@ -126,6 +133,11 @@ interface OpenRequest {
   customerPhone?: string | null;
   accountId?: string | null;
   first: FirstMessage | null;
+  /**
+   * Entrou sozinho (email, WhatsApp, formulário, chamada perdida): passa pela «Atribuição dos pedidos novos» (Fase
+   * 10h3), com `assigneeId` como quem o recebe. O pedido à mão fica com o responsável escolhido.
+   */
+  routed?: true;
 }
 
 /** Uma mensagem do cliente a juntar a um pedido que já existe. */
@@ -162,7 +174,7 @@ export interface FormRequest {
  * âmbito das tarefas; o estado, o responsável e a prioridade mudam-se pela API das tarefas.
  */
 @Injectable()
-export class ServiceRequestsService {
+export class ServiceRequestsService implements OnModuleInit {
   private readonly logger = new Logger(ServiceRequestsService.name);
   /** Os pedidos a converter agora mesmo (um servidor só): o segundo pedido ao mesmo tempo recebe 409. */
   private readonly converting = new Set<string>();
@@ -176,10 +188,32 @@ export class ServiceRequestsService {
     private readonly scopes: ScopesService,
     private readonly serviceCases: ServiceCasesService,
     private readonly settings: ExtensionSettingsService,
+    private readonly queue: ServiceQueueService,
+    private readonly sla: SlaService,
     emailChannel: EmailChannel,
     whatsappChannel: WhatsAppChannel,
   ) {
     this.channels = { EMAIL: emailChannel, WHATSAPP: whatsappChannel };
+  }
+
+  onModuleInit() {
+    // Venha a mudança de onde vier (a ficha, /tasks, uma automação): mudar o responsável, ou fechar, tira da fila.
+    this.tasks.registerWriteHook((taskId, change) => this.leaveQueueOnWrite(taskId, change));
+  }
+
+  /**
+   * Um pedido sai da fila dos por atribuir quando lhe mudam o responsável (mesmo para a mesma pessoa: escolheu-se
+   * alguém) ou quando fecha (resolvido ou fechado).
+   */
+  private async leaveQueueOnWrite(taskId: string, change: TaskWriteChange) {
+    if (change.created) return;
+    const queued = { workItemId: taskId, queuedAt: { not: null } };
+    let left = 0;
+    if (change.requestedFields.includes("assigneeId")) left = (await this.prisma.serviceRequest.updateMany({ where: queued, data: { queuedAt: null } })).count;
+    else if (change.changedFields.includes("status")) {
+      left = (await this.prisma.serviceRequest.updateMany({ where: { ...queued, workItem: { status: { in: ["DONE", "CANCELLED"] } } }, data: { queuedAt: null } })).count;
+    }
+    if (left > 0) this.realtime.emit(REALTIME, "assigned");
   }
 
   /** Os canais de resposta (o contrato `ChannelProvider`, Fase 10h2). */
@@ -202,6 +236,7 @@ export class ServiceRequestsService {
       customerAddress: message.fromAddress.trim().toLowerCase(),
       accountId: message.accountId,
       first: { emailMessageId: message.id },
+      routed: true,
     });
   }
 
@@ -210,6 +245,7 @@ export class ServiceRequestsService {
    * aviso ao responsável de sempre).
    */
   private async open(o: OpenRequest): Promise<{ workItemId: string }> {
+    const routing = o.routed ? await this.queue.route(o.assigneeId) : { assigneeId: o.assigneeId, queued: false };
     const now = monotonicNow();
     const created = await this.tasks.create(
       {
@@ -219,7 +255,7 @@ export class ServiceRequestsService {
         contactId: o.contactId ?? undefined,
         companyId: o.companyId ?? undefined,
         priority: o.priority,
-        assigneeId: o.assigneeId,
+        assigneeId: routing.assigneeId,
         ...(o.notifyAlways ? { notify: "always" as const } : {}),
       },
       o.actorId,
@@ -235,6 +271,7 @@ export class ServiceRequestsService {
             accountId: o.accountId ?? null,
             awaiting: "US",
             lastMessageAt: now,
+            queuedAt: routing.queued ? now : null,
             ...(o.first
               ? {
                   messages: {
@@ -254,6 +291,10 @@ export class ServiceRequestsService {
         });
       },
     );
+    if (routing.queued) {
+      const { number } = await this.prisma.serviceRequest.findUniqueOrThrow({ where: { workItemId: created.id }, select: { number: true } });
+      await this.queue.notifyQueued({ id: created.id, code: requestCode(number), title: o.title, holderId: routing.assigneeId });
+    }
     this.realtime.emit(REALTIME, "created");
     return { workItemId: created.id };
   }
@@ -368,6 +409,7 @@ export class ServiceRequestsService {
       customerAddress: phone,
       customerPhone: phone,
       first: { body: text, externalId: m.externalId },
+      routed: true,
     });
     const first = await this.prisma.serviceRequestMessage.findFirstOrThrow({ where: { requestId: workItemId }, select: { id: true } });
     return { ...(await this.codeOf(workItemId)), messageId: first.id, createdRequest: true, duplicate: false };
@@ -407,6 +449,7 @@ export class ServiceRequestsService {
       customerAddress: email,
       customerPhone: phone,
       first: { body: text },
+      routed: true,
     });
     return this.prisma.serviceRequest.findUniqueOrThrow({
       where: { workItemId },
@@ -449,6 +492,7 @@ export class ServiceRequestsService {
       customerName: contact?.name ?? null,
       customerPhone: phone,
       first: { body, externalId: call.externalId },
+      routed: true,
     });
     return "created";
   }
@@ -540,11 +584,14 @@ export class ServiceRequestsService {
   async list(q: QueryServiceRequestsDto, viewer: Viewer) {
     const filter = viewFilter(q.view ?? "OPEN");
     const allowed = await this.scopes.workItemAssignees(viewer);
-    const assignees = q.mine ? (allowed && !allowed.includes(viewer.userId) ? [] : [viewer.userId]) : allowed;
-    const and: Prisma.ServiceRequestWhereInput[] = [
-      { workItem: { status: { in: filter.status }, ...(assignees ? { assigneeId: { in: assignees } } : {}) } },
-    ];
+    const and: Prisma.ServiceRequestWhereInput[] = [{ workItem: { status: { in: filter.status } } }];
+    if (q.mine) and.push({ workItem: { assigneeId: { in: allowed && !allowed.includes(viewer.userId) ? [] : [viewer.userId] } } });
+    // Os por atribuir veem-se sempre (Fase 10h3), como as leads por atribuir.
+    else if (allowed) and.push({ OR: [{ workItem: { assigneeId: { in: allowed } } }, { queuedAt: { not: null } }] });
     if (filter.awaiting) and.push({ awaiting: filter.awaiting });
+    if (filter.queued) and.push({ queuedAt: { not: null } });
+    if (filter.overdue) and.push(requestOverdueFilter(new Date()));
+    if (q.tagId) and.push({ tags: { some: { tagId: q.tagId } } });
     const raw = q.search?.trim() ?? "";
     if (raw) {
       const term = foldSearch(raw);
@@ -566,10 +613,11 @@ export class ServiceRequestsService {
 
   /** Os meus pedidos em aberto à espera de nós (o número no menu). */
   async counts(viewer: Viewer) {
-    const waitingUs = await this.prisma.serviceRequest.count({
-      where: { awaiting: "US", workItem: { assigneeId: viewer.userId, status: { in: ["PENDING", "IN_PROGRESS"] } } },
-    });
-    return { waitingUs };
+    const [waitingUs, queued] = await Promise.all([
+      this.prisma.serviceRequest.count({ where: { awaiting: "US", queuedAt: null, workItem: { assigneeId: viewer.userId, status: { in: OPEN_STATUSES } } } }),
+      this.prisma.serviceRequest.count({ where: { queuedAt: { not: null }, workItem: { status: { in: OPEN_STATUSES } } } }),
+    ]);
+    return { waitingUs, queued };
   }
 
   async findOne(id: string, viewer: Viewer) {
@@ -604,6 +652,7 @@ export class ServiceRequestsService {
         accountId: true,
         customerAddress: true,
         firstResponseAt: true,
+        queuedAt: true,
         workItem: { select: { status: true, title: true, contactId: true, companyId: true } },
       },
     });
@@ -641,13 +690,94 @@ export class ServiceRequestsService {
       where: { workItemId: id },
       data: { awaiting: "CUSTOMER", lastMessageAt: now, ...(request.firstResponseAt ? {} : { firstResponseAt: now }) },
     });
+    // Por atribuir (Fase 10h3): quem responde fica com o pedido (antes do estado, para «e resolver» já ser seu).
+    const taken = request.queuedAt ? await this.takeFromQueue(id, viewer.userId) : null;
+    const claimWarning =
+      taken && "refused" in taken
+        ? `A resposta saiu, mas não foi possível ficar com o pedido: ${taken.refused}`
+        : taken && "holder" in taken
+          ? `A resposta saiu; o pedido já estava com ${taken.holder}`
+          : null;
     const next = afterOutbound(request.workItem.status, dto.resolve === true);
     const warning = next.status !== request.workItem.status ? await this.trySetStatus(id, next.status, viewer.userId, "A resposta saiu") : null;
     // «E resolver» recusado (uma regra, uma checklist): o pedido fica pelo menos «Em curso», como numa resposta simples.
     const fallback = afterOutbound(request.workItem.status, false).status;
     if (warning && fallback !== request.workItem.status) await this.trySetStatus(id, fallback, viewer.userId, "A resposta saiu");
     this.realtime.emit(REALTIME, "message");
-    return { message: this.presentMessage(message), warning };
+    return { message: this.presentMessage(message), warning: [claimWarning, warning].filter(Boolean).join(". ") || null };
+  }
+
+  // ---------------------------------------------------------------- a fila e as etiquetas (Fase 10h3)
+
+  /**
+   * «Ficar com ele»: um pedido por atribuir passa para quem carrega (pela API das tarefas, com as regras e os avisos
+   * de sempre). Se outra pessoa ficou com ele primeiro, 409; se já é meu, não muda nada.
+   */
+  async claim(id: string, viewer: Viewer) {
+    await this.assertVisible(id, viewer);
+    const request = await this.prisma.serviceRequest.findUnique({
+      where: { workItemId: id },
+      select: { queuedAt: true, workItem: { select: { assigneeId: true, assignee: { select: { name: true } } } } },
+    });
+    if (!request) throw new NotFoundException("Pedido não encontrado");
+    if (!request.queuedAt) {
+      if (request.workItem.assigneeId === viewer.userId) return this.findOne(id, viewer);
+      throw new ConflictException(`O pedido já está atribuído a ${request.workItem.assignee.name}`);
+    }
+    const taken = await this.takeFromQueue(id, viewer.userId);
+    if ("holder" in taken) throw new ConflictException(`O pedido já está atribuído a ${taken.holder}`);
+    if ("refused" in taken) throw new BadRequestException(`O pedido ficou na fila: ${taken.refused}`);
+    return this.findOne(id, viewer);
+  }
+
+  /**
+   * Tira o pedido da fila para `userId`. Só um ganha: a marca sai numa escrita condicional, e quem perde fica a saber com
+   * quem ficou (`holder`). Se a mudança do responsável for recusada (uma regra), o pedido volta à fila (`refused`).
+   */
+  private async takeFromQueue(id: string, userId: string): Promise<{ ok: true } | { holder: string } | { refused: string }> {
+    const queuedAt = (await this.prisma.serviceRequest.findUnique({ where: { workItemId: id }, select: { queuedAt: true } }))?.queuedAt ?? null;
+    const { count } = queuedAt ? await this.prisma.serviceRequest.updateMany({ where: { workItemId: id, queuedAt: { not: null } }, data: { queuedAt: null } }) : { count: 0 };
+    if (count === 0) {
+      const holder = await this.prisma.workItem.findUniqueOrThrow({ where: { id }, select: { assigneeId: true, assignee: { select: { name: true } } } });
+      return holder.assigneeId === userId ? { ok: true } : { holder: holder.assignee.name };
+    }
+    try {
+      await this.tasks.update(id, { assigneeId: userId }, userId);
+    } catch (err) {
+      if (!(err instanceof HttpException)) throw err;
+      await this.prisma.serviceRequest.update({ where: { workItemId: id }, data: { queuedAt } });
+      return { refused: this.reasonOf(err) };
+    }
+    this.realtime.emit(REALTIME, "assigned");
+    return { ok: true };
+  }
+
+  /** As etiquetas de um pedido (substituem as que tinha). */
+  async setTags(id: string, dto: SetServiceRequestTagsDto, viewer: Viewer) {
+    await this.assertVisible(id, viewer);
+    const request = await this.prisma.serviceRequest.findUnique({ where: { workItemId: id }, select: { tags: { select: { tagId: true } } } });
+    if (!request) throw new NotFoundException("Pedido não encontrado");
+    const wanted = dto.tagIds.map((t) => t.toLowerCase());
+    const found = await this.prisma.serviceTag.findMany({ where: { id: { in: wanted } }, select: { id: true, active: true } });
+    const next = nextTags(
+      request.tags.map((t) => t.tagId),
+      wanted,
+      new Set(found.filter((t) => t.active).map((t) => t.id)),
+      new Set(found.map((t) => t.id)),
+    );
+    if ("error" in next) throw new BadRequestException(next.error);
+    try {
+      await this.prisma.$transaction([
+        this.prisma.serviceRequestTag.deleteMany({ where: { requestId: id, tagId: { notIn: next.tags } } }),
+        this.prisma.serviceRequestTag.createMany({ data: next.tags.map((tagId) => ({ requestId: id, tagId })), skipDuplicates: true }),
+      ]);
+    } catch (err) {
+      // Uma etiqueta apagada entretanto.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") throw new BadRequestException("Etiqueta não encontrada");
+      throw err;
+    }
+    this.realtime.emit(REALTIME, "tags");
+    return this.findOne(id, viewer);
   }
 
   async note(id: string, dto: NoteServiceRequestDto, viewer: Viewer) {
@@ -762,7 +892,9 @@ export class ServiceRequestsService {
     };
   }
 
+  /** Ver um pedido segue o âmbito das tarefas; os por atribuir veem-se sempre (Fase 10h3). */
   private async assertVisible(id: string, viewer: Viewer) {
+    if ((await this.prisma.serviceRequest.count({ where: { workItemId: id, queuedAt: { not: null } } })) > 0) return;
     await this.scopes.assertVisible(viewer, "TASK", id, "Pedido não encontrado");
   }
 
@@ -777,10 +909,13 @@ export class ServiceRequestsService {
       return null;
     } catch (err) {
       if (!(err instanceof HttpException)) throw err;
-      const body = err.getResponse();
-      const reason = typeof body === "string" ? body : Array.isArray((body as { message?: unknown }).message) ? ((body as { message: string[] }).message).join("; ") : String((body as { message?: unknown }).message ?? err.message);
-      return `${done}, mas o estado do pedido não mudou: ${reason}`;
+      return `${done}, mas o estado do pedido não mudou: ${this.reasonOf(err)}`;
     }
+  }
+
+  private reasonOf(err: HttpException): string {
+    const body = err.getResponse();
+    return typeof body === "string" ? body : Array.isArray((body as { message?: unknown }).message) ? ((body as { message: string[] }).message).join("; ") : String((body as { message?: unknown }).message ?? err.message);
   }
 
   private present(r: RequestRow) {
@@ -805,6 +940,17 @@ export class ServiceRequestsService {
       lastMessageAt: r.lastMessageAt.toISOString(),
       createdAt: r.createdAt.toISOString(),
       serviceCase: r.serviceCase ? { id: r.serviceCase.workItemId, code: serviceCode(r.serviceCase.number) } : null,
+      queuedAt: r.queuedAt?.toISOString() ?? null,
+      tags: r.tags.map((t) => t.tag),
+      sla: this.sla.view({
+        slaPolicy: r.slaPolicy,
+        responseDueAt: r.responseDueAt,
+        responseRiskAt: r.responseRiskAt,
+        resolutionDueAt: r.resolutionDueAt,
+        resolutionRiskAt: r.resolutionRiskAt,
+        respondedAt: r.respondedAt,
+        closedAt: r.workItem.closedAt,
+      }),
     };
   }
 

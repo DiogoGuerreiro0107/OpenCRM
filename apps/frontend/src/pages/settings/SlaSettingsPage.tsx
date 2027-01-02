@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { useModuleEnabled } from "@/lib/useModules";
 
 const PRIORITIES: TaskPriority[] = ["BAIXA", "NORMAL", "ALTA", "URGENTE"];
 /** O mesmo limite do servidor: 60 dias. */
@@ -75,26 +76,31 @@ function SlaPolicyDialog({ policy, onClose }: { policy: SlaPolicy | null; onClos
   const [name, setName] = useState(policy?.name ?? "");
   const [businessHours, setBusinessHours] = useState(policy?.businessHours ?? true);
   const [isDefault, setIsDefault] = useState(policy?.isDefault ?? false);
+  const [forRequests, setForRequests] = useState(policy?.forRequests ?? false);
+  const requestsOn = useModuleEnabled("atendimento");
   const [active, setActive] = useState(policy?.active ?? true);
   const [form, setForm] = useState<TargetForm>(() => targetsForm(policy));
   const { data: detail } = useQuery({ queryKey: ["sla-policies", "one", policy?.id], queryFn: () => getSlaPolicy(policy!.id), enabled: !!policy });
 
   const targets: SlaTarget[] = PRIORITIES.map((p) => ({ priority: p, responseMinutes: toMinutes(form[p].response), resolutionMinutes: toMinutes(form[p].resolution) }));
-  const problem = targetsProblem(targets) ?? (isDefault && !active ? "A política geral tem de estar ativa." : null);
+  const problem =
+    targetsProblem(targets) ??
+    (isDefault && !active ? "A política geral tem de estar ativa." : forRequests && !active ? "A política dos pedidos de atendimento tem de estar ativa." : null);
   const done = () => {
     queryClient.invalidateQueries({ queryKey: ["sla-policies"] });
     queryClient.invalidateQueries({ queryKey: ["service-cases"] });
+    queryClient.invalidateQueries({ queryKey: ["service-requests"] });
     onClose();
   };
   const save = useMutation({
     mutationFn: () => {
-      const input = { name: name.trim(), businessHours, isDefault, active, targets };
+      const input = { name: name.trim(), businessHours, isDefault, forRequests, active, targets };
       return policy ? updateSlaPolicy(policy.id, input) : createSlaPolicy(input);
     },
     onSuccess: done,
   });
   const remove = useMutation({ mutationFn: () => deleteSlaPolicy(policy!.id), onSuccess: done });
-  const inUse = detail ? detail.usage.contracts + detail.usage.serviceCases : null;
+  const inUse = detail ? detail.usage.contracts + detail.usage.serviceCases + detail.usage.serviceRequests : null;
   const set = (p: TaskPriority, measure: "response" | "resolution") => (v: DurationField) => setForm((f) => ({ ...f, [p]: { ...f[p], [measure]: v } }));
 
   return (
@@ -116,7 +122,7 @@ function SlaPolicyDialog({ policy, onClose }: { policy: SlaPolicy | null; onClos
         <div>
           <p className="mb-1 text-sm font-medium">Prazos por prioridade</p>
           <p className="mb-2 text-xs text-muted-foreground">
-            Contam desde a entrada da assistência. Resposta: até deixar de estar pendente (começar a ser tratada); resolução: até ficar fechada. Sem prazo, fica vazio.
+            Contam desde a entrada da assistência (ou do pedido de atendimento). Resposta: até deixar de estar pendente (começar a ser tratada); resolução: até ficar fechada. Sem prazo, fica vazio.
           </p>
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
@@ -158,12 +164,21 @@ function SlaPolicyDialog({ policy, onClose }: { policy: SlaPolicy | null; onClos
               <span className="block text-xs text-muted-foreground">Vale para as assistências sem contrato com política. Só uma pode ser a geral: marcar esta tira a marca à outra.</span>
             </span>
           </label>
+          {(requestsOn || forRequests) && (
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5" checked={forRequests} onChange={(e) => setForRequests(e.target.checked)} />
+              <span>
+                Política dos pedidos de atendimento
+                <span className="block text-xs text-muted-foreground">Dá os prazos aos pedidos novos do atendimento. Só uma pode ser a dos pedidos: marcar esta tira a marca à outra.</span>
+              </span>
+            </label>
+          )}
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
             Ativa
           </label>
         </div>
-        {policy && <p className="text-xs text-muted-foreground">As mudanças valem para as assistências novas e para as que mudarem de prioridade; as outras guardam os prazos que já têm.</p>}
+        {policy && <p className="text-xs text-muted-foreground">As mudanças valem para as assistências e os pedidos novos e para os que mudarem de prioridade; os outros guardam os prazos que já têm.</p>}
         {problem && <p className="text-sm text-amber-700">{problem}</p>}
         {(save.isError || remove.isError) && <p className="text-sm text-red-600">{errorMessage(save.error ?? remove.error, "Não foi possível guardar.")}</p>}
         <div className="flex justify-between pt-2">
@@ -191,7 +206,8 @@ function SlaPolicyDialog({ policy, onClose }: { policy: SlaPolicy | null; onClos
         {detail && inUse! > 0 && (
           <p className="text-xs text-muted-foreground">
             Em uso: {detail.usage.serviceCases} {detail.usage.serviceCases === 1 ? "assistência" : "assistências"}, {detail.usage.contracts}{" "}
-            {detail.usage.contracts === 1 ? "contrato" : "contratos"}. Para deixar de a usar, desativa-a.
+            {detail.usage.contracts === 1 ? "contrato" : "contratos"}
+            {detail.usage.serviceRequests > 0 && `, ${detail.usage.serviceRequests} ${detail.usage.serviceRequests === 1 ? "pedido de atendimento" : "pedidos de atendimento"}`}. Para deixar de a usar, desativa-a.
           </p>
         )}
       </form>
@@ -220,9 +236,10 @@ export function SlaSettingsPage() {
     <div className="max-w-5xl space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">SLA das assistências</h1>
+          <h1 className="text-2xl font-semibold">SLA (prazos)</h1>
           <p className="text-sm text-muted-foreground">
-            Prazos de resposta e de resolução por prioridade. Cada assistência fica com a política do contrato do equipamento ou, sem ele, com a geral. O
+            Prazos de resposta e de resolução por prioridade. Cada assistência fica com a política do contrato do equipamento ou, sem ele, com a geral; cada
+            pedido de atendimento novo, com a política dos pedidos. O
             horário de trabalho e o aviso de risco estão nas <Link to="/configuracoes/extensoes/sla" className="underline">definições do SLA</Link>.
           </p>
         </div>
@@ -271,6 +288,7 @@ export function SlaSettingsPage() {
                 <td className="px-4 py-2 font-medium">
                   {p.name}
                   {p.isDefault && <Badge className="ml-2 border-sky-200 bg-sky-50 text-sky-800">Geral</Badge>}
+                  {p.forRequests && <Badge className="ml-2 border-indigo-200 bg-indigo-50 text-indigo-800">Pedidos de atendimento</Badge>}
                 </td>
                 {p.targets.map((t) => (
                   <td key={t.priority} className="whitespace-nowrap px-3 py-2 text-muted-foreground">

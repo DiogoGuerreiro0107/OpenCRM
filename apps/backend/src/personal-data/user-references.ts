@@ -126,6 +126,8 @@ export const USER_REFERENCES: UserReference[] = [
   { model: "ChatMember", field: "userId", kind: "SELF" },
   // Fase 10f2: as menções da pessoa apagam-se na anonimização (o `@Nome` no texto dos outros fica).
   { model: "ChatMention", field: "userId", kind: "SELF" },
+  // Atendimento (Fase 10h3): na anonimização a pessoa sai da equipa.
+  { model: "ServiceAgent", field: "userId", kind: "SELF" },
 ];
 
 /** O nome do delegate do Prisma de um modelo (`SalesOrder` → `salesOrder`). */

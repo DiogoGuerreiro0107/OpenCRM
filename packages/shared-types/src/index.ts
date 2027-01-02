@@ -983,6 +983,8 @@ export interface SlaPolicy {
   /** Contar só o horário de trabalho (as definições do módulo); senão 24 horas por dia. */
   businessHours: boolean;
   isDefault: boolean;
+  /** A política dos pedidos de atendimento (Fase 10h3; no máximo uma). */
+  forRequests: boolean;
   active: boolean;
   /** Sempre as quatro prioridades, da mais baixa para a mais alta. */
   targets: SlaTarget[];
@@ -991,7 +993,7 @@ export interface SlaPolicy {
 }
 
 export interface SlaPolicyDetail extends SlaPolicy {
-  usage: { contracts: number; serviceCases: number };
+  usage: { contracts: number; serviceCases: number; serviceRequests: number };
 }
 
 /** Garantia de um equipamento pela data de hoje (Fase 9a): em garantia, fora de garantia, sem data. */
@@ -2151,7 +2153,7 @@ export interface SupplierReturn {
 
 // ---------------------------------------------------------------------------------------------- notificações (10a)
 
-export type NotificationType = "TASK_ASSIGNED" | "TASK_REMINDER" | "APPROVAL_REQUESTED" | "APPROVAL_DECIDED" | "AUTOMATION" | "LEAVE_REQUESTED" | "LEAVE_DECIDED" | "TIMECLOCK_CORRECTION_REQUESTED" | "TIMECLOCK_CORRECTION_DECIDED" | "TIMECLOCK_MISSING_OUT";
+export type NotificationType = "TASK_ASSIGNED" | "TASK_REMINDER" | "APPROVAL_REQUESTED" | "APPROVAL_DECIDED" | "AUTOMATION" | "LEAVE_REQUESTED" | "LEAVE_DECIDED" | "TIMECLOCK_CORRECTION_REQUESTED" | "TIMECLOCK_CORRECTION_DECIDED" | "TIMECLOCK_MISSING_OUT" | "SERVICE_REQUEST_REPLY" | "SERVICE_REQUEST_QUEUED";
 
 export interface NotificationItem {
   id: string;
@@ -2858,8 +2860,46 @@ export type ServiceDelivery = "PENDING" | "SENT" | "FAILED";
 export type ServiceMessageKind = "INBOUND" | "OUTBOUND" | "NOTE";
 /** De quem se está à espera: de nós (US) ou do cliente (CUSTOMER). */
 export type ServiceAwaiting = "US" | "CUSTOMER";
-/** Os separadores da caixa: em aberto (todos, à espera de nós, à espera do cliente), resolvidos e fechados. */
-export type ServiceRequestView = "OPEN" | "WAITING_US" | "WAITING_CUSTOMER" | "DONE" | "CANCELLED";
+/**
+ * Os separadores da caixa: em aberto (todos, à espera de nós, à espera do cliente, por atribuir, em atraso), resolvidos
+ * e fechados.
+ */
+export type ServiceRequestView = "OPEN" | "WAITING_US" | "WAITING_CUSTOMER" | "QUEUED" | "OVERDUE" | "DONE" | "CANCELLED";
+
+/** «Atribuição dos pedidos novos» (Fase 10h3). */
+export type ServiceAssignmentMode = "RECEIVER" | "ROUND_ROBIN" | "QUEUE";
+
+/** Uma etiqueta dos pedidos (Fase 10h3). */
+export interface ServiceTag {
+  id: string;
+  name: string;
+  /** Uma das cores das configurações (slate, red, … rose). */
+  color: string;
+  active: boolean;
+}
+
+export interface ServiceTagDetail extends ServiceTag {
+  /** Em quantos pedidos está. */
+  requests: number;
+}
+
+/** Alguém da equipa do atendimento (Fase 10h3). */
+export interface ServiceAgent {
+  id: string;
+  name: string;
+  email: string;
+  active: boolean;
+  /** Quando a rotativa lhe deu o último pedido. */
+  lastAssignedAt: string | null;
+  addedAt: string;
+}
+
+export interface ServiceRequestCounts {
+  /** Os meus em aberto à espera de nós (sem os por atribuir). */
+  waitingUs: number;
+  /** Os por atribuir em aberto. */
+  queued: number;
+}
 
 /** Um pedido de atendimento: um item de trabalho do tipo «Pedido de atendimento» com a conversa à parte. */
 export interface ServiceRequest {
@@ -2890,6 +2930,11 @@ export interface ServiceRequest {
   lastMessageAt: string;
   createdAt: string;
   serviceCase: { id: string; code: string } | null;
+  /** Por atribuir desde (Fase 10h3); null = atribuído. */
+  queuedAt: string | null;
+  tags: ServiceTag[];
+  /** Os prazos (Fase 10h3, as políticas de SLA): null com o módulo «SLA» desligado; sem política, `policy` vazio. */
+  sla: ServiceCaseSla | null;
 }
 
 export interface ServiceRequestMessage {

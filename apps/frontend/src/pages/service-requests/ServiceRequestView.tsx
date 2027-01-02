@@ -5,6 +5,7 @@ import type { ServiceRequest, ServiceRequestMessage, TaskPriority, TaskStatus } 
 import {
   AWAITING_LABELS,
   CHANNEL_LABELS,
+  claimServiceRequest,
   convertServiceRequest,
   customerLabel,
   getServiceRequest,
@@ -36,6 +37,8 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ChannelIcon } from "./ChannelIcon";
+import { RequestTagsEditor } from "./ServiceTags";
+import { SlaSection } from "../service-cases/SlaSection";
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "short" });
 const isOpen = (status: TaskStatus) => status === "PENDING" || status === "IN_PROGRESS";
@@ -352,7 +355,32 @@ function ConvertDialog({ request, onClose }: { request: ServiceRequest; onClose:
   );
 }
 
-/** O painel ao lado: estado, responsável, prioridade, cliente (pela API das tarefas), conversão e campos. */
+/** Por atribuir (Fase 10h3): quem o tem enquanto ninguém pega, e «Ficar com ele». */
+function QueuedBanner({ request, canWrite }: { request: ServiceRequest; canWrite: boolean }) {
+  const queryClient = useQueryClient();
+  const claim = useMutation({
+    mutationFn: () => claimServiceRequest(request.id),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["service-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+  });
+  return (
+    <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900" role="status">
+      <p>
+        <span className="font-medium">Por atribuir</span> desde {formatDate(request.queuedAt!)}. Enquanto ninguém pega nele, fica com {request.assignee.name}. Responder também fica com ele.
+      </p>
+      {canWrite && (
+        <Button size="sm" disabled={claim.isPending} onClick={() => claim.mutate()}>
+          {claim.isPending ? "A atribuir..." : "Ficar com ele"}
+        </Button>
+      )}
+      {claim.isError && <p className="text-red-600">{errorMessage(claim.error, "Não foi possível ficar com o pedido.")}</p>}
+    </div>
+  );
+}
+
+/** O painel ao lado: estado, responsável, prioridade, cliente (pela API das tarefas), etiquetas, prazos, conversão e campos. */
 function SidePanel({ request, canWrite }: { request: ServiceRequest; canWrite: boolean }) {
   const queryClient = useQueryClient();
   const servicesOn = useModuleEnabled("assistencias");
@@ -365,8 +393,10 @@ function SidePanel({ request, canWrite }: { request: ServiceRequest; canWrite: b
     },
   });
   const disabled = !canWrite || update.isPending;
+  const queued = request.queuedAt !== null && isOpen(request.status);
   return (
     <aside className="max-h-[40%] shrink-0 space-y-4 overflow-y-auto border-t border-border p-4 text-sm lg:max-h-none lg:w-80 lg:border-l lg:border-t-0" aria-label="Detalhes do pedido">
+      {queued && <QueuedBanner request={request} canWrite={canWrite} />}
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">
           <Badge>{REQUEST_STATUS_LABELS[request.status]}</Badge>
@@ -424,6 +454,13 @@ function SidePanel({ request, canWrite }: { request: ServiceRequest; canWrite: b
         )}
       </div>
       {update.isError && <p className="text-red-600">{errorMessage(update.error, "Não foi possível alterar o pedido.")}</p>}
+      <RequestTagsEditor request={request} canWrite={canWrite} />
+      {request.sla?.policy && (
+        <div className="space-y-1">
+          <h3 className="font-medium">Prazos</h3>
+          <SlaSection sla={request.sla} />
+        </div>
+      )}
       <dl className="space-y-1 text-xs text-muted-foreground">
         <div>
           <dt className="inline">Canal: </dt>

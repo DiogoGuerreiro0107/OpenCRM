@@ -98,6 +98,8 @@ model User {
   chatMessages          ChatMessage[]                 @relation("ChatMessageAuthor")
   chatMessagesDeleted   ChatMessage[]                 @relation("ChatMessageDeletedBy")
   serviceRequestMessages ServiceRequestMessage[]
+  /// Na equipa do atendimento (Fase 10h3).
+  serviceAgent          ServiceAgent?
   chatAttachments       ChatAttachment[]              @relation("ChatAttachmentUploader")
   /// Posições de empresas postas à mão (Fase 10g1).
   mapLocationsSet       MapLocation[]                 @relation("MapLocationSetBy")
@@ -2046,12 +2048,15 @@ model SlaPolicy {
   businessHours Boolean       @default(true)
   /// Verdadeiro na política geral, vazio nas outras (único: no máximo uma geral; CHECK na migração).
   isDefault     Boolean?      @unique
+  /// Verdadeiro na política dos pedidos de atendimento, vazio nas outras (no máximo uma; Fase 10h3; CHECK na migração).
+  forRequests   Boolean?      @unique
   active        Boolean       @default(true)
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
   targets       SlaTarget[]
   contracts     Contract[]
   serviceCases  ServiceCase[]
+  serviceRequests ServiceRequest[]
 
   @@index([nameKey, id])
 }
@@ -3123,17 +3128,69 @@ model ServiceRequest {
   /// A assistência em que se converteu (uma só).
   serviceCaseId   String?                 @unique
   serviceCase     ServiceCase?            @relation(fields: [serviceCaseId], references: [workItemId], onDelete: SetNull)
+  /// Por atribuir desde (Fase 10h3): fica com quem o recebeu até alguém ficar com ele; vazio = atribuído.
+  queuedAt         DateTime?
+  /// Prazos (Fase 10h3, as políticas de SLA do 9c): a política dos pedidos no momento da criação, e os prazos contados da criação.
+  slaPolicyId      String?
+  slaPolicy        SlaPolicy?              @relation(fields: [slaPolicyId], references: [id], onDelete: Restrict)
+  responseDueAt    DateTime?
+  responseRiskAt   DateTime?
+  resolutionDueAt  DateTime?
+  resolutionRiskAt DateTime?
+  /// Quando saiu pela primeira vez de «Novo» (trigger, venha a mudança de onde vier).
+  respondedAt      DateTime?
   /// Coluna interna de pesquisa (o nome e o endereço do cliente sem acentos), mantida por trigger.
   searchText      String                  @default("")
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
   messages        ServiceRequestMessage[]
+  tags            ServiceRequestTag[]
 
   @@index([lastMessageAt(sort: Desc), workItemId(sort: Desc)])
   @@index([accountId])
   @@index([channel, customerAddress])
   @@index([channel, customerPhone])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([queuedAt])
+  @@index([slaPolicyId])
+  @@index([responseDueAt])
+  @@index([resolutionDueAt])
+}
+
+/// A equipa do atendimento (Fase 10h3): quem recebe pedidos na atribuição rotativa e é avisado dos por atribuir.
+model ServiceAgent {
+  userId         String    @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Quando a rotativa lhe deu o último pedido: recebe o seguinte quem está há mais tempo sem receber.
+  lastAssignedAt DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+/// Etiqueta dos pedidos de atendimento (Fase 10h3). Configuração: fora do dicionário dos campos.
+model ServiceTag {
+  id        String              @id @default(uuid())
+  name      String
+  /// Nome sem acentos, em minúsculas e sem espaços nas pontas (único; pesquisa). Trigger.
+  nameKey   String              @unique @default("")
+  color     String              @default("slate")
+  active    Boolean             @default(true)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  requests  ServiceRequestTag[]
+
+  @@index([nameKey, id])
+}
+
+/// As etiquetas de um pedido (Fase 10h3).
+model ServiceRequestTag {
+  requestId String
+  request   ServiceRequest @relation(fields: [requestId], references: [workItemId], onDelete: Cascade)
+  tagId     String
+  tag       ServiceTag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+
+  @@id([requestId, tagId])
+  @@index([tagId])
 }
 
 /// Uma mensagem da conversa de um pedido (Fase 10h1). Os emails não se copiam: a mensagem aponta para o email (que

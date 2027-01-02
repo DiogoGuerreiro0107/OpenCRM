@@ -94,6 +94,12 @@ export const NOTIFICATION_TYPES = {
     inApp: true,
     email: false,
   },
+  SERVICE_REQUEST_QUEUED: {
+    label: "Pedidos de atendimento por atribuir",
+    description: "Entrou um pedido de atendimento que fica por atribuir, e estou na equipa do atendimento (Fase 10h3).",
+    inApp: true,
+    email: false,
+  },
 } as const satisfies Record<string, NotificationTypeDef>;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;

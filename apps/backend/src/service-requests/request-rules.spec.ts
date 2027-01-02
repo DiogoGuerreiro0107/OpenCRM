@@ -93,6 +93,9 @@ describe("regras do atendimento", () => {
     expect(viewFilter("WAITING_CUSTOMER")).toEqual({ status: ["PENDING", "IN_PROGRESS"], awaiting: "CUSTOMER" });
     expect(viewFilter("DONE")).toEqual({ status: ["DONE"] });
     expect(viewFilter("CANCELLED")).toEqual({ status: ["CANCELLED"] });
+    // Fase 10h3: por atribuir e em atraso, só em aberto.
+    expect(viewFilter("QUEUED")).toEqual({ status: ["PENDING", "IN_PROGRESS"], queued: true });
+    expect(viewFilter("OVERDUE")).toEqual({ status: ["PENDING", "IN_PROGRESS"], overdue: true });
   });
 
   describe("outros canais (Fase 10h2)", () => {
